@@ -52,6 +52,7 @@
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
     <button onclick="triggerTarget('ca-ts-machine-b')">Ping Machine B</button>
+    <button onclick="openFeatureDirectory()">📖 功能列表</button>
     <input id="steerInput" type="text" placeholder="Owner steer instruction..." />
     <button class="primary" onclick="sendSteer()">Send Steer</button>
     <button onclick="refreshAll()">Refresh</button>
@@ -104,6 +105,19 @@
         <div id="secAlerts" class="sub">No alerts.</div>
       </div>
     </div>
+  </section>
+
+  <section id="featureSection" class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">Feature Directory · 功能速查目录</h2>
+      <span id="featureMeta" class="sub">Loading...</span>
+    </div>
+    <div class="controls" style="margin-bottom:8px;">
+      <input id="featureSearch" type="text" placeholder="搜功能，如：安全、备份、知识库、纯本地、Aegis..." oninput="renderFeatureList()" />
+      <button onclick="clearFeatureFilter()">清除筛选</button>
+    </div>
+    <div id="featureCats" class="controls" style="margin-bottom:10px;gap:6px;"></div>
+    <div id="featureList" class="sub">Loading feature catalog...</div>
   </section>
 
   <section class="card" style="margin-bottom:14px;">
@@ -267,7 +281,73 @@ async function runRecall() {
   for (const h of (r.kb_hits || [])) out.push(`<div class="row"><span>[KB/${esc(h.category)}] ${esc(h.title)}</span></div>`);
   document.getElementById('recallResults').innerHTML = out.length ? out.join('') : 'No matches found.';
 }
+window.__FEATURES_DATA__ = null;
+window.__FEATURES_CAT__ = '';
+async function loadFeaturesOnce() {
+  if (window.__FEATURES_DATA__) return;
+  try {
+    const data = await jget('/features');
+    window.__FEATURES_DATA__ = data;
+    document.getElementById('featureMeta').textContent =
+      `${data.version || ''} · 共 ${data.total_features || 0} 项功能（更新 ${data.updated_at || ''}）`;
+    const cats = (data.categories || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+    const catBox = document.getElementById('featureCats');
+    catBox.innerHTML =
+      `<button class="primary" data-cat="" onclick="selectFeatureCat('')">全部</button>` +
+      cats.map(c => `<button data-cat="${esc(c.id)}" onclick="selectFeatureCat('${esc(c.id)}')">${esc(c.name_zh || c.name)}</button>`).join('');
+    renderFeatureList();
+  } catch (e) {
+    document.getElementById('featureList').textContent = '功能列表加载失败，请确认 ga-daemon 正在运行。';
+  }
+}
+function selectFeatureCat(catId) {
+  window.__FEATURES_CAT__ = catId;
+  for (const btn of document.querySelectorAll('#featureCats button')) {
+    btn.className = (btn.getAttribute('data-cat') === catId) ? 'primary' : '';
+  }
+  renderFeatureList();
+}
+function clearFeatureFilter() {
+  document.getElementById('featureSearch').value = '';
+  selectFeatureCat('');
+}
+function openFeatureDirectory() {
+  loadFeaturesOnce();
+  document.getElementById('featureSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('featureSearch').focus();
+}
+function renderFeatureList() {
+  const data = window.__FEATURES_DATA__;
+  if (!data) return;
+  const q = (document.getElementById('featureSearch').value || '').trim().toLowerCase();
+  const cat = window.__FEATURES_CAT__ || '';
+  const items = (data.features || []).filter(f => {
+    if (cat && f.category !== cat) return false;
+    if (!q) return true;
+    const hay = [f.id, f.name, f.name_zh, f.summary, f.summary_zh, f.how_to_use, f.how_to_use_zh, f.status]
+      .concat(f.triggers || [], f.endpoints || []).join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+  const box = document.getElementById('featureList');
+  if (!items.length) {
+    box.textContent = '没有找到匹配的功能，换个关键词试试（例如：安全、备份、记忆、纯本地）。';
+    return;
+  }
+  box.innerHTML = items.map(f => {
+    const isActive = f.status === 'active';
+    const badge = `<span class="badge ${isActive ? 'ok' : ''}" style="${isActive ? '' : 'background:rgba(210,153,34,.18);color:var(--warn);'}">${isActive ? '✅ 运行中' : '⏸ 待开启'}</span>`;
+    const tr = (f.triggers || []).slice(0, 4).map(t => `<code>${esc(t)}</code>`).join(' · ');
+    return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:10px 0;">` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">` +
+      `<div><b>${esc(f.name_zh || f.name)}</b> <span class="sub">(${esc(f.name)} · ${esc(f.since || '')})</span></div>${badge}</div>` +
+      `<div style="color:var(--text);">${esc(f.summary_zh || f.summary)}</div>` +
+      `<div class="sub">怎么用：${esc(f.how_to_use_zh || f.how_to_use)}</div>` +
+      (tr ? `<div class="sub">入口：${tr}</div>` : '') +
+      `</div>`;
+  }).join('');
+}
 refreshAll();
+loadFeaturesOnce();
 setInterval(refreshAll, 5000);
 </script>
 </body>

@@ -302,3 +302,71 @@ func TestSecurityCallbacksAndCommand(t *testing.T) {
 		t.Fatalf("expected /security summary in %+v", sent)
 	}
 }
+
+func TestFeaturesCommandAndPlainChineseLookup(t *testing.T) {
+	var mu sync.Mutex
+	var hitURLs []string
+	var sent []string
+
+	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hitURLs = append(hitURLs, r.URL.RequestURI())
+		mu.Unlock()
+		if r.URL.Path != "/features" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		q := r.URL.Query().Get("q")
+		if strings.Contains(q, "备份") {
+			_, _ = w.Write([]byte(`{"version":"v1.5.6","total_features":27,"categories":[{"id":"backup","name":"Backup","name_zh":"安全底线、审计与加密冷备","order":6}],"features":[{"id":"encrypted-cold-backup","category":"backup","status":"active","name":"Encrypted Cold Backup","name_zh":"Google Drive 加密冷备份","summary_zh":"每天自动加密备份到 Google Drive。","how_to_use_zh":"Telegram 发 /backup","triggers":["/backup"]}]}`))
+			return
+		}
+		if strings.Contains(q, "安全") {
+			_, _ = w.Write([]byte(`{"version":"v1.5.6","total_features":27,"categories":[{"id":"security","name":"Security","name_zh":"电脑与 AI 安全防护","order":2}],"features":[{"id":"aegis-posture-firewall","category":"security","status":"active","name":"Aegis Audit","name_zh":"电脑安全体检与防火墙加固","summary_zh":"检查 Defender 和防火墙。","how_to_use_zh":"Telegram 发 /security","triggers":["/security"]}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"v1.5.6","total_features":27,"categories":[{"id":"backup","name":"Backup","name_zh":"安全底线、审计与加密冷备","order":6},{"id":"security","name":"Security","name_zh":"电脑与 AI 安全防护","order":2}],"features":[{"id":"aegis-posture-firewall","category":"security","status":"active","name":"Aegis Audit","name_zh":"电脑安全体检与防火墙加固","summary_zh":"检查 Defender 和防火墙。","how_to_use_zh":"Telegram 发 /security","triggers":["/security"]},{"id":"encrypted-cold-backup","category":"backup","status":"active","name":"Encrypted Cold Backup","name_zh":"Google Drive 加密冷备份","summary_zh":"每天自动加密备份到 Google Drive。","how_to_use_zh":"Telegram 发 /backup","triggers":["/backup"]}]}`))
+	}))
+	defer mockDaemon.Close()
+
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		if txt, ok := body["text"].(string); ok {
+			sent = append(sent, txt)
+		}
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTG.Close()
+
+	cli := NewClient(Config{
+		BotToken:    "tok",
+		OwnerChatID: 42,
+		APIBaseURL:  mockTG.URL,
+		DaemonAddr:  mockDaemon.URL,
+		DataDir:     t.TempDir(),
+	})
+
+	for _, text := range []string{"/features", "/features 备份", "功能列表", "查功能 安全"} {
+		if _, _, err := cli.HandleUpdate(Update{
+			UpdateID: 20,
+			Message:  &Message{MessageID: 30, Chat: Chat{ID: 42}, Text: text},
+		}); err != nil {
+			t.Fatalf("command %q failed: %v", text, err)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hitURLs) != 4 {
+		t.Fatalf("expected 4 /features calls, got %+v", hitURLs)
+	}
+	joined := strings.Join(sent, "\n---\n")
+	for _, want := range []string{"功能速查（共 27 项）", "Google Drive 加密冷备份", "怎么用：Telegram 发 /backup", "电脑安全体检与防火墙加固", "怎么用：Telegram 发 /security"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in replies:\n%s", want, joined)
+		}
+	}
+}

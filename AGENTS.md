@@ -45,5 +45,6 @@ All three rules MUST be enforced in deterministic code outside LLMs (`crates/ga-
 - **Branch Flow**: `feat/*` -> targeted verification -> `beta` integration -> `main` release. Never commit refactor work directly on `main`. Never push to a remote unless explicitly asked.
 - **Phase Commits**: Commit locally after each verified stage/module using UTF-8 temp file `git commit -F <file>` on Windows PowerShell.
 - **Wiki & Release Notes**: Update `docs/wiki/` when durable architecture/runtime rules change. Skip user-facing `docs/releases/release-notes.md` for purely internal refactors and state so explicitly.
+- **Feature Catalog**: Update `web/features.json` and run `python scripts/sync_feature_catalog.py --write` whenever user-visible features, commands, endpoints, or scheduled targets change.
 - **Verification Reuse**: Prefer targeted checks (`cargo check`, `cargo test`, `go build`, `eval/` checks). Leave visual/manual UI acceptance to the user.
 - **Language**: Write all source code, comments, and technical documentation in English; communicate in the user's preferred chat language.

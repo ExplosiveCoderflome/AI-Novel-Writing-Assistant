@@ -389,6 +389,10 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 	case "/security":
 		return c.formatSecurityStatus()
 
+	case "/features":
+		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		return c.formatFeatures(q)
+
 	case "/backup":
 		raw, err := c.daemonPost("/backup/run", map[string]any{}, 60*time.Second)
 		if err != nil {
@@ -513,4 +517,110 @@ func (c *Client) formatSecurityStatus() (string, bool, error) {
 		}
 	}
 	return strings.Join(lines, "\n"), true, nil
+}
+
+func (c *Client) formatFeatures(q string) (string, bool, error) {
+	path := "/features"
+	trimmed := strings.TrimSpace(q)
+	if trimmed != "" {
+		path = "/features?q=" + url.QueryEscape(trimmed)
+	}
+	raw, err := c.daemonGet(path, 5*time.Second)
+	if err != nil {
+		return envelope.FormatPyramid("Features unavailable", err.Error(), "Check ga-daemon"), true, err
+	}
+	var payload struct {
+		Version       string `json:"version"`
+		TotalFeatures int    `json:"total_features"`
+		Categories    []struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			NameZH string `json:"name_zh"`
+			Order  int    `json:"order"`
+		} `json:"categories"`
+		Features []struct {
+			ID         string   `json:"id"`
+			Category   string   `json:"category"`
+			Status     string   `json:"status"`
+			Name       string   `json:"name"`
+			NameZH     string   `json:"name_zh"`
+			SummaryZH  string   `json:"summary_zh"`
+			HowToUseZH string   `json:"how_to_use_zh"`
+			Triggers   []string `json:"triggers"`
+		} `json:"features"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return envelope.FormatPyramid("Invalid features payload", err.Error(), "Check ga-daemon"), true, err
+	}
+
+	if trimmed != "" {
+		if len(payload.Features) == 0 {
+			return fmt.Sprintf("没找到和「%s」相关的功能。\n发「功能列表」可以查看全部 %d 项功能。", trimmed, payload.TotalFeatures), true, nil
+		}
+		lines := []string{fmt.Sprintf("🔍 找到 %d 项与「%s」相关的功能：", len(payload.Features), trimmed)}
+		for i, f := range payload.Features {
+			if i >= 8 {
+				lines = append(lines, fmt.Sprintf("…还有 %d 项，可换个更具体的词或打开 http://127.0.0.1:18790 搜索。", len(payload.Features)-8))
+				break
+			}
+			icon := "✅"
+			if f.Status != "active" {
+				icon = "⏸"
+			}
+			name := f.NameZH
+			if name == "" {
+				name = f.Name
+			}
+			lines = append(lines, fmt.Sprintf("\n%s %s\n说明：%s\n怎么用：%s", icon, name, f.SummaryZH, f.HowToUseZH))
+		}
+		return truncateRunes(strings.Join(lines, "\n"), 3600), true, nil
+	}
+
+	lines := []string{fmt.Sprintf("📖 GeneralAgent %s 功能速查（共 %d 项）", payload.Version, payload.TotalFeatures)}
+	for _, cat := range payload.Categories {
+		catTitle := cat.NameZH
+		if catTitle == "" {
+			catTitle = cat.Name
+		}
+		var group []string
+		for _, f := range payload.Features {
+			if f.Category != cat.ID {
+				continue
+			}
+			icon := "✅"
+			if f.Status != "active" {
+				icon = "⏸"
+			}
+			name := f.NameZH
+			if name == "" {
+				name = f.Name
+			}
+			hint := ""
+			if len(f.Triggers) > 0 {
+				hint = " [" + truncateRunes(f.Triggers[0], 22) + "]"
+			}
+			group = append(group, fmt.Sprintf("  %s %s%s", icon, name, hint))
+		}
+		if len(group) > 0 {
+			lines = append(lines, "\n"+catTitle)
+			lines = append(lines, group...)
+		}
+	}
+	lines = append(lines, "\n💡 发「查功能 关键词」（如：查功能 备份 / 查功能 安全）看详细用法，或打开 http://127.0.0.1:18790")
+	return truncateRunes(strings.Join(lines, "\n"), 3800), true, nil
+}
+
+func (c *Client) tryPlainFeatureLookup(text string) (string, bool, error) {
+	trimmed := strings.TrimSpace(text)
+	switch trimmed {
+	case "功能列表", "有哪些功能", "功能目录", "查功能", "你会什么", "你能做什么":
+		return c.formatFeatures("")
+	}
+	for _, prefix := range []string{"查功能 ", "查功能：", "查功能:", "功能列表 ", "功能列表：", "功能列表:"} {
+		if strings.HasPrefix(trimmed, prefix) {
+			q := strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+			return c.formatFeatures(q)
+		}
+	}
+	return "", false, nil
 }
