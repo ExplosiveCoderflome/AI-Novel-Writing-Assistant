@@ -34,6 +34,6 @@ python eval/check_stage0.py
 
 ## Status
 
-- **Current Version**: Always-On `v1.6.0` (Aegis 2.0 Security Shield + Knowledge-RSI + Feature Directory + Periodic Tasks Inspector + `my-agent-brain` Bridge)
+- **Current Version**: Always-On `v1.7.0` (Multi-Step Mission Runner `hermes` + `agy` + Aegis 2.0 + Knowledge-RSI + Feature Directory + Periodic Tasks Inspector + `my-agent-brain` Bridge)
 - **Primary Online Brain**: Local `agy.EXE v1.6.4` CLI subscription (`claude`/`codex` failover; Lane C pure-local RTX 4090 `gemma4:e4b`)
-- **Feature & Task Lookup**: Open `http://127.0.0.1:18790`, read [`docs/wiki/features.md`](./docs/wiki/features.md), or send `/features` (`功能列表`), `/jobs` (`定时任务`), `/brain` (`待审提案`) in Telegram
+- **Feature & Task Lookup**: Open `http://127.0.0.1:18790`, read [`docs/wiki/features.md`](./docs/wiki/features.md), or send `/do`, `/missions`, `/features` (`功能列表`), `/jobs` (`定时任务`), `/brain` (`待审提案`) in Telegram
