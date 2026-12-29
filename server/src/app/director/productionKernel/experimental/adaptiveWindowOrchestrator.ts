@@ -22,6 +22,124 @@ export interface AdaptiveWindowResolution {
 const DEFAULT_ADAPTIVE_PER_CHAPTER_TOKEN_CAP = 60_000;
 const DEFAULT_ADAPTIVE_PER_CHAPTER_CALL_CAP = 6;
 
+function describeAdaptiveProfileActualBehavior(input: {
+  approved: boolean;
+  fallbackToStandard: boolean;
+  planningDepth: DirectorAdaptiveWindowDecisionSnapshot["planningDepth"];
+  reviewScope: DirectorAdaptiveWindowDecisionSnapshot["reviewScope"];
+}): { actualBehaviorNote: string; deferredWork: string[] } {
+  if (!input.approved || input.fallbackToStandard) {
+    return {
+      actualBehaviorNote: "已回退至标准生产配置（完整准备、起草、验收、按需修复与资料同步）。",
+      deferredWork: [],
+    };
+  }
+  if (
+    input.planningDepth === "lightweight"
+    && (input.reviewScope === "light" || input.reviewScope === "skip_optional")
+  ) {
+    return {
+      actualBehaviorNote: "轻量配置：保留验收，自动修复切为仅检测（repair=detect_only），并延后资料同步（reconcile=deferred）。",
+      deferredWork: ["reconcile_deferred"],
+    };
+  }
+  if (input.planningDepth === "deep" || input.reviewScope === "deep_consistency") {
+    return {
+      actualBehaviorNote: "深度配置：当前主要收紧资料同步（reconcile=strict），未额外增加独立文学审校步骤。",
+      deferredWork: [],
+    };
+  }
+  return {
+    actualBehaviorNote: "沿用标准生产配置。",
+    deferredWork: [],
+  };
+}
+
+export interface AdaptiveChapterExecutionReceipt {
+  chapterOrder: number;
+  chapterId: string;
+  decisionRationale: string | null;
+  planningDepth: DirectorAdaptiveWindowDecisionSnapshot["planningDepth"] | "standard";
+  reviewScope: DirectorAdaptiveWindowDecisionSnapshot["reviewScope"] | "standard";
+  approved: boolean;
+  fallbackToStandard: boolean;
+  fallbackReason: string | null;
+  actualBehaviorNote: string;
+  profileId: string;
+  actualStages: string[];
+  deferredWork: string[];
+  budget: {
+    authorizedTokenLimit: number;
+    usedTokens: number;
+    rawTokens: number;
+    promptTokens: number;
+    completionTokens: number;
+    coreModelCallsUsed: number;
+    modelCallLimit: number | null;
+    windowRemainingTokens: number | null;
+  };
+  completedAt: string | null;
+}
+
+export function buildAdaptiveChapterExecutionReceipt(input: {
+  chapterOrder: number;
+  chapterId: string;
+  decision?: DirectorAdaptiveWindowDecisionSnapshot | null;
+  snapshotFallbackReason?: string | null;
+  profileId: string;
+  actualStages: ReadonlyArray<string>;
+  budget: {
+    limit: number;
+    used: number;
+    rawTokens: number;
+    promptTokens: number;
+    completionTokens: number;
+    usedModelCalls: number;
+    modelCallLimit?: number;
+    windowRemainingTokens?: number;
+  };
+  completedAt?: string | null;
+}): AdaptiveChapterExecutionReceipt {
+  const decision = input.decision ?? null;
+  const approved = Boolean(decision?.approved && !decision.fallbackToStandard);
+  const fallbackToStandard = decision ? Boolean(decision.fallbackToStandard || !decision.approved) : true;
+  const behavior = decision
+    ? describeAdaptiveProfileActualBehavior(decision)
+    : {
+      actualBehaviorNote: "未启用或已回退至标准生产配置。",
+      deferredWork: [] as string[],
+    };
+  const fallbackReason = !fallbackToStandard
+    ? null
+    : (decision?.blockingErrors?.[0] || decision?.rejectedOverrides?.[0] || input.snapshotFallbackReason || null);
+
+  return {
+    chapterOrder: input.chapterOrder,
+    chapterId: input.chapterId,
+    decisionRationale: decision?.rationale ?? null,
+    planningDepth: decision?.planningDepth ?? "standard",
+    reviewScope: decision?.reviewScope ?? "standard",
+    approved,
+    fallbackToStandard,
+    fallbackReason,
+    actualBehaviorNote: decision?.actualBehaviorNote ?? behavior.actualBehaviorNote,
+    profileId: input.profileId,
+    actualStages: [...input.actualStages],
+    deferredWork: decision?.deferredWork ? [...decision.deferredWork] : behavior.deferredWork,
+    budget: {
+      authorizedTokenLimit: input.budget.limit,
+      usedTokens: input.budget.used,
+      rawTokens: input.budget.rawTokens,
+      promptTokens: input.budget.promptTokens,
+      completionTokens: input.budget.completionTokens,
+      coreModelCallsUsed: input.budget.usedModelCalls,
+      modelCallLimit: input.budget.modelCallLimit ?? null,
+      windowRemainingTokens: input.budget.windowRemainingTokens ?? null,
+    },
+    completedAt: input.completedAt ?? null,
+  };
+}
+
 function buildDecisionMap(
   decisions: readonly DirectorAdaptiveWindowDecisionSnapshot[],
 ): Map<number, DirectorAdaptiveWindowDecisionSnapshot> {
@@ -150,24 +268,34 @@ export async function resolveAdaptiveWindowForBatch(input: {
       entrypoint: "director_v2",
       ...(input.runModelCall ? { runModelCall: input.runModelCall } : {}),
     });
-    const decisions: DirectorAdaptiveWindowDecisionSnapshot[] = windowPlan.decisions.map((decision) => ({
-      chapterOrder: decision.chapterOrder,
-      riskLevel: decision.riskLevel,
-      allowQuietChapter: decision.allowQuietChapter,
-      planningDepth: decision.validation.effectivePlan.planningDepth,
-      reviewScope: decision.validation.effectivePlan.reviewScope,
-      distantProseQueries: decision.distantProseQueries,
-      approved: decision.validation.approved,
-      fallbackToStandard: decision.validation.fallbackToStandard,
-      clampedFields: decision.validation.clampedFields,
-      blockingErrors: decision.validation.blockingErrors,
-      rejectedOverrides: decision.validation.rejectedOverrides,
-      effectiveTokenCap: decision.validation.effectivePlan.budget.maxTotalChapterTokens,
-      effectiveModelCalls: decision.validation.effectivePlan.budget.maxModelCalls,
-      replayFingerprint: decision.validation.replayFingerprint,
-      rationale: decision.validation.effectivePlan.rationale,
-      ...(decision.validation.fallbackToStandard ? { rationaleCode: "standard_fallback" as const } : {}),
-    }));
+    const decisions: DirectorAdaptiveWindowDecisionSnapshot[] = windowPlan.decisions.map((decision) => {
+      const behavior = describeAdaptiveProfileActualBehavior({
+        approved: decision.validation.approved,
+        fallbackToStandard: decision.validation.fallbackToStandard,
+        planningDepth: decision.validation.effectivePlan.planningDepth,
+        reviewScope: decision.validation.effectivePlan.reviewScope,
+      });
+      return {
+        chapterOrder: decision.chapterOrder,
+        riskLevel: decision.riskLevel,
+        allowQuietChapter: decision.allowQuietChapter,
+        planningDepth: decision.validation.effectivePlan.planningDepth,
+        reviewScope: decision.validation.effectivePlan.reviewScope,
+        distantProseQueries: decision.distantProseQueries,
+        approved: decision.validation.approved,
+        fallbackToStandard: decision.validation.fallbackToStandard,
+        clampedFields: decision.validation.clampedFields,
+        blockingErrors: decision.validation.blockingErrors,
+        rejectedOverrides: decision.validation.rejectedOverrides,
+        effectiveTokenCap: decision.validation.effectivePlan.budget.maxTotalChapterTokens,
+        effectiveModelCalls: decision.validation.effectivePlan.budget.maxModelCalls,
+        replayFingerprint: decision.validation.replayFingerprint,
+        rationale: decision.validation.effectivePlan.rationale,
+        ...(decision.validation.fallbackToStandard ? { rationaleCode: "standard_fallback" as const } : {}),
+        actualBehaviorNote: behavior.actualBehaviorNote,
+        deferredWork: behavior.deferredWork,
+      };
+    });
     const snapshot: DirectorAdaptiveWindowSnapshot = {
       status: decisions.length > 0 && decisions.every((d) => d.approved && !d.fallbackToStandard)
         ? "applied"
