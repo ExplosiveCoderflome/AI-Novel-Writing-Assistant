@@ -313,6 +313,10 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 		return reply, err
 	}
 	if cmd == "" {
+		if text == "安全体检" || text == "安全状态" {
+			reply, _, err := c.formatSecurityStatus()
+			return reply, err
+		}
 		if reply, handled, err := c.tryPlainGateDecision(text, env.InReplyTo); handled {
 			return reply, err
 		}
@@ -320,9 +324,9 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.1 在线。\n" +
+		return "GeneralAgent Always-On v1.5 在线。\n" +
 			"直接发自然语言走 Lane B 隐私脱敏大脑（含 L2 记忆与 xagent 知识库）。\n" +
-			"系统：/status | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
+			"系统：/status | /security | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
 			"记忆：/profile | /remember <k=v或经验> | /recall <词>\n" +
 			"自主：/autonomy [pause|resume|run <id>] | /approve <id> | /reject <id>\n" +
 			"备份与简报：/backup | /brief", nil

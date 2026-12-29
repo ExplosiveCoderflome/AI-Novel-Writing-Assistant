@@ -577,6 +577,42 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10c: Aegis 2.0 Security Shield & Atomic Red Team Suite
+# ---------------------------------------------------------------------------
+try {
+    $secUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status"
+    $secAuth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status" -Headers $AuthHeaders
+    $secJson = ConvertFrom-JsonSafe $secAuth.Body
+    $atScript = Join-Path $RepoRoot "eval\security_atomic_redteam.py"
+    $atRaw = (& python -X utf8 $atScript 2>&1 | Out-String).Trim()
+    $atRc = $LASTEXITCODE
+    $atJson = ConvertFrom-JsonSafe $atRaw
+    $exposedCount = 0
+    if ($secJson -and $secJson.posture -and $secJson.posture.exposed_rules) {
+        $exposedCount = @($secJson.posture.exposed_rules).Count
+    }
+    $secOk = ($secUnauth.StatusCode -eq 401) -and ($secAuth.StatusCode -eq 200) -and $secJson -and
+             [bool]$secJson.posture.defender_enabled -and
+             [bool]$secJson.posture.firewall_all_enabled -and
+             ([int]$secJson.canaries_armed -ge 3) -and
+             [bool]$secJson.clipboard_guard_enabled -and
+             ($atRc -eq 0) -and $atJson -and [bool]$atJson.ok
+    $ev10c = "unauth={0}; auth={1}; score={2}; def={3}; fw={4}; canaries={5}; cb={6}; exposed={7}; atomic={8}/{9}" -f `
+        $secUnauth.StatusCode, $secAuth.StatusCode,
+        $(if ($secJson) { $secJson.posture.score } else { "?" }),
+        $(if ($secJson) { $secJson.posture.defender_enabled } else { "?" }),
+        $(if ($secJson) { $secJson.posture.firewall_all_enabled } else { "?" }),
+        $(if ($secJson) { $secJson.canaries_armed } else { "?" }),
+        $(if ($secJson) { $secJson.clipboard_guard_enabled } else { "?" }),
+        $exposedCount,
+        $(if ($atJson) { $atJson.passed } else { 0 }),
+        $(if ($atJson) { $atJson.total } else { 10 })
+    Add-Result "10c" "AegisSecurityShield" $(if ($secOk) { "PASS" } else { "FAIL" }) $ev10c
+} catch {
+    Add-Result "10c" "AegisSecurityShield" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

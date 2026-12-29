@@ -9,6 +9,8 @@
 > - [v1.1-always-on-pillars.md](./v1.1-always-on-pillars.md)
 > - [v1.2-xagent-hardening.md](./v1.2-xagent-hardening.md)
 > - [v1.3-context-runtime-plan.md](./v1.3-context-runtime-plan.md)
+> - [v1.4-knowledge-rsi-plan.md](./v1.4-knowledge-rsi-plan.md)
+> - [v1.5-aegis-security-plan.md](./v1.5-aegis-security-plan.md)
 
 ## 1. Core Axioms, Three Constitutional Walls & Attention Economics
 
@@ -81,3 +83,5 @@
 - **v1.2** (`3a36fca0`) — `xagent`-grounded deep hardening: local `X-GA-Token` auth, runtime `ConstitutionGate`, `SkillSpector`, NOCA HMAC anti-replay, `purify.go`, real RTX 4090 Lane C, hybrid RRF memory, persistent `event_inbox`, nightly maintenance, quiet hours.
 - **v1.2.1** — Red-team self-verification script (`scripts/redteam_verify.ps1`, `14 PASS | 0 FAIL | 0 WARN | 0 SKIP`), gateway `GET /brief` & `/observations` token auth + Telegram header forwarding, and `VaultMap` Pass-2 global consistency sweep.
 - **v1.3 (`v1.3.0-beta`, Implemented & Verified on local `beta`)** — Unified `ContextManager` + `ContextFrame` (orthogonal 2D classification, byte-stable `prefix_sha256`, per-slot redaction exemptions, KB relevance floor), `thread_id` multi-turn memory (Lane B + Lane C + Telegram), `backup-export-key` / `backup-restore --key-hex` recovery CLI, quiet-hours deferral for non-emergency `T` gates, `quota_events` circuit breaker, lease enforcement + crash recovery sweep, `RestoreSink` guard, `SkillLoader` `L0/L1/L2` progressive disclosure, active `TaskStateCard` checkpoints + 5-field `DelegationSummary`, monthly local `vault_map` archiving, `schema_migrations`, Control Room v1.3 panels (`GET /tasks`, enriched `/metrics/summary`), and `eval/context_stress_test/` (Check `10b`).
+- **v1.4 (`v1.4.0-knowledge-rsi`, Verified on `main`)** — Four-source web curator (`arXiv`, `Hugging Face`, `GitHub`, `x.com` via `bg-feeds`) + 5-gear Knowledge-RSI + utility feedback loop.
+- **v1.5 (`v1.5.0`, in progress on `feat/v1.5-aegis-security`)** — Aegis Host & AI Security Shield complementing Windows Defender & Firewall (posture/exposure sentinel, userland outbound/process EDR-lite with `graded` `NtSuspendProcess` freeze-first response, honey-token canaries, 60s SHA-256-guarded Clipboard Guard, Downloads quarantine + `MpCmdRun.exe` scan, Telegram 1-Tap `sec:*` controls, Control Room card, and reviewable `scripts/aegis_harden_firewall.ps1`).

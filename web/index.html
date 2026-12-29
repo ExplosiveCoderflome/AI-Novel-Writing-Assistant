@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.3 — Always-On Control Room</title>
+<title>GeneralAgent v1.5 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v1.3 · Always-On Control Room</h1>
+    <h1>GeneralAgent v1.5 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -80,6 +80,28 @@
     <div class="card">
       <h2>Persistent Event Inbox &amp; Task State Cards</h2>
       <div id="inboxTasksBox" class="sub">Loading...</div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">Aegis Security Shield (v1.5)</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span id="secScoreBadge" class="badge ok">SCORE --</span>
+        <button class="primary" onclick="runSecurityScan()">Run Security Scan</button>
+        <button onclick="toggleClipboardGuard()">Pause/Resume Clipboard (15m)</button>
+      </div>
+    </div>
+    <div id="secSummary" class="sub" style="margin-bottom:8px;">Loading host security posture...</div>
+    <div class="two-col" style="margin-bottom:0;">
+      <div>
+        <h2>Hardening Recommendations (Read-Only)</h2>
+        <div id="secRecs" class="sub">None.</div>
+      </div>
+      <div>
+        <h2>Recent Security Alerts</h2>
+        <div id="secAlerts" class="sub">No alerts.</div>
+      </div>
     </div>
   </section>
 
@@ -170,6 +192,47 @@ async function refreshAll() {
     }
     document.getElementById('inboxTasksBox').innerHTML = rows.length ? rows.join('') : 'No inbox events or task cards yet.';
   } catch (e) {}
+  try {
+    const sec = await jget('/security/status');
+    window.__CB_ACTIVE__ = !!sec.clipboard_active_now;
+    const p = sec.posture || {};
+    const sb = document.getElementById('secScoreBadge');
+    const sc = p.score !== undefined ? p.score : '--';
+    sb.textContent = 'SCORE ' + sc;
+    sb.className = 'badge ' + ((p.score || 0) >= 70 ? 'ok' : 'halt');
+    document.getElementById('secSummary').textContent =
+      `Mode: ${sec.response_mode} | Defender: ${p.defender_enabled ? 'ON' : 'OFF'} | Firewall: ${p.firewall_all_enabled ? 'ON' : 'OFF'} | ` +
+      `Canaries: ${sec.canaries_armed || 0} | Clipboard: ${sec.clipboard_active_now ? ('ON ' + (sec.clipboard_clear_after_secs || 60) + 's') : 'PAUSED'} ` +
+      `(cleared ${sec.clipboard_clears_count || 0}) | Open alerts: ${sec.open_alerts_count || 0}`;
+    const recs = p.hardening_recommendations || [];
+    document.getElementById('secRecs').innerHTML = recs.length
+      ? recs.map(r => `<div class="row"><span>${esc(r)}</span></div>`).join('') +
+        `<div class="sub" style="margin-top:6px;">Review: <code>scripts/aegis_harden_firewall.ps1 -DryRun</code></div>`
+      : 'All baseline checks clean.';
+    const alerts = (sec.recent_alerts || []).slice(0, 8);
+    document.getElementById('secAlerts').innerHTML = alerts.length
+      ? alerts.map(a => {
+          const btns = (a.status === 'open' || a.status === 'suspended')
+            ? (a.pid ? (a.status === 'suspended'
+                ? `<button class="ok" onclick="secAction('resume',${Number(a.pid)},'${esc(a.id)}')">Resume</button> `
+                : `<button class="danger" onclick="secAction('suspend',${Number(a.pid)},'${esc(a.id)}')">Suspend</button> `) : '') +
+              `<button onclick="secAction('allowlist',0,'${esc(a.id)}')">Allow</button> ` +
+              `<button onclick="secAction('dismiss',0,'${esc(a.id)}')">Dismiss</button>`
+            : `<b>${esc(a.status)}</b>`;
+          return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;">` +
+            `<div><b>[${esc(a.severity)}]</b> ${esc(a.title)}</div>` +
+            `<div class="sub">${esc(a.detail)}</div><div>${btns}</div></div>`;
+        }).join('')
+      : 'No security alerts recorded.';
+  } catch (e) {}
+}
+async function runSecurityScan() { await jpost('/security/scan', {}); refreshAll(); }
+async function secAction(action, pid, alert_id) {
+  await jpost('/security/action', { action, pid, alert_id }); refreshAll();
+}
+async function toggleClipboardGuard() {
+  const act = window.__CB_ACTIVE__ ? 'pause_clipboard' : 'resume_clipboard';
+  await jpost('/security/action', { action: act, minutes: 15 }); refreshAll();
 }
 async function haltNow() { await jpost('/halt'); refreshAll(); }
 async function resumeNow() { await jpost('/resume'); refreshAll(); }
