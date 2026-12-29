@@ -568,6 +568,7 @@ pub(crate) fn check_network_and_dns(state: &Arc<ControlState>, init_baseline: bo
 
 pub fn spawn_security_sentinel(state: Arc<ControlState>) {
     std::thread::spawn(move || {
+        let _ = crate::security_ops::reload_ioc_feed_into_memory(&state);
         arm_canaries(&state);
         check_canaries_and_downloads(&state, true);
         let _ = refresh_posture(&state, true);
