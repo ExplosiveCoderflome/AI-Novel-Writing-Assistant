@@ -149,6 +149,17 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("weekly-knowledge-rsi") {
+        store
+            .upsert_autonomy_target(
+                "weekly-knowledge-rsi",
+                "knowledge_rsi",
+                &json!({"script": "scripts/ga_knowledge_rsi.py"}).to_string(),
+                true,
+                604_800,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -265,7 +276,10 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
                 continue;
             }
             if t.last_run_unix == 0
-                && (t.kind == "cold_backup" || t.kind == "daily_brief" || t.kind == "web_kb_curator")
+                && (t.kind == "cold_backup"
+                    || t.kind == "daily_brief"
+                    || t.kind == "web_kb_curator"
+                    || t.kind == "knowledge_rsi")
             {
                 let _ = store.mark_target_run(&t.id, now, "scheduled", None);
                 continue;
@@ -487,13 +501,51 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             if !dry_run && added > 0 && !is_quiet_hours(qs, qe) {
                 let by = parsed.get("added_by_source").cloned().unwrap_or_else(|| json!({}));
                 let msg = format!(
-                    "【每日知识库精选入库】新增 {added} 条\narXiv={} | HF={} | GitHub={} | X={}\n已自动分类至 xagent/kb 并完成本地 FTS5 索引同步。",
+                    "【每日知识库精选入库】新增 {added} 条\narXiv={} | HF={} | GitHub={} | X={}\n已自动分类并经本地 4090 提纯，同步至 xagent/kb。",
                     by.get("arxiv").and_then(|v| v.as_u64()).unwrap_or(0),
                     by.get("huggingface").and_then(|v| v.as_u64()).unwrap_or(0),
                     by.get("github").and_then(|v| v.as_u64()).unwrap_or(0),
                     by.get("x").and_then(|v| v.as_u64()).unwrap_or(0),
                 );
-                let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &msg, Some(&state.control_token), None);
+                let batch_id = format!("batch-{now}");
+                let buttons = json!([[
+                    {"text": "👍 本轮质量好", "callback_data": format!("kb:up:{batch_id}")},
+                    {"text": "👎 本轮噪音多", "callback_data": format!("kb:down:{batch_id}")}
+                ]]);
+                let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &msg, Some(&state.control_token), Some(buttons));
+            }
+            parsed
+        }
+        "knowledge_rsi" => {
+            let script = state.repo_root.join(
+                cfg_val
+                    .get("script")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/ga_knowledge_rsi.py"),
+            );
+            let mut cmd = Command::new("python");
+            cmd.arg("-X")
+                .arg("utf8")
+                .arg(&script)
+                .arg("--data-dir")
+                .arg(&state.data_dir)
+                .arg("--repo-root")
+                .arg(&state.repo_root);
+            if dry_run {
+                cmd.arg("--no-ollama");
+            }
+            let out = cmd.output().map_err(|e| e.to_string())?;
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let parsed: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                json!({"ok": false, "exit_code": out.status.code()})
+            });
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(target_id, "knowledge_rsi_completed", "autonomy", parsed.clone());
+                }
             }
             parsed
         }

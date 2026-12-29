@@ -246,6 +246,7 @@ pub fn assemble_relay_context(
                         } else {
                             lex
                         };
+                        let _ = idx.record_recall_hit(&h.rel_path, score >= DEFAULT_MIN_KB_RELEVANCE);
                         let snip: String = h.snippet.chars().take(120).collect();
                         items.push(ContextItem {
                             id: format!("kb-{idx_pos}-{}", h.category),

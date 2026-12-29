@@ -107,7 +107,13 @@ pub fn try_handle_v11(
             let kb_hits = if kb_path.is_file() {
                 LocalKbIndex::open(&kb_path)
                     .ok()
-                    .and_then(|i| i.search(&q, limit).ok())
+                    .and_then(|i| {
+                        let hits = i.search(&q, limit).ok().unwrap_or_default();
+                        for h in &hits {
+                            let _ = i.record_recall_hit(&h.rel_path, true);
+                        }
+                        Some(hits)
+                    })
                     .unwrap_or_default()
             } else {
                 Vec::new()
@@ -117,6 +123,64 @@ pub fn try_handle_v11(
                 200,
                 json!({"query": q, "lessons": lessons, "kb_hits": kb_hits}),
             ))
+        }
+        ("POST", "/kb/feedback") => {
+            use std::io::Write;
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let item_id = val.get("item_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let vote = val.get("vote").and_then(|v| v.as_str()).unwrap_or("").trim().to_ascii_lowercase();
+            let override_cat = val.get("override_category").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if item_id.is_empty() || (vote != "up" && vote != "down") {
+                return Some(write_json(stream, 400, json!({"error": "item_id and vote ('up'|'down') required"})));
+            }
+            let fb_path = state.data_dir.join("curator_feedback.jsonl");
+            let entry = json!({
+                "ts_utc": chrono::Utc::now().to_rfc3339(),
+                "item_id": item_id,
+                "vote": vote,
+                "override_category": if override_cat.is_empty() { Value::Null } else { json!(override_cat) },
+            });
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&fb_path) {
+                let _ = writeln!(f, "{}", entry);
+            }
+            if !override_cat.is_empty() {
+                let ov_path = PathBuf::from(r"C:\Users\lilin\xagent\data\manual_overrides.json");
+                let mut map: Value = std::fs::read_to_string(&ov_path)
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_else(|| json!({}));
+                if let Some(obj) = map.as_object_mut() {
+                    obj.insert(item_id.to_string(), json!({"category": override_cat}));
+                    let _ = std::fs::write(&ov_path, serde_json::to_string_pretty(&map).unwrap_or_default());
+                }
+            }
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(item_id, "kb_curator_feedback", "owner", entry.clone());
+                }
+            }
+            Some(write_json(stream, 200, json!({"saved": true, "entry": entry})))
+        }
+        ("GET", "/kb/utility") => {
+            let utility = LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                .ok()
+                .and_then(|i| i.utility_summary(10).ok())
+                .unwrap_or_else(|| json!({"total_recall_hits": 0, "total_admitted_hits": 0, "top_recalled": []}));
+            let mut up = 0usize;
+            let mut down = 0usize;
+            if let Ok(raw) = std::fs::read_to_string(state.data_dir.join("curator_feedback.jsonl")) {
+                for line in raw.lines() {
+                    if let Ok(v) = serde_json::from_str::<Value>(line) {
+                        match v.get("vote").and_then(|x| x.as_str()) {
+                            Some("up") => up += 1,
+                            Some("down") => down += 1,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Some(write_json(stream, 200, json!({"utility": utility, "feedback": {"up": up, "down": down}})))
         }
         ("POST", "/memory/reindex") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
