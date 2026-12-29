@@ -55,6 +55,7 @@ const tests = [
   "tests/llmStreamLifecycle.test.js",
   "tests/envTimeoutConfigParsing.test.js",
   "tests/ragPersistedBlankSettingsSqlite.test.js",
+  "tests/ragVectorStoreCollectionSwitch.test.js",
   "tests/llmRuntimeAuthHeaders.test.js",
   "tests/llmResponsesAndReasoning.test.js",
   "tests/modelCompatibility.test.js",
