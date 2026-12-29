@@ -87,6 +87,12 @@ export interface BookAnalysisBudgetReservation {
   readonly reservedTokens: number;
   readonly isSettled: boolean;
   /**
+   * Expand this active reservation upwards so concurrent workers perceive intermediate
+   * consumed usage (e.g. during truncation split recovery) before final settlement.
+   * Never shrinks an existing reservation and is a no-op once settled or unreserved.
+   */
+  syncReservedTokens(minTokens: number): Promise<number>;
+  /**
    * Settle this reservation ONCE with actual usage. Safe to call repeatedly; subsequent
    * calls return a duplicate-ignored result without double-charging or double-releasing.
    */
@@ -124,6 +130,11 @@ export interface BookAnalysisBudgetRunScope {
    * the live `InvocationUsageObserver`, e.g. mocked tests or fallback estimators).
    */
   reportUsage(usage: LlmTokenUsageSnapshot | null | undefined): void;
+  /**
+   * Synchronize cumulative in-flight usage observed during multi-step recovery into the DB
+   * reservation without mutating `reportedUsage` (so settlement never double-counts).
+   */
+  syncInFlightUsage?(cumulativeUsage: LlmTokenUsageSnapshot | null | undefined): Promise<void>;
   /**
    * Settle inside a caller-managed transaction (e.g. source note or micro-chapter cache save).
    * Must be paired with `markTransactionCommitted()` once the transaction resolves.
@@ -253,6 +264,7 @@ export class BookAnalysisBudgetGuard {
     let observedInvocationCount = 0;
     let usageUnknownCount = 0;
     let reportedUsage: LlmTokenUsageSnapshot | null = null;
+    let inFlightReportedTokens = 0;
     let physicalRequestCount = 0;
     let settledState: BookAnalysisBudgetState | null = null;
 
@@ -280,6 +292,16 @@ export class BookAnalysisBudgetGuard {
           return;
         }
         reportedUsage = sumTokenUsage(reportedUsage, usage);
+      },
+      syncInFlightUsage: async (cumulativeUsage) => {
+        const reported = readUsageTokens(cumulativeUsage);
+        if (reported > inFlightReportedTokens) {
+          inFlightReportedTokens = reported;
+        }
+        const currentConsumed = Math.max(readUsageTokens(observedUsage), inFlightReportedTokens);
+        if (currentConsumed > 0) {
+          await reservation.syncReservedTokens(currentConsumed);
+        }
       },
       settleInTransaction: async (tx, fallbackUsage) => {
         if (fallbackUsage && observedInvocationCount === 0 && readUsageTokens(reportedUsage) === 0) {
@@ -333,7 +355,7 @@ export class BookAnalysisBudgetGuard {
           return;
         }
         const otherReserved = Math.max(0, (state.reservedTokens ?? 0) - reservation.reservedTokens);
-        const inFlightObserved = readUsageTokens(observedUsage);
+        const inFlightObserved = Math.max(readUsageTokens(observedUsage), inFlightReportedTokens);
         const projectedUsed = Math.max(0, state.usedTokens ?? 0) + otherReserved + inFlightObserved;
         if (projectedUsed >= state.budgetTokens) {
           throw new BookAnalysisBudgetExceededError(
@@ -402,9 +424,43 @@ export class BookAnalysisBudgetGuard {
 
   private createReservationHandle(reservationId: string, reservedTokens: number): BookAnalysisBudgetReservation {
     const analysisId = this.analysisId;
+    const hasReservation = reservedTokens > 0;
+    let currentReservedTokens = reservedTokens;
     let settled = false;
     let settlementPromise: Promise<BookAnalysisBudgetSettlementResult> | null = null;
     let lastState: BookAnalysisBudgetState | null = null;
+
+    const syncReservedTokens = async (minTokens: number): Promise<number> => {
+      const target = Math.floor(minTokens);
+      if (settled || !hasReservation || currentReservedTokens <= 0 || !Number.isFinite(target) || target <= currentReservedTokens) {
+        return currentReservedTokens;
+      }
+      const updatedTokens = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+        const state = await lockBudget(tx, analysisId);
+        if (!state || state.budgetTokens == null) {
+          return currentReservedTokens;
+        }
+        const own = await tx.bookAnalysisReservation.findUnique({ where: { id: reservationId } });
+        if (!own) {
+          return currentReservedTokens;
+        }
+        const nextTokens = Math.max(own.tokens, target);
+        if (nextTokens === own.tokens) {
+          return own.tokens;
+        }
+        const delta = nextTokens - own.tokens;
+        await tx.bookAnalysisReservation.update({
+          where: { id: reservationId },
+          data: { tokens: nextTokens, heartbeatAt: new Date() },
+        });
+        await tx.$executeRaw`UPDATE "BookAnalysis" SET "reservedTokens" = ${state.reservedTokens + delta} WHERE "id" = ${analysisId}`;
+        return nextTokens;
+      }), { label: "book-analysis-budget-sync" });
+      if (updatedTokens > currentReservedTokens) {
+        currentReservedTokens = updatedTokens;
+      }
+      return currentReservedTokens;
+    };
 
     const settleOnce = async (
       usage: LlmTokenUsageSnapshot | null | undefined,
@@ -435,11 +491,11 @@ export class BookAnalysisBudgetGuard {
         console.warn("[book-analysis.budget] provider reported no token usage; marking usage as unknown", {
           analysisId,
           reservationId,
-          releasedTokens: reservedTokens,
+          releasedTokens: currentReservedTokens,
         });
       }
       settlementPromise = withoutExecutionSignal(() => withSqliteRetry(
-        () => reservedTokens
+        () => hasReservation
           ? prisma.$transaction((tx) => applyAtomicBudgetDelta(analysisId, reservationId, tokenCount, tx))
           : this.recordUsage(usage),
         { label: "book-analysis-budget-settle" },
@@ -451,7 +507,7 @@ export class BookAnalysisBudgetGuard {
         return {
           state,
           chargedTokens: tokenCount,
-          releasedTokens: reservedTokens,
+          releasedTokens: currentReservedTokens,
           usageUnknown,
           duplicateIgnored: false,
         };
@@ -468,17 +524,20 @@ export class BookAnalysisBudgetGuard {
 
     return {
       reservationId,
-      reservedTokens,
+      get reservedTokens() {
+        return currentReservedTokens;
+      },
       get isSettled() {
         return settled;
       },
+      syncReservedTokens,
       settle: settleOnce,
       applySettlementInTransaction: async (tx, usage) => {
         if (settled) {
           return lastState;
         }
         const tokenCount = readUsageTokens(usage);
-        return reservedTokens ? applyAtomicBudgetDelta(analysisId, reservationId, tokenCount, tx) : this.recordUsage(usage, tx);
+        return hasReservation ? applyAtomicBudgetDelta(analysisId, reservationId, tokenCount, tx) : this.recordUsage(usage, tx);
       },
       markCommitted: (state, _chargedTokens, usageUnknown = false) => {
         settled = true;
@@ -487,7 +546,7 @@ export class BookAnalysisBudgetGuard {
           console.warn("[book-analysis.budget] provider reported no token usage; marking usage as unknown", {
             analysisId,
             reservationId,
-            releasedTokens: reservedTokens,
+            releasedTokens: currentReservedTokens,
           });
         }
       },

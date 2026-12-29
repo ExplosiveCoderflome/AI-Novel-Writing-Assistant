@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, presentErrorMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { Check, ChevronDown, LoaderCircle, MessageSquare } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -22,7 +22,7 @@ export type CreativeCarryoverPanelState =
     missingSectionTitles: string[];
     sourceVersionReadable?: boolean;
   }
-  | { kind: "error"; message: string; hasPrevious: boolean }
+  | { kind: "error"; error?: Error; message?: string; hasPrevious: boolean }
   | { kind: "ready"; contract: CreativeCarryoverContract; coverageWarning?: string | null };
 
 interface CreativeCarryoverContractPanelProps {
@@ -90,6 +90,9 @@ export default function CreativeCarryoverContractPanel({
   const supplement = useCarryoverSupplement(bookAnalysisId, onRegenerate);
   const contract = state.kind === "ready" ? state.contract
     : state.kind === "error" ? previousContract : null;
+  const errorMessage = state.kind === "error"
+    ? (state.error ? presentErrorMessage(state.error) : state.message ?? "")
+    : "";
   const title = referenceTitle || contract?.documentTitle || uiI18n.t("presentation.referenceWork", {ns: "novelSetup"});
   const busy = isGenerating || isAdopting || supplement.isSupplementing;
   const canSupplementInPlace = state.kind === "insufficient"
@@ -220,7 +223,7 @@ export default function CreativeCarryoverContractPanel({
       {state.kind === "error" ? (
         <div role="alert" className="flex flex-col gap-3 rounded-lg bg-warning/10 px-4 py-3 text-sm leading-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-medium text-foreground">{state.message}</p>
+            <p className="font-medium text-foreground">{errorMessage}</p>
             <p className="text-muted-foreground">
               {contract ? uiI18n.t("useTheSavedPlanBelowOrTryGeneratingAgain", {ns: "novelSetup"}) : uiI18n.t("yourReferenceWorkIsRetainedTryGeneratingThePlan", {ns: "novelSetup"})}
             </p>

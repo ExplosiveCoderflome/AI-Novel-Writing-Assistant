@@ -217,5 +217,8 @@ export default {
   },
   "voiceExamples": "Voice examples",
   "aiPhrasingContrasts": "AI phrasing contrasts",
+  "contrastPair": "Avoid “{{ai}}” → Use “{{preferred}}”",
+  "ruleKeyValue": "{{label}}: {{value}}",
+  "ruleListSeparator": "; ",
 
 } as const;

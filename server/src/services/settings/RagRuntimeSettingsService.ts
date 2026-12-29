@@ -2,6 +2,7 @@ import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
 import { prisma } from "../../db/prisma";
 import { isMissingTableError, normalizeOptionalText, parseClampedInt } from "./ragLegacyCompatibility";
+import { sameOrigin } from "./RagEmbeddingConnection";
 import {
   CHUNK_OVERLAP_KEY,
   CHUNK_SIZE_KEY,
@@ -164,13 +165,17 @@ export async function getRagRuntimeSettings(): Promise<RagRuntimeSettings> {
   const defaults = getDefaultSettings();
   try {
     const valueMap = await getValueMap();
+    const qdrantUrl = normalizeUrl(valueMap.get(QDRANT_URL_KEY), defaults.qdrantUrl);
+    const envQdrantApiKey = sameOrigin(qdrantUrl, INITIAL_RAG_RUNTIME_DEFAULTS.qdrantUrl)
+      ? normalizeOptionalText(INITIAL_RAG_RUNTIME_DEFAULTS.qdrantApiKey)
+      : undefined;
     const qdrantApiKey = normalizeOptionalText(valueMap.get(QDRANT_API_KEY_KEY))
-      ?? normalizeOptionalText(INITIAL_RAG_RUNTIME_DEFAULTS.qdrantApiKey)
+      ?? envQdrantApiKey
       ?? "";
 
     return applyRagRuntimeSettings({
       enabled: toBoolean(valueMap.get(RAG_ENABLED_KEY), defaults.enabled),
-      qdrantUrl: normalizeUrl(valueMap.get(QDRANT_URL_KEY), defaults.qdrantUrl),
+      qdrantUrl,
       qdrantTimeoutMs: parseClampedInt(
         valueMap.get(QDRANT_TIMEOUT_MS_KEY),
         defaults.qdrantTimeoutMs,
@@ -231,7 +236,10 @@ export async function saveRagRuntimeSettings(
   input: RagRuntimeSettingsInput,
 ): Promise<SaveRagRuntimeSettingsResult> {
   const previous = await getRagRuntimeSettings();
-  let existingQdrantApiKey = normalizeOptionalText(INITIAL_RAG_RUNTIME_DEFAULTS.qdrantApiKey) ?? "";
+  const nextQdrantUrl = normalizeUrl(input.qdrantUrl, previous.qdrantUrl);
+  let existingQdrantApiKey = sameOrigin(previous.qdrantUrl, INITIAL_RAG_RUNTIME_DEFAULTS.qdrantUrl)
+    ? (normalizeOptionalText(INITIAL_RAG_RUNTIME_DEFAULTS.qdrantApiKey) ?? "")
+    : "";
 
   try {
     const valueMap = await getValueMap();
@@ -244,11 +252,12 @@ export async function saveRagRuntimeSettings(
 
   const qdrantApiKey = input.clearQdrantApiKey
     ? ""
-    : normalizeOptionalText(input.qdrantApiKey) ?? existingQdrantApiKey;
+    : normalizeOptionalText(input.qdrantApiKey)
+      ?? (sameOrigin(nextQdrantUrl, previous.qdrantUrl) ? existingQdrantApiKey : "");
 
   const settings = applyRagRuntimeSettings({
     enabled: Boolean(input.enabled),
-    qdrantUrl: normalizeUrl(input.qdrantUrl, previous.qdrantUrl),
+    qdrantUrl: nextQdrantUrl,
     qdrantTimeoutMs: clampInt(input.qdrantTimeoutMs, previous.qdrantTimeoutMs, 1000, 300000),
     qdrantUpsertMaxBytes: clampInt(
       input.qdrantUpsertMaxBytes,

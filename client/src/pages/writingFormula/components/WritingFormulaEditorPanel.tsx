@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildReadableRuleEntries, type RuleSection } from "../writingFormulaRulePresentation";
+import { RuleEntries } from "./RuleEntries";
 import { parseJsonInput } from "../writingFormula.utils";
 import { isStarterStyleProfile } from "../writingFormulaV2.shared";
 
@@ -147,14 +148,7 @@ function RuleFieldCard(props: {
       </div>
 
       {entries.length > 0 ? (
-        <div className="grid gap-2">
-          {entries.map((entry) => (
-            <div key={`${props.section}-${entry.key}`} className="rounded-xl border bg-white px-3 py-3">
-              <div className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">{entry.label}</div>
-              <div className="mt-1 text-sm leading-6 text-slate-700">{entry.value}</div>
-            </div>
-          ))}
-        </div>
+        <RuleEntries entries={entries} />
       ) : (
         <div className="rounded-xl border border-dashed bg-white px-3 py-3 text-sm leading-6 text-slate-500">{uiI18n.t("thisRuleBlockHasNoReadableFieldsUseThe", {ns: "writingFormula"})}</div>
       )}

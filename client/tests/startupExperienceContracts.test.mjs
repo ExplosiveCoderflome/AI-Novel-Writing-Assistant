@@ -23,6 +23,9 @@ test("AccessTokenGate uses unified launch screen during checking, reads health a
   assert.match(gate, /accessAuthorized/);
   assert.match(gate, /APP_RUNTIME === "desktop"/);
   assert.match(gate, /if \(state === "checking"\)/);
+  assert.match(gate, /"Content-Type":\s*"application\/json"/);
+  assert.match(gate, /JSON\.stringify\(\{\s*token:\s*accessToken\s*\}\)/);
+  assert.doesNotMatch(gate, /Authorization:\s*`Bearer \$\{accessToken\}`/);
 });
 
 test("AppLayout reads sidebar collapse preferences synchronously on first render and AppRouteFallback delays skeleton reveal", () => {

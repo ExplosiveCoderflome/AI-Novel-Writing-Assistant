@@ -11,8 +11,8 @@ const {
 } = require("../dist/prompting/core/promptQualityTelemetry.js");
 
 const BOOK_ANALYSIS_KEYS = [
-  "bookAnalysis.source.note@v1",
-  "bookAnalysis.source.merge@v1",
+  "bookAnalysis.source.note@v2",
+  "bookAnalysis.source.merge@v2",
   "bookAnalysis.section.generate@v1",
   "bookAnalysis.section.optimize@v1",
   "bookAnalysis.chapter.split@v1",
@@ -332,7 +332,7 @@ test("remaining 11 bookAnalysis assets enforce high-confidence semantic invarian
   t.mock.method(console, "warn", (...args) => { warnings.push(args.join(" ")); });
 
   withEnv("BOOK_ANALYSIS_POSTVALIDATE_MODE", "enforce", () => {
-    const sourceNote = getRegisteredPromptAsset("bookAnalysis.source.note", "v1");
+    const sourceNote = getRegisteredPromptAsset("bookAnalysis.source.note", "v2");
     assert.throws(
       () => sourceNote.postValidate({ summary: "暂无", plotPoints: [], evidence: [] }, { segmentLabel: "片段 1", segmentContent: "原文" }, {}),
       /summary/,
@@ -352,7 +352,7 @@ test("remaining 11 bookAnalysis assets enforce high-confidence semantic invarian
       {},
     ));
 
-    const sourceMerge = getRegisteredPromptAsset("bookAnalysis.source.merge", "v1");
+    const sourceMerge = getRegisteredPromptAsset("bookAnalysis.source.merge", "v2");
     assert.throws(
       () => sourceMerge.postValidate({ summary: "无", plotPoints: [], evidence: [] }, { stageLabel: "阶段 1", notesText: "" }, {}),
       /阶段「阶段 1」/,

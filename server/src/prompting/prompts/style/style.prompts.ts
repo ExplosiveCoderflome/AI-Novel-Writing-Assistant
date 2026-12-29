@@ -55,6 +55,7 @@ export interface StyleProfileExtractionPromptInput {
 }
 
 export interface StyleProfileFromBookAnalysisPromptInput {
+  compactRetry?: boolean;
   analysisTitle: string;
   name: string;
   sourceText: string;
@@ -517,7 +518,7 @@ export const styleProfileFromBookAnalysisPrompt: PromptAsset<
   z.infer<typeof styleGeneratedProfileSchema>
 > = {
   id: "style.profile.from_book_analysis",
-  version: "v3",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -549,7 +550,7 @@ export const styleProfileFromBookAnalysisPrompt: PromptAsset<
       "",
       "规则层要求：",
       "1. narrativeRules / characterRules / languageRules / rhythmRules 必须是结构化对象，不能写成字符串或数组摘要。",
-      "2. 每组规则都必须尽量体现“应该怎么写”“应该避免什么”“优先保留什么”，而不是只写风格印象。",
+      "2. 每个规则对象都必须包含顶层 summary 字符串字段，用一句话概括该维度的核心写法；其余字段用清晰的规则名，值写成可执行的短句，分组时保留“应该怎么写”“应该避免什么”“优先保留什么”，而不是只写风格印象。",
       "3. 规则必须具体、清楚、可执行，避免“增强代入感”“注意节奏”“人物更鲜明”这类空话。",
       "4. narrativeRules 重点提取：推进方式、信息释放、视角组织、冲突组织、场景切换、钩子设计。",
       "5. characterRules 重点提取：人物出场方式、情绪表达、关系张力、台词承载、人物区分方式、行为逻辑呈现。",
@@ -566,6 +567,9 @@ export const styleProfileFromBookAnalysisPrompt: PromptAsset<
       `拆书分析标题：${input.analysisTitle}`,
       `写法名称：${input.name}`,
       "",
+      ...(input.compactRetry ? [
+        "精简重试：四维规则每维仅提炼 4–6 条核心规则，禁止大段重复铺陈，analysisMarkdown 精炼至 300 字内，确保在输出预算内完整闭合 JSON。",
+      ] : []),
       "拆书中的文风与技法：",
       input.sourceText,
     ].join("\n")),
@@ -577,7 +581,7 @@ export const styleProfileFromBriefPrompt: PromptAsset<
   z.infer<typeof styleGeneratedProfileSchema>
 > = {
   id: "style.profile.from_brief",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -611,7 +615,7 @@ export const styleProfileFromBriefPrompt: PromptAsset<
       "",
       "规则层要求：",
       "1. narrativeRules / characterRules / languageRules / rhythmRules 必须是结构化对象，不能写成字符串或数组摘要。",
-      "2. 每组规则都必须体现“应该怎么写”“优先保留什么”“尽量避免什么”，让新手打开后就知道该怎么用。",
+      "2. 每个规则对象都必须包含顶层 summary 字符串字段，用一句话概括该维度的核心写法；其余字段用清晰的规则名，值写成可执行的短句，并体现“应该怎么写”“优先保留什么”“尽量避免什么”，让新手打开后就知道该怎么用。",
       "3. narrativeRules 重点提取：推进方式、信息释放、视角组织、冲突组织、场景切换、章节收尾牵引。",
       "4. characterRules 重点提取：人物表达克制度、情绪外露方式、台词承载、关系拉扯方式、行为逻辑显露方式。",
       "5. languageRules 重点提取：句式长短、口语/书面倾向、修辞密度、解释冲动、抽象表达比例、语言锋利度。",

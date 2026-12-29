@@ -39,6 +39,9 @@ export default {
     noChanges: "请选择要保存的章节修改。",
     sceneTotal: "场景字数有修改，请核对各场景字数之和与章节目标字数。",
   },
+  manuscript: {
+    importSourceExclusive: "请选择 TXT 或 Markdown 原稿或粘贴全文，不能同时提交。",
+  },
   fields: {
     search: "搜索关键词", penName: "笔名", defaultChapterLength: "每章字数",
     estimatedChapterCount: "预计章节数", resourceReadyScore: "资源自评",

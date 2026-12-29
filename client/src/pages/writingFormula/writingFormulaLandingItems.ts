@@ -4,7 +4,7 @@ import {
   type StyleBinding,
   type StyleProfile,
 } from "@ai-novel/shared/types/styleEngine";
-import { buildReadableRuleSummary } from "./writingFormulaRulePresentation";
+import { buildReadableRuleSummary, type RuleSection } from "./writingFormulaRulePresentation";
 import { getStyleProfileOriginLabel, isStarterStyleProfile } from "./writingFormulaV2.shared";
 
 export interface LandingProfileItem {
@@ -17,6 +17,7 @@ export interface LandingProfileItem {
   category?: string | null;
   tags: string[];
   applicableGenres: string[];
+  rules: Pick<StyleProfile, RuleSection>;
   narrativeSummary: string;
   characterSummary: string;
   languageSummary: string;
@@ -172,6 +173,12 @@ export function buildLandingProfileItems(params: BuildLandingProfileItemsParams)
         category: profile.category,
         tags: Array.from(new Set([...profile.tags, ...profile.applicableGenres].filter(Boolean))).slice(0, 6),
         applicableGenres: profile.applicableGenres.filter(Boolean),
+        rules: {
+          narrativeRules: profile.narrativeRules,
+          characterRules: profile.characterRules,
+          languageRules: profile.languageRules,
+          rhythmRules: profile.rhythmRules,
+        },
         narrativeSummary: buildNarrativeSummary(profile),
         characterSummary: buildCharacterSummary(profile),
         languageSummary: buildLanguageSummary(profile),

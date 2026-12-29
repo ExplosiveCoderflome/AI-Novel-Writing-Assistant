@@ -8,8 +8,17 @@ import type {
   StyleSourceType,
   StyleTemplate,
 } from "@ai-novel/shared/types/styleEngine";
+import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import { prisma } from "../../db/prisma";
+import {
+  StructuredOutputError,
+  type StructuredFallbackErrorEntry,
+  type StructuredOutputErrorCategory,
+} from "../../llm/structuredOutput";
+import { AppError } from "../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { classifyResponseEvidence, emptyResponseEvidence } from "../../platform/llm/diagnostics/structuredEvidence";
+import { currentModelRequestBudget } from "../../platform/llm/retries";
 import {
   styleProfileAntiAiSelectionPrompt,
   styleProfileExtractionPrompt,
@@ -18,6 +27,7 @@ import {
   styleProfileMetadataPrompt,
 } from "../../prompting/prompts/style/style.prompts";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
+import { withRuleSummary } from "./ruleText";
 import {
   mapAntiAiRuleRow,
   mapStyleProfileRow,
@@ -68,6 +78,109 @@ interface LlmInput {
   temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+}
+
+const RETRYABLE_BOOK_STYLE_CATEGORIES = new Set([
+  "output_budget_exhausted",
+  "malformed_json",
+  "incomplete_json",
+  "empty_response",
+]);
+const BLOCKED_BOOK_STYLE_REASONS = new Set(["cancelled", "network", "timeout", "rate_limited", "blocked"]);
+const BOOK_STYLE_OUTPUT_ERRORS = {
+  output_budget_exhausted: {
+    key: "serviceErrors:styleBookOutputTruncated",
+    message: "模型达到单次输出上限，写法被截断。请重试或调高输出上限。",
+  },
+  empty_response: {
+    key: "serviceErrors:styleBookOutputEmpty",
+    message: "模型返回了空内容，未生成写法。请重试，或检查思考设置、切换模型后再试。",
+  },
+  invalid: {
+    key: "serviceErrors:styleBookOutputInvalid",
+    message: "模型返回的写法 JSON 不完整或格式有误，请重试。",
+  },
+} as const;
+
+function hasFallbackAttempt(diagnostics?: StructuredOutputError["diagnostics"]): boolean {
+  return Boolean(diagnostics?.fallbackUsed
+    || diagnostics?.fallback_error
+    || (diagnostics?.fallbackErrors?.length ?? 0) > 0);
+}
+
+function isCleanBookStyleResponseEvidence(
+  response?: StructuredResponseEvidence,
+  error?: unknown,
+): boolean {
+  const evidence = {
+    ...emptyResponseEvidence(),
+    ...(response ? {
+      refused: Boolean(response.refused),
+      finishReason: response.finishReason ?? null,
+      httpStatus: response.httpStatus ?? null,
+      contentChars: response.contentChars ?? 0,
+      reasoningChars: response.reasoningChars ?? 0,
+      errorChain: [...(response.errorChain ?? [])],
+    } : {}),
+  };
+  const reason = classifyResponseEvidence(evidence, error);
+  return ![reason, response?.failureReason].some((value) => value && BLOCKED_BOOK_STYLE_REASONS.has(value))
+    && ![evidence.httpStatus, response?.httpStatus].some((status) => status != null && status >= 400)
+    && !evidence.errorChain.some((item) => item.name === "AbortError" || (item.status ?? 0) >= 400);
+}
+
+function isCleanBookStyleFallbackEntry(entry: StructuredFallbackErrorEntry): boolean {
+  return entry.stage === "invoke"
+    && entry.errorCategory != null
+    && RETRYABLE_BOOK_STYLE_CATEGORIES.has(entry.errorCategory)
+    && isCleanBookStyleResponseEvidence(entry.response);
+}
+
+function isBookStyleOutputFailure(error: unknown, signal?: AbortSignal): error is StructuredOutputError {
+  if (signal?.aborted
+    || !(error instanceof StructuredOutputError)
+    || !RETRYABLE_BOOK_STYLE_CATEGORIES.has(error.category)
+    || !isCleanBookStyleResponseEvidence(error.diagnostics?.response, error)) {
+    return false;
+  }
+  const diagnostics = error.diagnostics;
+  if (!hasFallbackAttempt(diagnostics)) {
+    return true;
+  }
+  const fallbackEntries = diagnostics?.fallbackErrors?.length
+    ? diagnostics.fallbackErrors
+    : diagnostics?.fallback_error
+      ? [diagnostics.fallback_error]
+      : [];
+  return fallbackEntries.length > 0 && fallbackEntries.every(isCleanBookStyleFallbackEntry);
+}
+
+function shouldCompactRetryBookStyleOutput(error: StructuredOutputError): boolean {
+  return !hasFallbackAttempt(error.diagnostics) && currentModelRequestBudget()?.remaining() !== 0;
+}
+
+function resolveBookStyleOutputCategory(error: StructuredOutputError): StructuredOutputErrorCategory {
+  const fallbackCategory = error.diagnostics?.fallback_error?.errorCategory
+    ?? error.diagnostics?.fallbackErrors?.at(-1)?.errorCategory;
+  if (fallbackCategory && RETRYABLE_BOOK_STYLE_CATEGORIES.has(fallbackCategory)) {
+    return fallbackCategory;
+  }
+  return error.category;
+}
+
+function createBookStyleOutputError(finalError: StructuredOutputError): AppError {
+  const category = resolveBookStyleOutputCategory(finalError);
+  const spec = category === "output_budget_exhausted"
+    ? BOOK_STYLE_OUTPUT_ERRORS.output_budget_exhausted
+    : category === "empty_response"
+      ? BOOK_STYLE_OUTPUT_ERRORS.empty_response
+      : BOOK_STYLE_OUTPUT_ERRORS.invalid;
+  const appError = new AppError(spec.message, 422, {
+    uiMessage: { key: spec.key },
+    reason: category,
+  });
+  appError.cause = finalError;
+  return appError;
 }
 
 interface GeneratedStyleCorePayload {
@@ -135,7 +248,7 @@ function normalizeOptionalText(value: unknown): string | null {
 }
 
 function normalizeRuleRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
+  return isRecord(value) ? withRuleSummary(value) : {};
 }
 
 function countExtractionFeatures(value: unknown): number {
@@ -512,17 +625,37 @@ export class StyleProfileService {
     },
     llmInput: LlmInput,
   ): Promise<GeneratedStyleCorePayload> {
-    const result = await runStructuredPrompt({
+    const temperature = llmInput.temperature ?? 0.5;
+    const extract = (compactRetry: boolean) => runStructuredPrompt({
       asset: styleProfileFromBookAnalysisPrompt,
-      promptInput,
+      promptInput: { ...promptInput, compactRetry },
       options: {
         provider: llmInput.provider ?? "deepseek",
         model: llmInput.model,
-        temperature: llmInput.temperature ?? 0.5,
+        temperature: compactRetry ? Math.min(temperature, 0.25) : temperature,
         timeoutMs: llmInput.timeoutMs,
         signal: llmInput.signal,
       },
     });
+    let result;
+    try {
+      result = await extract(false);
+    } catch (error) {
+      if (!isBookStyleOutputFailure(error, llmInput.signal)) {
+        throw error;
+      }
+      if (!shouldCompactRetryBookStyleOutput(error)) {
+        throw createBookStyleOutputError(error);
+      }
+      try {
+        result = await extract(true);
+      } catch (retryError) {
+        if (!isBookStyleOutputFailure(retryError, llmInput.signal)) {
+          throw retryError;
+        }
+        throw createBookStyleOutputError(retryError);
+      }
+    }
     return this.normalizeGeneratedStyleCorePayload(result.output, promptInput.name);
   }
 

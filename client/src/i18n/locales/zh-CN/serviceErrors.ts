@@ -500,6 +500,9 @@ export default {
   "storedImageAssetFileWasNotFound": "找不到已保存的图片文件。",
   "storyModeNotFound": "流派模式不存在。",
   "storyModesCanHaveUpToTwoLevels": "流派模式树最多只支持两级结构。",
+  "styleBookOutputEmpty": "模型返回了空内容，未生成写法。请重试，或检查思考设置、切换模型后再试。",
+  "styleBookOutputInvalid": "模型返回的写法 JSON 不完整或格式有误，请重试。",
+  "styleBookOutputTruncated": "模型达到单次输出上限，写法被截断。请重试或调高输出上限。",
   "styleExtractionTaskCancelled": "写法提取任务已取消。",
   "styleExtractionTaskNotFound": "找不到写法提取任务。",
   "suggestionNotFoundForThisDirection": "找不到这套方向的建议。",
@@ -901,6 +904,8 @@ export default {
   "routeMergeIncomplete": "这次合章的恢复记录不完整，请对照原稿手动调整章节。",
   "routeMergeChanged": "合章涉及的章节或工作大纲有新修改。请对照原稿，在章节结构中手动拆回。",
   "routeChooseSection": "短篇可逐节修订；请从分节列表选择要修改的内容。",
+  "manuscriptChapterTooLong": "整章超过 {{limit}} 个非空白字符上限，请在编辑区选中片段后生成；不会截断或改写长章其余内容。",
+  "manuscriptSourceInvalid": "原稿来源无效，请重新选择 TXT 或 Markdown 原稿或粘贴完整原稿。",
   "routeChapterMissing": "找不到章节。",
   "routePipelineMissing": "找不到章节流水线任务。",
   "routeWorldMissing": "找不到世界。",
@@ -1060,5 +1065,8 @@ export default {
   "readerMemoryChapterMoved": "第 {{chapterOrder}} 章的章节顺序已调整，该章阅读记忆已过期。",
   "readerMemoryInvalidated": "第 {{chapterOrder}} 章的阅读记忆受前文改动影响，需重新试读。",
   "readerCurveInsufficientData": "当前只有 {{chapterCount}} 章独立阅读记录（少于 3 章），暂不绘制趋势曲线或下降区间。",
-  "readerBranchDraftUnavailable": "该实验分支没有可试读的正文草案，请改读主线正文。"
+  "readerBranchDraftUnavailable": "该实验分支没有可试读的正文草案，请改读主线正文。",
+  "carryoverInvalidAdaptationPlan": "参考创作方案需包含钩子、冲突循环、爽点节奏、新书转换方案和前三章方向。请重新生成。",
+  "carryoverInvalidContinuationPlan": "续写方案需包含终局人物状态、未完线索和前三章方向。请重新生成。",
+  "carryoverIncompletePlan": "生成的承接方案字段不完整，请重新生成承接方案。"
 } as const;

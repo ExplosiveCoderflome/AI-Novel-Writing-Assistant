@@ -186,3 +186,153 @@ for (const [component, buttons] of [
     }
   });
 }
+
+test("provider address: SettingsPage requires a new key when changing a keyed provider baseURL without blocking keyless custom providers", async t => {
+  const { require, document, components: c } = await mountEnvironment(t, "http://localhost/settings", [
+    "export { default as Form } from './pages/settings/SettingsPage';",
+    "export { apiClient } from './api/client';",
+  ], { visual: true });
+  const { act, createElement: h } = require("react");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const { MemoryRouter } = require("react-router-dom");
+  const root = require("react-dom/client").createRoot(document.getElementById("root"));
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: 0 } } });
+  const providers = [
+    {
+      provider: "openai",
+      kind: "builtin",
+      name: "OpenAI",
+      currentModel: "gpt-5",
+      currentImageModel: null,
+      currentBaseURL: "https://api.openai.com/v1",
+      currentAuthMode: "bearer",
+      requestProtocol: "openai_compatible",
+      models: ["gpt-5"],
+      imageModels: [],
+      defaultModel: "gpt-5",
+      defaultImageModel: null,
+      defaultBaseURL: "https://api.openai.com/v1",
+      requiresApiKey: true,
+      hasApiKey: true,
+      isConfigured: true,
+      isActive: true,
+      reasoningEnabled: false,
+      reasoningEffort: null,
+      supportsReasoningEffort: false,
+      hiddenModels: [],
+      concurrencyLimit: 0,
+      requestIntervalMs: 0,
+      supportsImageGeneration: false,
+    },
+    {
+      provider: "custom_local",
+      kind: "custom",
+      name: "Local Relay",
+      displayName: "Local Relay",
+      currentModel: "qwen3",
+      currentImageModel: null,
+      currentBaseURL: "http://127.0.0.1:8080/v1",
+      currentAuthMode: "none",
+      requestProtocol: "openai_compatible",
+      models: ["qwen3"],
+      imageModels: [],
+      defaultModel: "qwen3",
+      defaultImageModel: null,
+      defaultBaseURL: "http://127.0.0.1:8080/v1",
+      requiresApiKey: false,
+      hasApiKey: false,
+      isConfigured: true,
+      isActive: true,
+      reasoningEnabled: false,
+      reasoningEffort: null,
+      supportsReasoningEffort: false,
+      hiddenModels: [],
+      concurrencyLimit: 0,
+      requestIntervalMs: 0,
+      supportsImageGeneration: false,
+    },
+  ];
+  c.apiClient.defaults.adapter = async config => {
+    if (config.url === "/settings/api-keys") {
+      return { config, status: 200, headers: {}, data: { success: true, data: providers } };
+    }
+    if (config.url?.startsWith("/settings/model-compat/")) {
+      return {
+        config,
+        status: 200,
+        headers: {},
+        data: {
+          success: true,
+          data: {
+            profile: {
+              structuredModes: ["prompt_only"],
+              failedModes: [],
+              thinkingToggle: { supported: false, control: "none", effort: false },
+              source: "builtin_default",
+            },
+            status: { state: "idle" },
+            autoProbe: false,
+          },
+        },
+      };
+    }
+    return { config, status: 200, headers: {}, data: { success: true, data: [] } };
+  };
+  const flush = fn => act(async () => { fn?.(); await new Promise(resolve => setTimeout(resolve, 30)); });
+  const setValue = (input, value) => flush(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const getDialogButton = label => {
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.ok(dialog, "dialog should be open");
+    return [...dialog.querySelectorAll("button")].find(node => node.textContent.trim() === label);
+  };
+  const openConfigByName = name => flush(() => {
+    const heading = [...document.querySelectorAll("*")].find(node => node.children.length === 0 && node.textContent.trim() === name);
+    assert.ok(heading, `${name} should render (body: ${document.body.textContent})`);
+    let container = heading.parentElement;
+    let configButton = null;
+    while (container && !configButton) {
+      configButton = [...container.querySelectorAll("button")].find(
+        btn => btn.textContent.includes("配置连接") || btn.textContent.includes("管理连接"),
+      );
+      container = container.parentElement;
+    }
+    assert.ok(configButton, `config button for ${name}`);
+    configButton.click();
+  });
+  try {
+    await flush(() => root.render(h(MemoryRouter, null, h(QueryClientProvider, { client: cache }, h(c.Form)))));
+    await flush();
+    await openConfigByName("OpenAI");
+    const urlInput = document.querySelector('[role="dialog"] input[placeholder="https://api.openai.com/v1"]');
+    const keyInput = document.querySelector('[role="dialog"] input[type="password"]');
+    assert.ok(urlInput && keyInput);
+    assert.equal(getDialogButton("保存")?.disabled, false);
+    assert.equal(getDialogButton("测试连接")?.disabled, false);
+
+    await setValue(urlInput, "https://other.example.com/v1");
+    assert.ok(document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDialogButton("保存")?.disabled, true);
+    assert.equal(getDialogButton("测试连接")?.disabled, true);
+
+    await setValue(keyInput, "sk-new-key");
+    assert.ok(!document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDialogButton("保存")?.disabled, false);
+    assert.equal(getDialogButton("测试连接")?.disabled, false);
+
+    // Close dialog by pressing Escape and verify keyless custom provider is not blocked.
+    await flush(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await openConfigByName("Local Relay");
+    const customUrlInput = document.querySelector('[role="dialog"] input[placeholder="http://127.0.0.1:8080/v1"]');
+    assert.ok(customUrlInput);
+    await setValue(customUrlInput, "http://127.0.0.1:9090/v1");
+    assert.ok(!document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDialogButton("保存")?.disabled, false);
+    assert.equal(getDialogButton("测试连接")?.disabled, false);
+  } finally {
+    await act(() => root.unmount());
+    cache.clear();
+  }
+});

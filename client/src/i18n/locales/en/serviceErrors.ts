@@ -500,6 +500,9 @@ export default {
   "storedImageAssetFileWasNotFound": "Stored image asset file was not found.",
   "storyModeNotFound": "Story mode not found.",
   "storyModesCanHaveUpToTwoLevels": "Story modes can have up to two levels.",
+  "styleBookOutputEmpty": "The model returned an empty response and did not generate a writing style. Please retry, check your thinking settings, or switch models.",
+  "styleBookOutputInvalid": "The model returned incomplete or invalid JSON for the writing style. Please retry.",
+  "styleBookOutputTruncated": "The model reached its output limit and the style was truncated. Please retry or raise the output limit.",
   "styleExtractionTaskCancelled": "Style extraction cancelled.",
   "styleExtractionTaskNotFound": "Style extraction task not found.",
   "suggestionNotFoundForThisDirection": "Suggestion not found for this direction.",
@@ -901,6 +904,8 @@ export default {
   "routeMergeIncomplete": "This merge has an incomplete undo record. Compare with the original and adjust the chapters manually.",
   "routeMergeChanged": "The merged chapters or working outline have changed. Compare with the original and split the chapters manually.",
   "routeChooseSection": "Short stories can be revised section by section. Choose one from the section list.",
+  "manuscriptChapterTooLong": "This chapter exceeds the {{limit}} non-whitespace character limit for whole-chapter revision. Select a passage in the editor instead; the rest of the chapter will not be truncated or rewritten.",
+  "manuscriptSourceInvalid": "The manuscript source is invalid. Choose a TXT or Markdown file or paste the full manuscript again.",
   "routeChapterMissing": "Chapter not found.",
   "routePipelineMissing": "Pipeline job not found.",
   "routeWorldMissing": "World not found.",
@@ -1060,5 +1065,8 @@ export default {
   "readerMemoryChapterMoved": "Chapter {{chapterOrder}} was reordered, so its reading memory is out of date.",
   "readerMemoryInvalidated": "Changes to earlier prose affect the reading memory for chapter {{chapterOrder}}. Read it again.",
   "readerCurveInsufficientData": "Only {{chapterCount}} chapter(s) have been read (fewer than 3), so no trend curve or drop zones are drawn yet.",
-  "readerBranchDraftUnavailable": "This experimental branch has no draft prose to read. Read the main manuscript instead."
+  "readerBranchDraftUnavailable": "This experimental branch has no draft prose to read. Read the main manuscript instead.",
+  "carryoverInvalidAdaptationPlan": "The adaptation plan needs hooks, conflict loops, payoff pacing, a conversion plan and directions for chapters 1–3. Please regenerate it.",
+  "carryoverInvalidContinuationPlan": "The continuation plan needs final character states, unresolved threads and directions for chapters 1–3. Please regenerate it.",
+  "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it."
 } as const;

@@ -32,6 +32,10 @@ import {
 import { buildEffectiveModelConfigSummary, checkModelRouteCompatibility } from "../llm/modelCapabilities";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS } from "../llm/providers";
+import {
+  assertProviderBaseUrlKeyGuard,
+  loadProviderBaseUrlGuardRecord,
+} from "../services/settings/ProviderBaseUrlGuard";
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
@@ -575,6 +579,16 @@ router.post(
   async (req, res, next) => {
     try {
       const { provider, apiKey, model, baseURL, authMode, requestProtocol, reasoningEffort, probeMode } = req.body as z.infer<typeof llmTestSchema>;
+      if (baseURL !== undefined) {
+        const guardRecord = await loadProviderBaseUrlGuardRecord(provider);
+        assertProviderBaseUrlKeyGuard({
+          provider,
+          record: guardRecord,
+          requestedBaseURL: baseURL,
+          providedKey: apiKey,
+          includeInactiveStoredKey: false,
+        });
+      }
       const result = await llmConnectivityService.testConnection({
         provider,
         apiKey,

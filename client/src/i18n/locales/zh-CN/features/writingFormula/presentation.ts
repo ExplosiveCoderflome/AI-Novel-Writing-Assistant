@@ -217,5 +217,8 @@ export default {
   },
   "voiceExamples": "语感示范样本",
   "aiPhrasingContrasts": "去 AI 腔对比",
+  "contrastPair": "避免「{{ai}}」→ 改用「{{preferred}}」",
+  "ruleKeyValue": "{{label}}：{{value}}",
+  "ruleListSeparator": "；",
 
 } as const;

@@ -1,4 +1,5 @@
 import { classifyProviderChange } from "../services/settings/ProviderChange";
+import { assertProviderBaseUrlKeyGuard } from "../services/settings/ProviderBaseUrlGuard";
 import { registerInvocationHistoryRoutes } from "./settings/invocationHistoryRoutes";
 import { registerModelCompatibilityRoutes } from "../llm/compatibility/http";
 import { probeIfEnabled } from "../llm/compatibility/probing";
@@ -201,6 +202,7 @@ type BuiltInProviderStatus = {
   defaultImageModel: string | null;
   defaultBaseURL: string;
   requiresApiKey: boolean;
+  hasApiKey: boolean;
   isConfigured: boolean;
   isActive: boolean;
   reasoningEnabled: boolean;
@@ -228,6 +230,7 @@ type CustomProviderStatus = {
   defaultImageModel: null;
   defaultBaseURL: string;
   requiresApiKey: boolean;
+  hasApiKey: boolean;
   isConfigured: boolean;
   isActive: boolean;
   reasoningEnabled: boolean;
@@ -320,6 +323,7 @@ function buildBuiltInProviderStatus(
     defaultImageModel: getDefaultImageModel(provider) ?? null,
     defaultBaseURL: PROVIDERS[provider].baseURL,
     requiresApiKey,
+    hasApiKey: Boolean(effectiveKey),
     isConfigured,
     isActive: item?.isActive ?? isConfigured,
     reasoningEnabled: item?.reasoningEnabled ?? true,
@@ -379,6 +383,7 @@ function buildCustomProviderStatus(item: {
     defaultImageModel: null,
     defaultBaseURL: currentBaseURL,
     requiresApiKey: false,
+    hasApiKey: Boolean(normalizeOptionalText(item.key)),
     isConfigured: Boolean(currentModel && currentBaseURL),
     isActive: item.isActive,
     reasoningEnabled: item.reasoningEnabled ?? true,
@@ -701,6 +706,14 @@ router.put(
       }
 
       const nextKey = normalizeOptionalText(body.key) ?? normalizeOptionalText(existingRecord?.key);
+      assertProviderBaseUrlKeyGuard({
+        provider,
+        record: existingRecord,
+        requestedBaseURL: body.baseURL,
+        providedKey: body.key,
+        includeInactiveStoredKey: true,
+        blankRequestedBaseURLClearsToFallback: true,
+      });
       const envKey = getProviderEnvApiKey(provider);
       const effectiveKey = nextKey ?? envKey;
       const nextModel = normalizeOptionalText(body.model) ?? normalizeOptionalText(existingRecord?.model);

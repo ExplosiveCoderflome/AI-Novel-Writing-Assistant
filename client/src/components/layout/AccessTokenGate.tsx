@@ -101,8 +101,12 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE_URL}/access/session`, {
-        method: accessToken ? "POST" : "GET", credentials: "include", cache: "no-store", signal,
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        method: accessToken ? "POST" : "GET",
+        credentials: "include",
+        cache: "no-store",
+        signal,
+        headers: accessToken ? { "Content-Type": "application/json" } : undefined,
+        body: accessToken ? JSON.stringify({ token: accessToken }) : undefined,
       });
       if (response.ok) { setToken(""); setState("ready"); setMessage(null); }
       else {

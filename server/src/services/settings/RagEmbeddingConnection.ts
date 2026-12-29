@@ -15,7 +15,14 @@ export function sameOrigin(target: string, configured?: string): boolean {
   if (!configured) return false;
   try {
     const url = new URL(target);
-    return ["http:", "https:"].includes(url.protocol) && url.origin === new URL(configured).origin;
+    const baseline = new URL(configured);
+    if (!["http:", "https:"].includes(url.protocol) || !["http:", "https:"].includes(baseline.protocol)) {
+      return false;
+    }
+    if (url.username || url.password || baseline.username || baseline.password) {
+      return false;
+    }
+    return url.origin === baseline.origin;
   } catch { return false; }
 }
 

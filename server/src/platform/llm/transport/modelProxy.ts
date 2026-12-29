@@ -62,12 +62,21 @@ export function shouldBypassModelProxy(input: string | URL): boolean {
   return isPrivateHostname(host) || isPrivateIpv4(host) || isPrivateIpv6(host);
 }
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECT_HOPS = 5;
+const CROSS_ORIGIN_STRIPPED_HEADERS = [
+  "authorization",
+  "x-api-key",
+  "api-key",
+  "cookie",
+  "proxy-authorization",
+] as const;
+
 export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fetch {
   let current: { url: string; dispatcher: Dispatcher } | undefined;
 
-  return async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (shouldBypassModelProxy(url)) return fetch(input, init);
+  async function dispatchSingle(url: URL, init?: RequestInit): Promise<Response> {
+    if (shouldBypassModelProxy(url)) return fetch(url, init);
 
     const proxyUrl = await readProxyUrl();
     if (current?.url !== proxyUrl) {
@@ -80,9 +89,97 @@ export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fe
       } : undefined;
       void previous?.dispatcher.close().catch(() => undefined);
     }
-    if (!current) return fetch(input, init);
+    if (!current) return fetch(url, init);
 
     const proxied = { ...init, dispatcher: current.dispatcher };
-    return fetch(input, proxied);
+    return fetch(url, proxied);
+  }
+
+  return async (input, init) => {
+    const requestedRedirect = init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
+    if (requestedRedirect === "error" || requestedRedirect === "manual") {
+      const targetUrl = new URL(input instanceof Request ? input.url : input);
+      if (shouldBypassModelProxy(targetUrl)) return fetch(input, init);
+      const proxyUrl = await readProxyUrl();
+      if (current?.url !== proxyUrl) {
+        const previous = current;
+        current = proxyUrl ? {
+          url: proxyUrl,
+          dispatcher: proxyUrl.startsWith("socks5:")
+            ? new Socks5ProxyAgent(proxyUrl)
+            : new ProxyAgent(proxyUrl),
+        } : undefined;
+        void previous?.dispatcher.close().catch(() => undefined);
+      }
+      if (!current) return fetch(input, init);
+      const proxied = { ...init, dispatcher: current.dispatcher };
+      return fetch(input, proxied);
+    }
+
+    const request = input instanceof Request ? input : null;
+    let currentUrl = new URL(request ? request.url : (input as string | URL));
+    let currentMethod = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    let currentHeaders = new Headers(init?.headers ?? request?.headers);
+    let currentBody: RequestInit["body"] = init?.body !== undefined
+      ? init.body
+      : request?.body ?? undefined;
+    const baseInit: RequestInit = { ...(init ?? {}) };
+    delete baseInit.method;
+    delete baseInit.headers;
+    delete baseInit.body;
+    delete baseInit.redirect;
+    if (baseInit.signal === undefined && request?.signal) {
+      baseInit.signal = request.signal;
+    }
+
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      const response = await dispatchSingle(currentUrl, {
+        ...baseInit,
+        method: currentMethod,
+        headers: currentHeaders,
+        ...(currentBody !== undefined ? { body: currentBody } : {}),
+        redirect: "manual",
+      });
+
+      const location = response.headers.get("location");
+      if (!REDIRECT_STATUSES.has(response.status) || !location) {
+        return response;
+      }
+
+      await response.body?.cancel().catch(() => undefined);
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new TypeError("Too many redirects");
+      }
+
+      const nextUrl = new URL(location, currentUrl);
+      if (!["http:", "https:"].includes(nextUrl.protocol)) {
+        throw new TypeError("Unsupported redirect protocol");
+      }
+
+      const nextHeaders = new Headers(currentHeaders);
+      if (nextUrl.origin !== currentUrl.origin) {
+        for (const headerName of CROSS_ORIGIN_STRIPPED_HEADERS) {
+          nextHeaders.delete(headerName);
+        }
+      }
+
+      if (
+        response.status === 303
+        || ((response.status === 301 || response.status === 302) && currentMethod === "POST")
+      ) {
+        currentMethod = "GET";
+        currentBody = undefined;
+        nextHeaders.delete("content-type");
+        nextHeaders.delete("content-length");
+        nextHeaders.delete("transfer-encoding");
+      } else if (typeof ReadableStream !== "undefined" && currentBody instanceof ReadableStream) {
+        throw new TypeError("Cannot replay streaming request body across redirect");
+      }
+
+      currentUrl = nextUrl;
+      currentHeaders = nextHeaders;
+    }
+
+    throw new TypeError("Too many redirects");
   };
 }

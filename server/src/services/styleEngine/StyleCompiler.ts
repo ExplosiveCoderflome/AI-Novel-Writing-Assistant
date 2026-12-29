@@ -12,6 +12,12 @@ import type {
 } from "@ai-novel/shared/types/styleEngine";
 import { isStyleCompatibilityField } from "@ai-novel/shared/types/styleEngine";
 import { clamp } from "./helpers";
+import {
+  SPECIAL_LANGUAGE_KEYS,
+  STYLE_RULE_FIELD_LABELS,
+  STYLE_RULE_FIELD_VALUE_LABELS,
+} from "./ruleFieldCatalog";
+import { ruleText } from "./ruleText";
 
 type StyleSectionKey = keyof StyleRuleSet;
 
@@ -59,119 +65,9 @@ const SECTION_LABELS: Record<StyleContractSectionKey, string> = {
   selfCheck: "输出前自检",
 };
 
-const FIELD_LABELS: Record<StyleSectionKey, Record<string, string>> = {
-  narrativeRules: {
-    summary: "整体推进",
-    progressionMode: "推进方式",
-    sceneUnitPattern: "场景节奏单元",
-    multiPov: "多视角切换",
-    looping: "循环回钩",
-    endingStyle: "收尾方式",
-    povSwitchStyle: "视角切换规则",
-  },
-  characterRules: {
-    summary: "人物表达总述",
-    allowSelfReflection: "人物内心自省",
-    emotionExpression: "情绪外显方式",
-    defenseMechanisms: "防御与回避机制",
-    facePriority: "体面与嘴硬优先",
-    dialogueStyle: "对白风格",
-  },
-  languageRules: {
-    summary: "语言质感总述",
-    register: "语域基调",
-    roughness: "口语粗粝度",
-    allowIncompleteSentences: "允许不完整短句",
-    allowSwearing: "允许粗口口语",
-    sentenceVariation: "句式长短起伏",
-    allowUselessDetails: "允许生活化细节杂音",
-  },
-  rhythmRules: {
-    summary: "节奏控制总述",
-    pace: "推进速度",
-    paragraphDensity: "段落信息密度",
-    allowFragmentedFlow: "允许碎片化推进",
-    actionOverExplanation: "动作优先于解释",
-  },
-};
-
-const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
-  progressionMode: {
-    time_sequence: "按时间顺推",
-    goal_driven: "目标驱动推进",
-    mystery_escalation: "悬疑逐层加压",
-    relationship_push_pull: "关系错位拉扯推进",
-    multi_thread: "多线交织推进",
-    scene_immersion: "场景沉浸推进",
-    fact_driven: "事实与专业程序推进",
-    contrast_driven: "反差与冷感观察推进",
-  },
-  endingStyle: {
-    unresolved: "保留核心困境不强行收束",
-    hook: "章末留具体钩子",
-    suspense: "悬念收尾",
-    emotional_hook: "情绪余波钩子",
-    cross_hook: "交叉线悬念钩子",
-    soft_open: "轻开放生活化收尾",
-    pressure_continue: "压力延续收尾",
-    bitter_aftertaste: "带苦涩余味收尾",
-  },
-  povSwitchStyle: {
-    controlled: "仅在明确场景边界受控切换",
-  },
-  emotionExpression: {
-    behavior_only: "只通过动作与行为外露",
-    dialogue_and_action: "通过对话交锋和动作外露",
-    reaction_only: "主要通过克制反应外露",
-    subtext: "通过停顿、回避和言外之意外露",
-    mixed: "通过动作、对白和反应混合外露",
-    light_behavior: "以轻动作和日常反应自然带出",
-    suppressed: "压住情绪，靠专业行动与选择体现",
-    deadpan: "冷反应与反差外露",
-  },
-  dialogueStyle: {
-    short_colloquial: "短句口语化，少书面完整长句",
-    direct: "直接硬朗、少绕弯",
-    restrained: "克制收着说，留余地",
-    subtext_heavy: "言外之意重，话留半句",
-    distinct_by_role: "严格拉开不同角色口吻差异",
-    daily_natural: "日常自然口吻，带生活停顿",
-    informational: "事实导向、克制少废话",
-    deadpan_colloquial: "冷面口语化，少情绪煽动",
-  },
-  register: {
-    colloquial: "偏口语化、有市井烟火气",
-    direct: "直白明快、不绕弯",
-    restrained: "克制冷静、少虚词修饰",
-    natural: "自然日常、不做作",
-    flexible: "随不同角色身份与场合灵活切换",
-    professional: "专业写实、克制少廉价金句",
-  },
-  sentenceVariation: {
-    high: "长短句交替幅度大，刻意打破均等句长",
-    medium_high: "句式起伏明显，长描写与短断句交替",
-    medium: "保持自然句长变化",
-  },
-  pace: {
-    fast: "紧凑快节奏",
-    medium_fast: "中快节奏",
-    medium: "中等节奏",
-    balanced: "张弛有度",
-    medium_slow: "中慢节奏，给反应留白",
-    slow: "舒缓沉浸节奏",
-  },
-  paragraphDensity: {
-    high: "高密度实写",
-    medium_high: "中高密度，少空转",
-    medium: "中等段落密度",
-  },
-};
-
-const SPECIAL_LANGUAGE_KEYS = new Set(["voiceExemplars", "contrastPairs"]);
-
 function formatRuleValue(key: string, value: unknown): string {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item)).join("、");
+  if (value !== null && typeof value === "object") {
+    return ruleText(value);
   }
   if (typeof value === "boolean") {
     return value ? "允许/开启" : "禁止/关闭";
@@ -179,10 +75,17 @@ function formatRuleValue(key: string, value: unknown): string {
   if (typeof value === "number" && key === "roughness") {
     return `${Math.round(value * 100)}%（越高越口语粗粝）`;
   }
-  if (typeof value === "string") {
-    return FIELD_VALUE_LABELS[key]?.[value] ?? value;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
   }
-  return String(value);
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (!normalized) {
+      return "";
+    }
+    return STYLE_RULE_FIELD_VALUE_LABELS[key]?.[normalized] ?? normalized;
+  }
+  return "";
 }
 
 function resolveDirective(weight: number): string {
@@ -251,22 +154,24 @@ function compactText(value: unknown): string | null {
   return trimmed || null;
 }
 
-function hasStructuredRuleContent(rules: Record<string, unknown>): boolean {
-  return Object.entries(rules).some(([key, value]) => {
+function hasStructuredRuleContent(sectionKey: StyleSectionKey, rules: Record<string, unknown>): boolean {
+  const hasRegularRule = Object.entries(rules).some(([key, value]) => {
     if (key === "summary") {
       return false;
     }
-    if (value == null || value === "") {
+    if (sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key)) {
       return false;
     }
-    if (Array.isArray(value)) {
-      return value.length > 0;
-    }
-    if (typeof value === "object") {
-      return Object.keys(value as Record<string, unknown>).length > 0;
-    }
-    return true;
+    return formatRuleValue(key, value) !== "";
   });
+  if (hasRegularRule) {
+    return true;
+  }
+  if (sectionKey === "languageRules") {
+    return normalizeVoiceExemplars(rules.voiceExemplars).length > 0
+      || normalizeContrastPairs(rules.contrastPairs).length > 0;
+  }
+  return false;
 }
 
 function renderObjectRules(
@@ -275,24 +180,27 @@ function renderObjectRules(
   defaultWeight: number,
   sectionWeightMap?: Record<string, number>,
 ): string[] {
-  const entries = Object.entries(rules).filter(([key, value]) => (
-    !(sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key))
-    && value !== undefined
-    && value !== null
-    && value !== ""
-    && (!Array.isArray(value) || value.length > 0)
-  ));
+  const entries = Object.entries(rules)
+    .filter(([key, value]) => (
+      !(sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key))
+      && value !== undefined
+      && value !== null
+      && value !== ""
+      && (!Array.isArray(value) || value.length > 0)
+    ))
+    .map(([key, value]) => ({ key, value, text: formatRuleValue(key, value) }))
+    .filter((entry) => entry.text !== "");
   if (entries.length === 0) {
     return [];
   }
 
-  return entries.map(([key, value], index) => {
+  return entries.map(({ key, text }, index) => {
     const rawWeight = clamp(sectionWeightMap?.[key] ?? defaultWeight, 0.3, 1);
     const compatibilityField = isStyleCompatibilityField(sectionKey, key);
     const weight = compatibilityField ? clamp(rawWeight - 0.2, 0.3, 1) : rawWeight;
-    const label = FIELD_LABELS[sectionKey][key] ?? key;
+    const label = STYLE_RULE_FIELD_LABELS[sectionKey][key] ?? key;
     const prefix = compatibilityField ? "[参考结构] " : "";
-    return `${index + 1}. ${label}：${prefix}${resolveDirective(weight)}「${formatRuleValue(key, value)}」`;
+    return `${index + 1}. ${label}：${prefix}${resolveDirective(weight)}「${text}」`;
   });
 }
 
@@ -394,12 +302,13 @@ function buildContractSection(input: {
 }
 
 function resolveContractMaturity(styleProfile: CompileStyleInput["styleProfile"]): StyleContractMaturity {
-  return [
-    styleProfile.narrativeRules,
-    styleProfile.characterRules,
-    styleProfile.languageRules,
-    styleProfile.rhythmRules,
-  ].some((section) => hasStructuredRuleContent(section))
+  const sections: Array<[StyleSectionKey, Record<string, unknown>]> = [
+    ["narrativeRules", styleProfile.narrativeRules],
+    ["characterRules", styleProfile.characterRules],
+    ["languageRules", styleProfile.languageRules],
+    ["rhythmRules", styleProfile.rhythmRules],
+  ];
+  return sections.some(([sectionKey, section]) => hasStructuredRuleContent(sectionKey, section))
     ? "structured"
     : "summary_only";
 }
