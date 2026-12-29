@@ -102,6 +102,7 @@
         "ragExecutionScope.test.js",
         "ragReranker.test.js",
         "ragRetrievalTrace.test.js",
+        "ragVectorStoreCollectionSwitch.test.js",
         "reasoningHandling.test.js",
         "replanDecision.test.js",
         "replanStateContext.test.js",
