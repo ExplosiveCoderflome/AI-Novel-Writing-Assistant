@@ -273,7 +273,7 @@ export function validateBookAnalysisSourceNote(
   if (hard) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.source.note",
-      promptVersion: "v1",
+      promptVersion: "v2",
       output,
       reason: hard,
     });
@@ -283,14 +283,14 @@ export function validateBookAnalysisSourceNote(
     if (segmentChars < THIN_SOURCE_SEGMENT_CHAR_THRESHOLD) {
       warnBookAnalysisSoftIssue({
         promptId: "bookAnalysis.source.note",
-        promptVersion: "v1",
+        promptVersion: "v2",
         reason: `${emptySignals}（本段有效正文字数较少：${segmentChars} 字，已按提示词“不要硬编”规则保留为空并仅记录告警）`,
       });
       return output;
     }
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.source.note",
-      promptVersion: "v1",
+      promptVersion: "v2",
       output,
       reason: emptySignals,
     });
@@ -307,7 +307,7 @@ export function validateBookAnalysisSourceNoteMerge(
   if (issue) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.source.merge",
-      promptVersion: "v1",
+      promptVersion: "v2",
       output,
       reason: issue,
     });

@@ -58,6 +58,7 @@ export default {
   "providerUsedByFallback": "Switch the structured fallback model in Model Routing before removing this provider.",
   "providerUsedByRetrieval": "Your knowledge base uses this embedding provider. Switch providers or pause retrieval first.",
   "apiKeyRequired": "Enter an API key first.",
+  "baseUrlChangeRequiresKey": "Re-enter the API key when changing the base URL so the stored key is never sent to a different endpoint.",
   "defaultModelRequired": "Select or enter a default model for the custom provider.",
   "apiUrlRequired": "Enter the custom provider’s API URL.",
   "authKeyRequired": "Enter an API key to use x-api-key authentication.",

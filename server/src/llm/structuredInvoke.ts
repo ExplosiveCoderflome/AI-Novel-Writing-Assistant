@@ -10,7 +10,7 @@ import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { describeProviderDefaultTruncation, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeProviderDefaultTruncation, describeStructuredTransportFailure, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
 import type { ZodType } from "zod";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
@@ -39,6 +39,7 @@ import {
   describeEmptyResponseMessage,
   describeStructuredResponseFailure,
   StructuredOutputError,
+  type StructuredFallbackErrorEntry,
   type StructuredOutputErrorCategory,
   type StructuredOutputProfile,
   type StructuredOutputStrategy,
@@ -525,11 +526,19 @@ async function invokeStructuredAttempt<T>(input: {
       evidence.retryAfterMs ??= child.retryAfterMs;
     }
     evidence.failureReason ??= classifyResponseEvidence(evidence, error, wrapped.category, input.baseInput.signal?.aborted);
-    if (!(error instanceof StructuredOutputError) && (evidence.failureReason === "network" || evidence.failureReason === "timeout")) {
+    const transportMessage = !(error instanceof StructuredOutputError)
+      && wrapped.category === "transport_error"
+      && !terminalResponseReason(evidence.failureReason)
+      ? describeStructuredTransportFailure({
+        error,
+        response: evidence,
+        failureReason: evidence.failureReason,
+        timeoutMs: input.baseInput.timeoutMs,
+      })
+      : null;
+    if (transportMessage) {
       wrapped = buildStructuredError({
-        message: `[${input.baseInput.label}] ${evidence.failureReason === "network"
-          ? "连接模型服务时发生网络错误，请检查网络、渠道地址和服务状态后重试。"
-          : "模型请求超时，请检查服务状态或稍后重试。"}`,
+        message: `[${input.baseInput.label}] ${transportMessage}`,
         cause: error,
         category: "transport_error",
         strategy: input.strategy,
@@ -893,7 +902,7 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
   const transportRetryCount = normalizeTransportRetryCount(input.transportRetryCount ?? plan.retryCountOverride);
   const fallbackEnabled = plan.candidates.length > 0;
   const healthCooldown = plan.healthCooldown;
-  const fallbackErrors: Array<{ provider: string; model: string; stage: "resolve" | "invoke"; reason: string }> = [];
+  const fallbackErrors: StructuredFallbackErrorEntry[] = [];
 
   const primaryCoolingDown = healthCooldown.enabled && targetHealthRegistry.isCoolingDown(primaryTarget);
   let primaryError: unknown = null;
@@ -956,7 +965,7 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
   const eligibility = primaryError ? classifyFallbackEligibility(primaryError, input.signal) : null;
   const primarySummaryObj = primaryError ? summarizeStructuredOutputFailure({ error: primaryError }) : null;
   const primarySummaryText = primarySummaryObj?.summary ?? primaryErrorSummary ?? "主目标冷却中";
-  let lastFallbackError: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string } | null = null;
+  let lastFallbackError: StructuredFallbackErrorEntry | null = null;
   let attemptedAnyFallback = false;
 
   for (const candidate of plan.candidates) {
@@ -1018,7 +1027,30 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
           { retryAfterMs: candidateEligibility.retryAfterMs, failureReason: candidateEligibility.reason },
         );
       }
-      lastFallbackError = { provider: candidate.provider, model: candidate.model, stage, reason };
+      const attemptCategory = attemptErr instanceof StructuredOutputError ? attemptErr.category : null;
+      const attemptResponse = attemptErr instanceof StructuredOutputError
+        ? attemptErr.diagnostics.response
+        : undefined;
+      const fallbackResponse = attemptResponse
+        ? {
+          ...attemptResponse,
+          httpStatus: attemptResponse.httpStatus ?? candidateEligibility.httpStatus,
+          errorChain: [...attemptResponse.errorChain],
+        }
+        : (() => {
+          const evidence = emptyResponseEvidence();
+          evidence.failureReason = classifyResponseEvidence(evidence, attemptErr, undefined, input.signal?.aborted);
+          evidence.httpStatus ??= candidateEligibility.httpStatus;
+          return evidence;
+        })();
+      lastFallbackError = {
+        provider: candidate.provider,
+        model: candidate.model,
+        stage,
+        reason,
+        errorCategory: attemptCategory,
+        response: fallbackResponse,
+      };
       fallbackErrors.push(lastFallbackError);
       logStructuredInvokeEvent({
         event: "fallback_error",

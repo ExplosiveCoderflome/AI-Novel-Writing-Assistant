@@ -9,7 +9,7 @@ import { nodeStyles } from "./support/nodeStyles.js";
 
 const clientDir = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(clientDir, "tests", `.carryover-lifecycle-${process.pid}.mjs`);
-let mount, dom;
+let mount, setLocale, dom;
 const restore = [];
 
 before(async () => {
@@ -64,11 +64,13 @@ before(async () => {
   await build({
     stdin: { resolveDir: clientDir, loader: "tsx", contents: `
       import React,{act} from 'react';
+      import axios from 'axios';
       import {createRoot} from 'react-dom/client';
       import {MemoryRouter,useNavigate} from 'react-router-dom';
       import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
       import CreatePage from './src/pages/novels/autoDirector/AutoDirectorCreatePage';
       import {apiClient} from './src/api/client';
+      export {setLocale} from './src/i18n';
       export async function mount({mode='continuation',taskId=''}={}) {
         localStorage.clear();
         globalThis.directionGenerations=0;
@@ -76,7 +78,7 @@ before(async () => {
         apiClient.defaults.adapter=async config=>{
           let data={success:true,data:[]};
           if(config.url.includes('creative-carryover-contracts')) {
-            data=await new Promise((resolve,reject)=>pending.push({resolve,reject,input:JSON.parse(config.data)}));
+            data=await new Promise((resolve,reject)=>pending.push({resolve,reject,input:JSON.parse(config.data),signal:config.signal,config}));
           } else if(config.url.includes('/sections/supplement')) {
             data=await new Promise((resolve,reject)=>supplements.push({resolve,reject,url:config.url,input:JSON.parse(config.data)}));
           } else if(config.url.includes('/tasks/')) {
@@ -95,11 +97,12 @@ before(async () => {
         await act(async()=>root.render(<React.StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={[url()]}><Route/></MemoryRouter></QueryClientProvider></React.StrictMode>));
         const surface=document.body;
         const button=label=>[...surface.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
-        const flush=async callback=>act(async()=>{callback?.();await new Promise(resolve=>setTimeout(resolve,5))});
+        const flush=async callback=>act(async()=>{await callback?.();await new Promise(resolve=>setTimeout(resolve,5))});
         return {
-          container,surface,pending,saves,supplements,button,
+          container,surface,pending,saves,supplements,button,flush,
           complete:async(index,result)=>flush(()=>pending[index].resolve({success:true,data:result})),
           fail:async index=>flush(()=>pending[index].reject(new Error('model unavailable'))),
+          failWithApiError:async(index,status,body)=>flush(()=>pending[index].reject(new axios.AxiosError('request failed','ERR_BAD_RESPONSE',pending[index].config,null,{status,statusText:'Error',headers:{},config:pending[index].config,data:body}))),
           completeSupplement:async(index,result)=>flush(()=>supplements[index].resolve({success:true,data:result})),
           completeSave:async index=>flush(()=>saves[index].resolve({success:true,data:{id:taskId}})),
           failSave:async index=>flush(()=>saves[index].reject(new Error('save unavailable'))),
@@ -131,7 +134,7 @@ before(async () => {
       },
     }],
   });
-  ({ mount } = await import(pathToFileURL(output).href));
+  ({ mount, setLocale } = await import(pathToFileURL(output).href));
 });
 
 after(() => {
@@ -157,6 +160,8 @@ test("StrictMode first generation unlocks adoption without refresh and persists 
   const page = await mount();
   try {
     assert.equal(page.pending.length, 1, "subscription replay must not duplicate a paid request");
+    assert.ok(page.pending[0].signal instanceof AbortSignal);
+    assert.equal(page.pending[0].signal.aborted, false, "StrictMode replay must not abort the initial request");
     assert.equal(page.button("采用推荐方案"), undefined);
     await page.click("生成方向");
     assert.equal(globalThis.directionGenerations, 0, "unadopted reference must not start direction generation");
@@ -224,6 +229,8 @@ test("a late response from the previous source cannot replace the newly selected
   try {
     await page.switchSource("analysis-2");
     assert.equal(page.pending.length, 2);
+    assert.equal(page.pending[0].signal.aborted, true, "switching source must abort the previous in-flight request");
+    assert.equal(page.pending[1].signal.aborted, false);
     await page.complete(1, { status: "ready", contract: contract("continuation", "analysis-2", "第二本") });
     await page.complete(0, { status: "ready", contract: contract("continuation", "analysis-1", "第一本") });
     await page.click("查看并采用创作方案");
@@ -322,5 +329,36 @@ test("in-place section supplement triggers backfill, regenerates carryover, and 
     assert.match(page.surface.textContent, /拆书范围提示/);
     assert.match(page.surface.textContent, /未覆盖原文开篇章节/);
     assert.equal(page.button("采用推荐方案")?.disabled, false);
+  } finally { await page.cleanup(); }
+});
+
+test("unmounting aborts an in-flight carryover request", async () => {
+  const page = await mount({ mode: "adaptation" });
+  const signal = page.pending[0].signal;
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(signal.aborted, false);
+  await page.cleanup();
+  assert.equal(signal.aborted, true);
+});
+
+test("422 carryover validation error updates live when switching interface language", async (t) => {
+  t.after(() => setLocale("zh-CN"));
+  const page = await mount({ mode: "adaptation" });
+  try {
+    await page.failWithApiError(0, 422, {
+      success: false,
+      error: "参考创作方案需包含钩子、冲突循环、爽点节奏、新书转换方案和前三章方向。请重新生成。",
+      uiMessage: { key: "serviceErrors:carryoverInvalidAdaptationPlan" },
+    });
+    await page.click("查看并采用创作方案");
+    assert.match(page.surface.querySelector('[role="alert"]').textContent, /钩子.*重新生成/);
+    assert.equal(page.pending.length, 1);
+
+    await page.flush(() => setLocale("en"));
+    assert.match(page.surface.querySelector('[role="alert"]').textContent, /hooks.*regenerate/i);
+    assert.equal(page.pending.length, 1);
+
+    await page.flush(() => setLocale("zh-CN"));
+    assert.match(page.surface.querySelector('[role="alert"]').textContent, /钩子.*重新生成/);
   } finally { await page.cleanup(); }
 });

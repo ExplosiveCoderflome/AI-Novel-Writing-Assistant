@@ -7,7 +7,15 @@ import {
   type CreativeCarryoverMode,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { PromptAsset } from "../../core/promptTypes";
+import { safeJsonStringify } from "../../diagnostics/promptRunnerDiagnostics";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
+
+export class CarryoverValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CarryoverValidationError";
+  }
+}
 
 export interface CreativeCarryoverContractPromptInput {
   mode: CreativeCarryoverMode;
@@ -26,7 +34,7 @@ export const creativeCarryoverContractPrompt: PromptAsset<
   CreativeCarryoverContractDraft
 > = {
   id: "novel.creative_carryover.contract",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -45,24 +53,58 @@ export const creativeCarryoverContractPrompt: PromptAsset<
   structuredOutputHint: {
     mode: "auto",
     note: "openingChapters 必须恰好覆盖第 1、2、3 章；续写只填 continuationFocus，参考创作只填 adaptationFocus。",
-    example: {
-      sourceTraits: ["原书特点示例"],
-      bookRealization: ["本书如何落地示例"],
-      openingChapters: [
-        { chapterNumber: 1, direction: "第一章方向" },
-        { chapterNumber: 2, direction: "第二章方向" },
-        { chapterNumber: 3, direction: "第三章方向" },
-      ],
-      basis: [{ sectionKey: "plot_structure", fieldKeys: ["mainlineSummary"], summary: "依据摘要" }],
-      continuationFocus: {
-        finalCharacterStates: ["主角终局状态"],
-        unfinishedThreads: ["未完线索"],
-      },
-      adaptationFocus: null,
+    example: (input?: Partial<CreativeCarryoverContractPromptInput>) => {
+      const mode = input?.mode === "continuation" ? "continuation" : "adaptation";
+      return {
+        sourceTraits: ["原书特点示例"],
+        bookRealization: ["本书如何落地示例"],
+        openingChapters: [
+          { chapterNumber: 1, direction: "第一章方向" },
+          { chapterNumber: 2, direction: "第二章方向" },
+          { chapterNumber: 3, direction: "第三章方向" },
+        ],
+        basis: [{ sectionKey: "plot_structure", fieldKeys: ["mainlineSummary"], summary: "依据摘要" }],
+        continuationFocus: mode === "continuation" ? {
+          finalCharacterStates: ["主角终局状态"],
+          unfinishedThreads: ["未完线索"],
+        } : null,
+        adaptationFocus: mode === "adaptation" ? {
+          hooks: ["读者最想追问的问题"],
+          conflictLoops: ["每次解决困境后引发的新阻力"],
+          payoffRhythm: ["小胜兑现与下一次反转"],
+          conversionPlan: "用新书人物的目标和代价重建冲突",
+          targetGenreCue: "新书的主赛道",
+          mainlineSkeleton: ["被迫入局", "代价升级", "解决核心冲突"],
+          forbiddenSourceProperNouns: [],
+        } : null,
+      };
     },
   },
+  semanticRetryPolicy: {
+    maxAttempts: 1,
+    shouldRetry: (error) => error instanceof CarryoverValidationError,
+    buildMessages: ({ baseMessages, parsedOutput, validationError, promptInput }) => [
+      ...baseMessages,
+      new HumanMessage([
+        `上一次的 JSON 输出：\n${safeJsonStringify(parsedOutput)}`,
+        "",
+        `失败原因：${validationError}`,
+        promptInput.mode === "adaptation"
+          ? "补全 adaptationFocus 的 hooks、conflictLoops、payoffRhythm、conversionPlan，continuationFocus 设为 null。"
+          : "补全 continuationFocus 的 finalCharacterStates、unfinishedThreads，adaptationFocus 设为 null。",
+        "保留已满足要求的内容，按示例重新输出完整 JSON，前三章编号依次为 1、2、3。",
+      ].join("\n")),
+    ],
+  },
   postValidate: (output, input) => {
-    assertCreativeCarryoverFocusForMode(input.mode, output);
+    try {
+      assertCreativeCarryoverFocusForMode(input.mode, output);
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+      throw new CarryoverValidationError(error.message);
+    }
     return {
       ...output,
       continuationFocus: input.mode === "continuation" ? (output.continuationFocus ?? null) : null,

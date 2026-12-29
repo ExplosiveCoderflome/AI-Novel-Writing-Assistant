@@ -4,7 +4,8 @@ import {prisma} from "../../../../db/prisma";
 import {taskDispatcher} from "../../../../workers/TaskDispatcher";
 import {runStructuredPrompt} from "../../../../prompting/core/promptRunner";
 import {manuscriptDiagnosePrompt} from "../../../../prompting/prompts/manuscript/manuscript.prompts";
-import {NovelChapterEditorService} from "../../../../services/novel/chapterEditor/NovelChapterEditorService";
+import {NovelChapterEditorService, MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT} from "../../../../services/novel/chapterEditor/NovelChapterEditorService";
+import {countEditorWords} from "../../../../services/novel/chapterEditor/context";
 import {ChapterEditorWorkspaceService} from "../../../../services/novel/chapterEditor/ChapterEditorWorkspaceService";
 import {buildChapterEditorDiffChunks} from "../../../../services/novel/chapterEditor/chapterEditorDiff";
 import {saveManualChapterContent} from "../../../../services/novel/chapterEditor/persistence/ManualChapterStore";
@@ -14,6 +15,7 @@ import {registerManuscriptTask,type ManuscriptTaskExecution} from "./ManuscriptT
 import { undoManuscriptMerge } from "./ManuscriptStructureService";
 import {json,readManuscriptState,takeManuscriptSnapshot,assertManuscriptSnapshot,originalUnitText,ManuscriptWorkspaceService,type ManuscriptDb,type ManuscriptSnapshot} from "./ManuscriptWorkspaceService";
 import type {ModelInput} from "./ManuscriptBaselineService";
+export {MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT};
 export type RevisionBase=import("@ai-novel/shared/types/manuscript").ManuscriptRevisionBase;
 export function validateManuscriptRevisionBase(snapshot:ManuscriptSnapshot,input:RevisionBase){if(snapshot.structureVersion!==input.expectedStructureVersion||snapshot.unitRevision!==input.baseUnitRevision||snapshot.contentHash!==input.baseContentHash||snapshot.baselineRevisionId!==input.baselineOutlineRevisionId||snapshot.workingRevisionId!==input.baseWorkingOutlineRevisionId)throw Error("REVISION_BASE_STALE");}
 async function persistContent(tx:ManuscriptDb,projectId:string,unitId:string,snapshot:ManuscriptSnapshot,content:string){
@@ -41,7 +43,7 @@ export class ManuscriptRevisionService {
   if(old){if(old.projectId!==projectId||old.payloadHash!==payloadHash)throw Error("REQUEST_KEY_CONFLICT");return new ManuscriptWorkspaceService().proposalView(old);}
   const s=await readManuscriptState(prisma,projectId,unitId),snapshot=await takeManuscriptSnapshot(prisma,projectId,unitId);validateManuscriptRevisionBase(snapshot,input);
    if(s.unit!.status!=="active")throw Error("UNIT_INACTIVE");if(!original&&!snapshot.baselineRevisionId)throw Error("BASELINE_REQUIRED");
-  if(!original&&(s.chapter!.content??"").length>12000&&!input.selection)throw Error("MANUSCRIPT_CHAPTER_TOO_LONG");
+  if(!original&&countEditorWords(s.chapter!.content??"")>MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT&&!input.selection)throw Error("MANUSCRIPT_CHAPTER_TOO_LONG");
   if(input.selection){const {from,to,text}=input.selection,body=s.chapter!.content??"";if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<=from||to>body.length||text!==body.slice(from,to)||/[\uD800-\uDBFF]/u.test(body.charAt(from-1))||/[\uD800-\uDBFF]/u.test(body.charAt(to-1)))throw Error("MANUSCRIPT_RANGE_INVALID");}
   let candidates:ChapterEditorCandidate[]|undefined;
   if(original){if(!s.unit!.sourceId)throw Error("MANUSCRIPT_SOURCE_INVALID");const content=originalUnitText(s.source.sourceText,s.unit!.sourceRangesJson);candidates=[{id:randomUUID(),label:"恢复导入时原稿",content,summary:"仅恢复当前章的原稿内容，尚未保存。",rationale:"原始文件及大纲基线不变。",riskNotes:[],semanticTags:["恢复原稿"],diffChunks:buildChapterEditorDiffChunks(s.chapter!.content??"",content)}];}
@@ -86,6 +88,29 @@ export class ManuscriptRevisionService {
   });
  }
 }
+function excerptOriginalTextByNonWhitespaceLimit(
+  sourceText: string,
+  limit: number,
+): { originalText: string; excerpted: boolean } {
+  if (countEditorWords(sourceText) <= limit) {
+    return { originalText: sourceText, excerpted: false };
+  }
+  let nonWhitespaceCount = 0;
+  let end = 0;
+  for (let i = 0; i < sourceText.length; i++) {
+    if (/\s/.test(sourceText[i]!)) continue;
+    const code = sourceText.charCodeAt(i);
+    const isSurrogatePair = code >= 0xd800 && code <= 0xdbff && i + 1 < sourceText.length
+      && sourceText.charCodeAt(i + 1) >= 0xdc00 && sourceText.charCodeAt(i + 1) <= 0xdfff;
+    const step = isSurrogatePair ? 2 : 1;
+    if (nonWhitespaceCount + step > limit) break;
+    nonWhitespaceCount += step;
+    if (isSurrogatePair) i++;
+    end = i + 1;
+    if (nonWhitespaceCount >= limit) break;
+  }
+  return { originalText: sourceText.slice(0, end), excerpted: true };
+}
 export async function buildManuscriptRevisionContext(projectId:string,unitId:string):Promise<ManuscriptChapterRevisionContext>{
   const s=await readManuscriptState(prisma,projectId,unitId);
   if(!s.project.baselineOutlineRevisionId||!s.working?.currentRevisionId)throw Error("BASELINE_REQUIRED");
@@ -93,7 +118,8 @@ export async function buildManuscriptRevisionContext(projectId:string,unitId:str
   const original=json<any>(baseline.documentJson,{}),document=json<any>(working.documentJson,{});
   const prior=s.units.filter(unit=>unit.status==="active"&&unit.displayOrder<s.unit!.displayOrder).slice(-3),chapters=await prisma.chapter.findMany({where:{id:{in:prior.map(unit=>unit.chapterId!).filter(Boolean)}}}),segments=await prisma.shortStorySegment.findMany({where:{id:{in:prior.map(unit=>unit.segmentId!).filter(Boolean)}}});
  const sourceText=originalUnitText(s.source.sourceText,s.unit!.sourceRangesJson);
-   return {source:{sourceHash:s.source.sourceHash,unitId,ranges:json(s.unit!.sourceRangesJson,[]),originalText:sourceText.slice(0,8000),excerpted:sourceText.length>8000},previousWorkingChapters:prior.map(unit=>{const content=chapters.find(ch=>ch.id===unit.chapterId)?.content??segments.find(segment=>segment.id===unit.segmentId)?.content??"";return {unitId:unit.id,chapterId:unit.chapterId??unit.segmentId!,contentHash:sha256(content),content:content.slice(-3000),omittedPrefixCharCount:Math.max(0,content.length-3000)};}),wholeBookPlanningConstraints:{label:"全书约束，不代表本章已经发生",baselineRevisionId:baseline.id,workingRevisionId:working.id,endingDirection:document.story?.endingDirection||original.story?.endingDirection||"",immutableFacts:(original.facts??[]).filter((fact:any)=>fact.immutable&&(fact.scope.type==="story"||fact.relatedNodeIds.includes(unitId))).map((fact:any)=>({title:fact.title,content:fact.content})),currentChapterPlan:document.chapters?.find((chapter:any)=>chapter.nodeId===unitId)??null},preserve:{coreFacts:true,identity:true,causality:true,pov:true,ending:true}};
+ const {originalText,excerpted}=excerptOriginalTextByNonWhitespaceLimit(sourceText,MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT);
+   return {source:{sourceHash:s.source.sourceHash,unitId,ranges:json(s.unit!.sourceRangesJson,[]),originalText,excerpted},previousWorkingChapters:prior.map(unit=>{const content=chapters.find(ch=>ch.id===unit.chapterId)?.content??segments.find(segment=>segment.id===unit.segmentId)?.content??"";return {unitId:unit.id,chapterId:unit.chapterId??unit.segmentId!,contentHash:sha256(content),content:content.slice(-3000),omittedPrefixCharCount:Math.max(0,content.length-3000)};}),wholeBookPlanningConstraints:{label:"全书约束，不代表本章已经发生",baselineRevisionId:baseline.id,workingRevisionId:working.id,endingDirection:document.story?.endingDirection||original.story?.endingDirection||"",immutableFacts:(original.facts??[]).filter((fact:any)=>fact.immutable&&(fact.scope.type==="story"||fact.relatedNodeIds.includes(unitId))).map((fact:any)=>({title:fact.title,content:fact.content})),currentChapterPlan:document.chapters?.find((chapter:any)=>chapter.nodeId===unitId)??null},preserve:{coreFacts:true,identity:true,causality:true,pov:true,ending:true}};
 }
 export function registerManuscriptRevisionTasks(){registerManuscriptTask("diagnosis",generateDiagnosis);registerManuscriptTask("rewrite",generateRewrite);}
 async function generateDiagnosis(task:ManuscriptTaskExecution){const s=await readManuscriptState(prisma,task.row.projectId,task.row.unitId!);const output=await task.call(manuscriptDiagnosePrompt,{currentContent:s.chapter!.content??"",revisionContext:await buildManuscriptRevisionContext(task.row.projectId,task.row.unitId!)},task.payload.input as ModelInput);for(const card of output.diagnosticCards)if(card.quote&&!(s.chapter!.content??"").includes(card.quote))throw Error("MANUSCRIPT_EVIDENCE_INVALID");task.payload.diagnosticCards=output.diagnosticCards;}

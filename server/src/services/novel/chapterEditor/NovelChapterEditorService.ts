@@ -42,6 +42,7 @@ import {
 } from "./context";
 
 const FULL_CHAPTER_REVISION_LIMIT = 8000;
+export const MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT = 12_000;
 
 const OPERATION_LABELS: Record<ChapterEditorOperation, string> = {
   polish: "优化表达",
@@ -145,8 +146,9 @@ export class NovelChapterEditorService {
       throw new AppError("当前章节正文为空，无法发起 AI 修正。", 400, { uiMessage: { key: "serviceErrors:emptyChapterRevision" } });
     }
 
-    if (input.scope === "chapter" && countEditorWords(content) > FULL_CHAPTER_REVISION_LIMIT) {
-      throw new AppError(`整章修正当前限制为 ${FULL_CHAPTER_REVISION_LIMIT} 个非空白字符以内，请改为片段修正。`, 400, { uiMessage: { key: "serviceErrors:chapterRevisionLimit", params: { limit: FULL_CHAPTER_REVISION_LIMIT } } });
+    const chapterRevisionLimit = manuscriptContext ? MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT : FULL_CHAPTER_REVISION_LIMIT;
+    if (input.scope === "chapter" && countEditorWords(content) > chapterRevisionLimit) {
+      throw new AppError(`整章修正当前限制为 ${chapterRevisionLimit} 个非空白字符以内，请改为片段修正。`, 400, { uiMessage: { key: "serviceErrors:chapterRevisionLimit", params: { limit: chapterRevisionLimit } } });
     }
 
     const targetRange = input.scope === "chapter"

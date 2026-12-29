@@ -94,6 +94,45 @@ function buildPromptCallOptions(options?: PromptExecutionOptions): Record<string
   return callOptions;
 }
 
+function createPromptAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error(
+    typeof reason === "string" && reason.trim().length > 0
+      ? reason.trim()
+      : "The operation was aborted.",
+  );
+  error.name = "AbortError";
+  if (reason !== undefined) {
+    (error as Error & { cause?: unknown }).cause = reason;
+  }
+  return error;
+}
+
+function isPromptAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const named = error as { name?: unknown; cause?: unknown };
+  if (named.name === "AbortError" || named.name === "BookAnalysisRequestAbortedError") {
+    return true;
+  }
+  if (named.cause && named.cause !== error) {
+    return isPromptAbortError(named.cause);
+  }
+  return false;
+}
+
+function throwIfPromptAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createPromptAbortError(signal.reason);
+  }
+}
+
 function buildDefaultSemanticRetryMessages<I, R>(input: {
   baseMessages: BaseMessage[];
   attempt: number;
@@ -176,6 +215,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
   const sharedCorrectionBudget = requestBudget ? undefined : asset.semanticRetryPolicy?.sharedCorrectionBudget;
 
   while (true) {
+    throwIfPromptAborted(input.options?.signal);
     try {
       const output = applyPromptPostValidate({
         asset: input.asset,
@@ -201,6 +241,9 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
         },
       };
     } catch (error) {
+      if (isPromptAbortError(error, input.options?.signal)) {
+        throw input.options?.signal?.aborted ? createPromptAbortError(input.options.signal.reason) : error;
+      }
       await recordStructuredBusinessFailure(currentResult.diagnostics?.attemptId);
       if (semanticRetryAttempts >= maxSemanticRetryAttempts
         || requestBudget?.remaining() === 0
@@ -303,6 +346,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
         validationError: stringifyPromptError(error),
         attempt: semanticRetryAttempts,
       });
+      throwIfPromptAborted(input.options?.signal);
       try {
         currentResult = await runWithLlmLiveAttemptKind("semantic-retry", () => promptRunnerStructuredInvoker<R>({
           label: `${input.asset.id}@${input.asset.version}#semantic-retry-${semanticRetryAttempts}`,
@@ -416,6 +460,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a structured prompt.`);
   }
+  throwIfPromptAborted(input.options?.signal);
 
   const outputSchema = input.asset.outputSchema;
   const prepared = input.frozenMessages
@@ -456,6 +501,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
   const renderedPromptChars = estimateRenderedPromptChars(messages);
   const renderedPromptHash = hashRenderedPromptMessages(messages);
   const execute = async () => {
+    throwIfPromptAborted(input.options?.signal);
     const result = await promptRunnerStructuredInvoker<R>({
       label: `${input.asset.id}@${input.asset.version}`,
       provider: input.options?.provider,

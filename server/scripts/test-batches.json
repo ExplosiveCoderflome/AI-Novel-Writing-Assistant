@@ -117,6 +117,7 @@
         "structuredOutputHint.test.js",
         "structuredResponseClassification.test.js",
         "styleGenerationSanitizer.test.js",
+        "styleNestedRules.test.js",
         "tensionCurveAnchoring.test.js",
         "timelineConstraintLayer.test.js",
         "timelineFinalizationClaims.test.js",

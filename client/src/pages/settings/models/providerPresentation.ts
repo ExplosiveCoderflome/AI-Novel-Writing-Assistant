@@ -13,6 +13,56 @@ export function modelError(error: unknown, fallback: MessageKey): UiMessage | Er
   return error instanceof Error ? error : modelMessage(fallback);
 }
 
+export function normalizeProviderBaseUrlForComparison(
+  value: string | null | undefined,
+  fallback?: string | null,
+): string {
+  const explicit = typeof value === "string" ? value.trim() : "";
+  const base = explicit || (typeof fallback === "string" ? fallback.trim() : "");
+  if (!base) {
+    return "";
+  }
+  try {
+    const url = new URL(base);
+    const pathname = url.pathname.replace(/\/+$/, "");
+    const credentials = url.username || url.password
+      ? `${url.username}${url.password ? `:${url.password}` : ""}@`
+      : "";
+    const withoutHash = url.hash ? url.href.slice(0, -url.hash.length) : url.href.replace(/#$/, "");
+    const search = url.search || (withoutHash.endsWith("?") ? "?" : "");
+    const hash = url.hash || (url.href.endsWith("#") ? "#" : "");
+    return `${url.protocol}//${credentials}${url.host}${pathname}${search}${hash}`;
+  } catch {
+    return base.replace(/\/+$/, "");
+  }
+}
+
+export function sameProviderBaseUrl(
+  left: string | null | undefined,
+  right: string | null | undefined,
+  fallback?: string | null,
+): boolean {
+  return normalizeProviderBaseUrlForComparison(left, fallback)
+    === normalizeProviderBaseUrlForComparison(right, fallback);
+}
+
+export function requiresApiKeyForBaseUrlChange(input: {
+  isCreating?: boolean;
+  hasApiKey?: boolean;
+  isConfigured?: boolean;
+  requiresApiKey?: boolean;
+  currentBaseURL?: string | null;
+  defaultBaseURL?: string | null;
+  draftBaseURL?: string | null;
+  draftKey?: string | null;
+}): boolean {
+  if (input.isCreating) return false;
+  if (typeof input.draftKey === "string" && input.draftKey.trim()) return false;
+  const hasExistingKey = input.hasApiKey ?? (input.requiresApiKey !== false && input.isConfigured === true);
+  if (!hasExistingKey) return false;
+  return !sameProviderBaseUrl(input.currentBaseURL, input.draftBaseURL, input.defaultBaseURL);
+}
+
 export function applyProviderPreview<T extends { baseURL: string; model: string }>(
   current: T,
   requestedURL: string,

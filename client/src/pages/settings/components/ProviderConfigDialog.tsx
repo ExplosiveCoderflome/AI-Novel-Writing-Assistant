@@ -46,6 +46,8 @@ interface ProviderConfigDialogProps {
   onDeleteCustomProvider: () => void;
   deleteDisabled: boolean;
   deleteLabel: string;
+  requiresNewKeyForBaseUrlChange?: boolean;
+  saveError?: string;
 }
 
 export default function ProviderConfigDialog({
@@ -72,6 +74,8 @@ export default function ProviderConfigDialog({
   onDeleteCustomProvider,
   deleteDisabled,
   deleteLabel,
+  requiresNewKeyForBaseUrlChange = false,
+  saveError = "",
 }: ProviderConfigDialogProps) {
   const { t } = useUiTranslation("settingsPages");
   const primaryModelLabel = t(isCreatingCustomProvider ? "completion.defaultModelOptional" : isCustomDialog ? "completion.defaultModel" : "completion.modelName");
@@ -141,7 +145,9 @@ export default function ProviderConfigDialog({
             <Input
               type="password"
               value={form.key}
-              placeholder={editingConfig?.isConfigured ? uiI18n.t("leaveBlankToKeepTheSavedApiKey", {ns: "settingsPages"}) : uiI18n.t("enterApiKey", {ns: "settingsPages"})}
+              placeholder={editingConfig?.isConfigured && !requiresNewKeyForBaseUrlChange
+                ? uiI18n.t("leaveBlankToKeepTheSavedApiKey", {ns: "settingsPages"})
+                : uiI18n.t("enterApiKey", {ns: "settingsPages"})}
               onChange={(event) => {
                 setForm((prev) => ({ ...prev, key: event.target.value }));
                 if (isCreatingCustomProvider) {
@@ -149,6 +155,11 @@ export default function ProviderConfigDialog({
                 }
               }}
             />
+            {requiresNewKeyForBaseUrlChange ? (
+              <p role="alert" className="text-xs text-destructive">
+                {t("modelManagement.baseUrlChangeRequiresKey")}
+              </p>
+            ) : null}
           </div>
 
           {isCustomDialog ? (
@@ -289,6 +300,12 @@ export default function ProviderConfigDialog({
               onChange={(value) => setForm((prev) => ({ ...prev, ...value }))}
             />
           </div>
+
+          {saveError ? (
+            <p role="alert" className="break-words text-sm text-destructive [overflow-wrap:anywhere]">
+              {saveError}
+            </p>
+          ) : null}
 
           {testResult ? (
             <div className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">

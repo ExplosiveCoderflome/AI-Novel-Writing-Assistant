@@ -112,11 +112,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/audit/audit.prompts").auditChapterLightPrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.source.note@v1",
+    key: "bookAnalysis.source.note@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysis.prompts").bookAnalysisSourceNotePrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.source.merge@v1",
+    key: "bookAnalysis.source.merge@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysis.prompts").bookAnalysisSourceNoteMergePrompt as UnknownPromptAsset,
   },
   {
@@ -296,7 +296,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorPlanning.prompts").directorBookContractPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.creative_carryover.contract@v1",
+    key: "novel.creative_carryover.contract@v2",
     load: () => require("../prompts/novel/creativeCarryoverContract.prompts").creativeCarryoverContractPrompt as UnknownPromptAsset,
   },
   {
@@ -684,11 +684,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
       load: () => require("../prompts/style/style.prompts").styleProfileExtractionPrompt as UnknownPromptAsset,
     },
     {
-      key: "style.profile.from_book_analysis@v3",
+      key: "style.profile.from_book_analysis@v4",
       load: () => require("../prompts/style/style.prompts").styleProfileFromBookAnalysisPrompt as UnknownPromptAsset,
     },
     {
-      key: "style.profile.from_brief@v2",
+      key: "style.profile.from_brief@v3",
       load: () => require("../prompts/style/style.prompts").styleProfileFromBriefPrompt as UnknownPromptAsset,
     },
     {

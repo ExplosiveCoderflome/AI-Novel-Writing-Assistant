@@ -24,7 +24,11 @@ import {
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
-import { creativeCarryoverContractPrompt } from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
+import { StructuredOutputError } from "../../../../llm/structuredOutput";
+import {
+  CarryoverValidationError,
+  creativeCarryoverContractPrompt,
+} from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
 import { normalizeBookAnalysisStructuredData } from "../../../bookAnalysis/shared/bookAnalysis.utils";
 import { bookAnalysisService } from "../../../bookAnalysis/BookAnalysisService";
 
@@ -34,6 +38,18 @@ const SECTION_TITLE_BY_KEY = new Map(
 
 const MAX_SECTION_CHARS = 2_400;
 const MAX_SECTION_PROSE_WITH_STRUCTURED_CHARS = 1_200;
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) {
+    return;
+  }
+  if (signal.reason instanceof Error) {
+    throw signal.reason;
+  }
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  throw error;
+}
 
 export type CreativeCarryoverGenerateResult =
   | {
@@ -262,7 +278,9 @@ export class CreativeCarryoverContractService {
     provider?: LLMProvider | string;
     model?: string;
     temperature?: number;
+    signal?: AbortSignal;
   }): Promise<CreativeCarryoverGenerateResult> {
+    throwIfAborted(input.signal);
     const effectiveCloseness: CreativeCarryoverClosenessMode | undefined = input.mode === "adaptation"
       ? (input.closenessMode === "structure_only" ? "structure_only" : "same_genre_skeleton")
       : undefined;
@@ -270,6 +288,7 @@ export class CreativeCarryoverContractService {
       mode: input.mode,
       bookAnalysisId: input.bookAnalysisId,
     });
+    throwIfAborted(input.signal);
 
     if (materials.missingSectionTitles.length > 0) {
       return {
@@ -311,6 +330,7 @@ export class CreativeCarryoverContractService {
       }
     }
 
+    throwIfAborted(input.signal);
     const result = await runStructuredPrompt({
       asset: creativeCarryoverContractPrompt,
       promptInput: {
@@ -329,10 +349,24 @@ export class CreativeCarryoverContractService {
         provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.45,
+        signal: input.signal,
         stage: "auto_director",
         itemKey: "creative_carryover_contract",
         entrypoint: "auto_director_create",
       },
+    }).catch((error: unknown) => {
+      if (error instanceof CarryoverValidationError) {
+        const key = input.mode === "adaptation"
+          ? "serviceErrors:carryoverInvalidAdaptationPlan"
+          : "serviceErrors:carryoverInvalidContinuationPlan";
+        throw new AppError(`${error.message}请重新生成承接方案。`, 422, { uiMessage: { key } });
+      }
+      if (error instanceof StructuredOutputError && error.category === "schema_mismatch") {
+        throw new AppError("生成的承接方案字段不完整，请重新生成承接方案。", 422, {
+          uiMessage: { key: "serviceErrors:carryoverIncompletePlan" },
+        });
+      }
+      throw error;
     });
 
     const adaptationFocus = result.output.adaptationFocus;

@@ -33,9 +33,18 @@ export interface StructuredOutputProfile {
   family: string;
 }
 
+export interface StructuredFallbackErrorEntry {
+  provider: string;
+  model: string;
+  stage: "resolve" | "invoke";
+  reason: string;
+  errorCategory?: StructuredOutputErrorCategory | null;
+  response?: StructuredResponseEvidence;
+}
+
 export interface StructuredOutputDiagnostics {
-  fallback_error?: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string; primarySummary: string };
-  fallbackErrors?: Array<{ provider: string; model: string; stage: "resolve" | "invoke"; reason: string }>;
+  fallback_error?: StructuredFallbackErrorEntry & { primarySummary: string };
+  fallbackErrors?: StructuredFallbackErrorEntry[];
   routeDegraded?: boolean;
   routeDegradedReason?: string | null;
   primaryTarget?: { provider: LLMProvider; model: string } | null;

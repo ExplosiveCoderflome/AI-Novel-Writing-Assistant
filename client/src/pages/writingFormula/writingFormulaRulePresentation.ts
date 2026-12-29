@@ -206,8 +206,38 @@ function formatBooleanValue(key: string, value: boolean): string {
   return value ? uiI18n.t("presentation.yes", {ns: "writingFormula"}) : uiI18n.t("presentation.no", {ns: "writingFormula"});
 }
 
-function formatArrayValue(value: unknown[]): string {
-  return value
+const PREFERRED_GROUP_SUMMARY_KEYS = ["应该怎么写", "summary", "howToWrite"] as const;
+
+function formatRuleKeyValue(label: string, value: string): string {
+  return uiI18n.t("presentation.ruleKeyValue", { ns: "writingFormula", label, value });
+}
+
+function getRuleListSeparator(): string {
+  return uiI18n.t("presentation.ruleListSeparator", { ns: "writingFormula" });
+}
+
+function truncateByCodePoints(text: string, maxCodePoints: number): string {
+  const chars = Array.from(text);
+  return chars.length > maxCodePoints ? `${chars.slice(0, maxCodePoints - 1).join("")}…` : text;
+}
+
+function readPreferredGroupSummary(section: RuleSection, group: Record<string, unknown> | null): string {
+  if (!group) {
+    return "";
+  }
+  for (const candidateKey of PREFERRED_GROUP_SUMMARY_KEYS) {
+    if (candidateKey in group) {
+      const text = formatRuleFieldValue(section, candidateKey, group[candidateKey]);
+      if (text) {
+        return text;
+      }
+    }
+  }
+  return "";
+}
+
+function formatArrayValue(section: RuleSection, key: string, value: unknown[], depth: number, seen: WeakSet<object>): string {
+  const items = value
     .map((item) => {
       if (typeof item === "string") {
         return humanizeUnknownToken(item);
@@ -216,20 +246,32 @@ function formatArrayValue(value: unknown[]): string {
         const pair = item as { aiPattern?: unknown; preferred?: unknown };
         const ai = typeof pair.aiPattern === "string" ? pair.aiPattern.trim() : "";
         const preferred = typeof pair.preferred === "string" ? pair.preferred.trim() : "";
-        return ai && preferred ? `避免「${ai}」→ 改用「${preferred}」` : "";
+        return ai && preferred
+          ? uiI18n.t("presentation.contrastPair", { ns: "writingFormula", ai, preferred })
+          : "";
       }
-      return String(item);
+      return formatRuleFieldValue(section, key, item, depth + 1, seen);
     })
-    .filter(Boolean)
-    .join(" / ");
+    .filter(Boolean);
+  const listSep = getRuleListSeparator();
+  if (depth === 0 && items.some((item) => item.includes("\n") || item.includes(listSep))) {
+    return items.join("\n");
+  }
+  return items.join(" / ");
 }
 
 export function formatRuleFieldLabel(section: RuleSection, key: string): string {
   return FIELD_LABELS[section][key] ?? humanizeUnknownToken(key);
 }
 
-export function formatRuleFieldValue(section: RuleSection, key: string, value: unknown): string {
-  if (value === null || value === undefined) {
+export function formatRuleFieldValue(
+  section: RuleSection,
+  key: string,
+  value: unknown,
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet(),
+): string {
+  if (depth > 8 || value === null || value === undefined) {
     return "";
   }
 
@@ -238,6 +280,9 @@ export function formatRuleFieldValue(section: RuleSection, key: string, value: u
   }
 
   if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return "";
+    }
     if (key === "roughness") {
       return `${Math.round(value * 100)} / 100`;
     }
@@ -245,7 +290,34 @@ export function formatRuleFieldValue(section: RuleSection, key: string, value: u
   }
 
   if (Array.isArray(value)) {
-    return formatArrayValue(value);
+    if (seen.has(value)) {
+      return "";
+    }
+    seen.add(value);
+    try {
+      return formatArrayValue(section, key, value, depth, seen);
+    } finally {
+      seen.delete(value);
+    }
+  }
+
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return "";
+    }
+    seen.add(value);
+    try {
+      return Object.entries(value).flatMap(([child, item]) => {
+        const text = formatRuleFieldValue(section, child, item, depth + 1, seen);
+        if (!text) {
+          return [];
+        }
+        const label = formatRuleFieldLabel(section, child);
+        return [label ? formatRuleKeyValue(label, text) : text];
+      }).join(depth === 0 ? "\n" : getRuleListSeparator());
+    } finally {
+      seen.delete(value);
+    }
   }
 
   if (typeof value === "string") {
@@ -292,8 +364,30 @@ export function buildReadableRuleSummary(
     return fallback;
   }
 
+  const record = rules as Record<string, unknown>;
+  const listSep = getRuleListSeparator();
+  const summaryEntry = entries.find((entry) => entry.key === "summary");
+  const grouped = entries.some(({ key }) => {
+    const value = record[key];
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  });
+  if (grouped) {
+    if (summaryEntry) {
+      return summaryEntry.value;
+    }
+    return entries.slice(0, 3).map(({ key, label, value }) => {
+      const raw = record[key];
+      const group = raw !== null && typeof raw === "object" && !Array.isArray(raw)
+        ? raw as Record<string, unknown>
+        : null;
+      const preferred = readPreferredGroupSummary(section, group);
+      const line = (preferred || value).split("\n")[0];
+      const text = formatRuleKeyValue(label, line);
+      return truncateByCodePoints(text, 46);
+    }).join(listSep);
+  }
   return entries
     .slice(0, 3)
-    .map((entry) => (entry.key === "summary" ? entry.value : `${entry.label}：${entry.value}`))
-    .join("；");
+    .map((entry) => (entry.key === "summary" ? entry.value : formatRuleKeyValue(entry.label, entry.value)))
+    .join(listSep);
 }

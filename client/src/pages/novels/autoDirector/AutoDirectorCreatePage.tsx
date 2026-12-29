@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
-import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { createUiMessageError, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   Component,
   useCallback,
@@ -214,6 +214,8 @@ function AutoDirectorCreatePage() {
   const carryoverRequestedRef = useRef<string | null>(null);
   const carryoverSelectionRef = useRef<string | null>(null);
   const carryoverGenerationIdRef = useRef(0);
+  const carryoverAbortControllerRef = useRef<AbortController | null>(null);
+  const carryoverMountedRef = useRef(false);
   const pendingGenerateAfterAdoptRef = useRef(false);
   const [carryoverGeneratingKey, setCarryoverGeneratingKey] = useState<string | null>(null);
   const [isCarryoverAdopting, setIsCarryoverAdopting] = useState(false);
@@ -587,6 +589,23 @@ function AutoDirectorCreatePage() {
     setCompletedStages((prev) => new Set([...prev, stage]));
   };
 
+  // Abort in-flight carryover generation on true unmount without aborting StrictMode's replay.
+  useEffect(() => {
+    carryoverMountedRef.current = true;
+    return () => {
+      carryoverMountedRef.current = false;
+      const controller = carryoverAbortControllerRef.current;
+      if (!controller) return;
+      queueMicrotask(() => {
+        if (carryoverMountedRef.current) return;
+        controller.abort();
+        if (carryoverAbortControllerRef.current === controller) {
+          carryoverAbortControllerRef.current = null;
+        }
+      });
+    };
+  }, []);
+
   // Effect-started mutations can lose their observer during StrictMode's subscription replay.
   // Keep this request's lifecycle with its result so completion always unlocks adoption.
   const generateCarryoverContract = useCallback(async (
@@ -598,6 +617,9 @@ function AutoDirectorCreatePage() {
       key: string;
     },
   ) => {
+    carryoverAbortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    carryoverAbortControllerRef.current = abortController;
     const requestId = ++carryoverGenerationIdRef.current;
     const isCurrentRequest = () => carryoverSelectionRef.current === selection.key
       && carryoverGenerationIdRef.current === requestId;
@@ -610,18 +632,23 @@ function AutoDirectorCreatePage() {
         : { kind: "loading" }
     ));
     try {
-      const response = await generateCreativeCarryoverContract({
-        writingLanguage: basicForm.writingLanguage,
-        mode: selection.mode,
-        closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
-        bookAnalysisId: selection.bookAnalysisId,
-        userIdea: selection.userIdea?.trim() || undefined,
-        provider: llm.provider || undefined,
-        model: llm.model || undefined,
-        temperature: llm.temperature,
-      });
+      const response = await generateCreativeCarryoverContract(
+        {
+          writingLanguage: basicForm.writingLanguage,
+          mode: selection.mode,
+          closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
+          bookAnalysisId: selection.bookAnalysisId,
+          userIdea: selection.userIdea?.trim() || undefined,
+          provider: llm.provider || undefined,
+          model: llm.model || undefined,
+          temperature: llm.temperature,
+        },
+        { signal: abortController.signal },
+      );
       if (!response.data) {
-        throw new Error(response.error || uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"}));
+        throw response.error
+          ? new Error(response.error)
+          : createUiMessageError({ key: "novelSetup:presentation.couldNotGenerateTheCreativeCarryoverPlan" });
       }
       if (!isCurrentRequest()) return;
       const result = response.data;
@@ -637,20 +664,31 @@ function AutoDirectorCreatePage() {
         return;
       }
       if (!matchesCreativeCarryoverSource(result.contract, selection.mode, selection.bookAnalysisId)) {
-        setCarryoverPanelState({ kind: "error", message: uiI18n.t("presentation.theCarryoverPlanDoesNotMatchTheSelectedReference", {ns: "novelSetup"}), hasPrevious: Boolean(activeCarryoverContract) });
+        setCarryoverPanelState({
+          kind: "error",
+          error: createUiMessageError({ key: "novelSetup:presentation.theCarryoverPlanDoesNotMatchTheSelectedReference" }),
+          hasPrevious: Boolean(activeCarryoverContract),
+        });
         return;
       }
       setCarryoverContract(result.contract);
       setCarryoverPanelState({ kind: "ready", contract: result.contract, coverageWarning: result.coverageWarning });
     } catch (error) {
-      if (!isCurrentRequest()) return;
-      const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"});
+      const isCanceled = abortController.signal.aborted
+        || (error instanceof Error && (error.name === "AbortError" || error.name === "CanceledError"))
+        || Boolean(error && typeof error === "object" && (error as { code?: unknown }).code === "ERR_CANCELED");
+      if (isCanceled || !isCurrentRequest()) return;
       setCarryoverPanelState({
         kind: "error",
-        message,
+        error: error instanceof Error
+          ? error
+          : createUiMessageError({ key: "novelSetup:presentation.couldNotGenerateTheCreativeCarryoverPlan" }),
         hasPrevious: Boolean(activeCarryoverContract),
       });
     } finally {
+      if (carryoverAbortControllerRef.current === abortController) {
+        carryoverAbortControllerRef.current = null;
+      }
       if (isCurrentRequest()) setCarryoverGeneratingKey(null);
     }
   }, [activeCarryoverContract, basicForm.writingLanguage, llm.model, llm.provider, llm.temperature]);
@@ -658,6 +696,8 @@ function AutoDirectorCreatePage() {
   useEffect(() => {
     if (!showCarryoverPanel || !resolvedCarryoverMode || !resolvedCarryoverAnalysisId) {
       carryoverSelectionRef.current = null;
+      carryoverAbortControllerRef.current?.abort();
+      carryoverAbortControllerRef.current = null;
       return;
     }
     const closenessKey = resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default";
@@ -669,6 +709,8 @@ function AutoDirectorCreatePage() {
     const contractMatchesCloseness = resolvedCarryoverMode !== "adaptation"
       || (activeCarryoverContract?.closenessMode ?? "same_genre_skeleton") === adaptationCloseness;
     if (activeCarryoverContract && contractMatchesCloseness) {
+      carryoverAbortControllerRef.current?.abort();
+      carryoverAbortControllerRef.current = null;
       carryoverRequestedRef.current = requestKey;
       setCarryoverPanelState({ kind: "ready", contract: activeCarryoverContract });
       return;

@@ -3,6 +3,7 @@ import type {
   StyleProfile,
   StyleRecommendationCandidate,
   StyleRecommendationResult,
+  StyleRuleSet,
 } from "@ai-novel/shared/types/styleEngine";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
@@ -10,6 +11,8 @@ import { styleRecommendationPrompt } from "../../prompting/prompts/style/style.p
 import { buildBookFramingSummary } from "../novel/bookFraming";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
 import { clamp, mapStyleProfileRow } from "./helpers";
+import { SPECIAL_LANGUAGE_KEYS } from "./ruleFieldCatalog";
+import { ruleText } from "./ruleText";
 
 interface RecommendForNovelInput {
   novelId: string;
@@ -30,43 +33,36 @@ function truncateText(value: string | null | undefined, maxLength = 220): string
   if (!text) {
     return "";
   }
-  if (text.length <= maxLength) {
+  const chars = Array.from(text);
+  if (chars.length <= maxLength) {
     return text;
   }
-  return `${text.slice(0, maxLength)}...`;
+  return `${chars.slice(0, maxLength).join("")}...`;
 }
 
-function collectRuleHighlights(profile: StyleProfile): string[] {
-  const blocks: Array<Record<string, unknown>> = [
-    profile.narrativeRules,
-    profile.characterRules,
-    profile.languageRules,
-    profile.rhythmRules,
+export function collectRuleHighlights(
+  profile: Pick<StyleProfile, "narrativeRules" | "characterRules" | "languageRules" | "rhythmRules">,
+): string[] {
+  const sections: Array<[keyof StyleRuleSet, Record<string, unknown>]> = [
+    ["narrativeRules", profile.narrativeRules],
+    ["characterRules", profile.characterRules],
+    ["languageRules", profile.languageRules],
+    ["rhythmRules", profile.rhythmRules],
   ];
   const highlights: string[] = [];
-  for (const block of blocks) {
+  for (const [sectionKey, block] of sections) {
+    if (!block || typeof block !== "object" || Array.isArray(block)) {
+      continue;
+    }
     for (const [key, value] of Object.entries(block)) {
-      if (value == null) {
+      if (value == null || (sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key))) {
         continue;
       }
-      if (typeof value === "string" && value.trim()) {
-        highlights.push(`${key}: ${value.trim()}`);
+      const text = truncateText(ruleText(value), 120);
+      if (!text) {
         continue;
       }
-      if (typeof value === "number" || typeof value === "boolean") {
-        highlights.push(`${key}: ${String(value)}`);
-        continue;
-      }
-      if (Array.isArray(value) && value.length > 0) {
-        const items = value
-          .filter((item): item is string | number | boolean => ["string", "number", "boolean"].includes(typeof item))
-          .map((item) => String(item).trim())
-          .filter(Boolean)
-          .slice(0, 3);
-        if (items.length > 0) {
-          highlights.push(`${key}: ${items.join(" / ")}`);
-        }
-      }
+      highlights.push(`${key}: ${text}`);
       if (highlights.length >= 6) {
         return highlights;
       }

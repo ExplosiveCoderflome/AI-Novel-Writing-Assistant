@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
@@ -15,7 +15,16 @@ import {
   testLLMConnection,
 } from "@/api/settings";
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
-import { applyProviderPreview, isProviderTestFailure, modelError, modelMessage, presentProviderTest, previewRequestMatches, type ProviderTestResult } from "./models/providerPresentation";
+import {
+  applyProviderPreview,
+  isProviderTestFailure,
+  modelError,
+  modelMessage,
+  presentProviderTest,
+  previewRequestMatches,
+  requiresApiKeyForBaseUrlChange,
+  type ProviderTestResult,
+} from "./models/providerPresentation";
 import { queryKeys } from "@/api/queryKeys";
 import ProviderConfigDialog, { type ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderSettingsSection from "./components/ProviderSettingsSection";
@@ -39,6 +48,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     requestIntervalMs: "0",
   });
   const [dialogTestResult, setDialogTestResult] = useState<ProviderTestResult>(null);
+  const [dialogSaveError, setDialogSaveError] = useState<UiFeedback>("");
   const [dialogTestAttempt, setDialogTestAttempt] = useState(0);
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
   const [providerTestAttempts, setProviderTestAttempts] = useState<Record<string, number>>({});
@@ -88,6 +98,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
     previewRequestToken.current += 1;
     setPreviewModels([]);
@@ -162,7 +173,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(modelError(error, "saveFailed"));
+      const feedback = modelError(error, "saveFailed");
+      setDialogSaveError(feedback);
+      setActionResult(feedback);
     },
   });
 
@@ -184,7 +197,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(modelError(error, "createFailed"));
+      const feedback = modelError(error, "createFailed");
+      setDialogSaveError(feedback);
+      setActionResult(feedback);
     },
   });
 
@@ -326,6 +341,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
     setDialogTestResult(null);
+    setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
@@ -348,6 +364,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
@@ -372,7 +389,13 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     });
   };
 
+  const handleDialogFormChange: Dispatch<SetStateAction<ProviderFormState>> = (value) => {
+    setDialogSaveError("");
+    setForm(value);
+  };
+
   const handleSubmitProviderDialog = () => {
+    setDialogSaveError("");
     if (isCreatingCustomProvider) {
       createCustomProviderMutation.mutate({
         name: form.displayName.trim(),
@@ -485,9 +508,20 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     removeProviderMutation.mutate(provider);
   };
 
+  const needsKeyForBaseUrlChange = requiresApiKeyForBaseUrlChange({
+    isCreating: isCreatingCustomProvider,
+    hasApiKey: editingConfig?.hasApiKey,
+    isConfigured: editingConfig?.isConfigured,
+    requiresApiKey: editingConfig?.requiresApiKey,
+    currentBaseURL: editingConfig?.currentBaseURL,
+    defaultBaseURL: editingConfig?.defaultBaseURL,
+    draftBaseURL: form.baseURL,
+    draftKey: form.key,
+  });
   const isSavingProvider = saveMutation.isPending || createCustomProviderMutation.isPending;
   const providerSubmitDisabled = isSavingProvider
     || previewCustomProviderModelsMutation.isPending
+    || needsKeyForBaseUrlChange
     || (!isCreatingCustomProvider && !form.model.trim())
     || (isCustomDialog && !form.displayName.trim())
     || (isCreatingCustomProvider && !form.baseURL.trim())
@@ -565,7 +599,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         isCustomDialog={isCustomDialog}
         editingConfig={editingConfig}
         form={form}
-        setForm={setForm}
+        setForm={handleDialogFormChange}
         selectableModels={selectableModels}
         previewModelsResult={presentUiFeedback(previewModelsResult)}
         isPreviewingModels={previewCustomProviderModelsMutation.isPending}
@@ -575,10 +609,12 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         submitDisabled={providerSubmitDisabled}
         submitLabel={providerSubmitLabel}
         onTest={handleTestProviderDialog}
-        testDisabled={testMutation.isPending || !form.model.trim() || !form.baseURL.trim()}
+        testDisabled={testMutation.isPending || needsKeyForBaseUrlChange || !form.model.trim() || !form.baseURL.trim()}
         testResult={presentProviderTest(dialogTestResult)}
         testFailed={isProviderTestFailure(dialogTestResult)}
         testAttempt={dialogTestAttempt}
+        requiresNewKeyForBaseUrlChange={needsKeyForBaseUrlChange}
+        saveError={presentUiFeedback(dialogSaveError)}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}
         deleteLabel={deleteCustomProviderMutation.isPending ? t("modelManagement.deleting") : t("delete")}

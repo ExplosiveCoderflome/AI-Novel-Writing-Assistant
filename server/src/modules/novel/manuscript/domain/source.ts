@@ -57,25 +57,72 @@ export function validateManuscriptPartition(text: string, units: ManuscriptParti
 function isLowSurrogate(code: number): boolean { return code >= 0xdc00 && code <= 0xdfff; }
 function isHighSurrogate(code: number): boolean { return code >= 0xd800 && code <= 0xdbff; }
 
+type RuleHeadingKind = "chapter" | "volume";
+
+const RULE_NUMERAL = "零〇一二三四五六七八九十百千万两\\d";
+const RULE_CHAPTER_HEADING = new RegExp(
+  `^(?:第[${RULE_NUMERAL}]+[章节回].{0,100}|chapter\\s+[0-9ivxlcdm]+(?:[\\s.:：—-].{0,100})?|(?:序章|序言|前言|楔子|尾声|后记|番外(?:篇)?)(?:\\s.{0,100})?)$`,
+  "iu",
+);
+const RULE_VOLUME_HEADING = new RegExp(
+  `^(?:第[${RULE_NUMERAL}]+[卷部篇集].{0,100}|卷[${RULE_NUMERAL}]+(?:\\s.{0,100})?|(?:book|part)\\s+[0-9ivxlcdm]+(?:[\\s.:：—-].{0,100})?)$`,
+  "iu",
+);
+
+function stripMarkdownHeading(line: string): string {
+  const trimmed = line.trim();
+  const atx = trimmed.replace(/^#{1,6}\s+/u, "");
+  const label = atx !== trimmed ? atx.replace(/\s+#+\s*$/u, "") : atx;
+  return label.replace(/^\*\*((?:(?!\*\*).)+)\*\*$/u, "$1").trim();
+}
+
+function classifyRuleHeading(label: string): RuleHeadingKind | null {
+  if (RULE_CHAPTER_HEADING.test(label)) return "chapter";
+  if (RULE_VOLUME_HEADING.test(label)) return "volume";
+  return null;
+}
+
 export function detectRulePartition(text: string): ManuscriptPartitionUnit[] {
   const lineStarts = [0];
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
-  const headings: Array<{ start: number; title: string }> = [];
-  const heading = /^\s*(第[零〇一二三四五六七八九十百千万\d]+[章节回卷部篇].{0,100}|(?:chapter|book|part)\s+[0-9ivxlcdm]+(?:[\s.:：—-].{0,100})?|序章|序言|前言|楔子|尾声|后记|番外(?:篇)?)(?:\s|$)/iu;
-  for (let i = 0; i < lineStarts.length; i++) {
-    const start = lineStarts[i]!;
-    const end = i + 1 < lineStarts.length ? lineStarts[i + 1]! : text.length;
-    const line = text.slice(start, end).replace(/[\r\n]+$/u, "");
-    const match = heading.exec(line);
-    if (match) headings.push({ start, title: match[1]!.trim() });
-  }
-  const tocLine = lineStarts.map((start, index) => {
+  const lines = lineStarts.map((start, index) => {
     const end = lineStarts[index + 1] ?? text.length;
-    return { start, line: text.slice(start, end).replace(/[\r\n]+$/u, "").trim() };
-  }).find(item => /^(?:目录|目\s*次|contents)$/iu.test(item.line));
-  if (tocLine && !headings.some(item => item.start === tocLine.start)) headings.push({ start: tocLine.start, title: "目录候选（请核对）" });
-  headings.sort((a, b) => a.start - b.start);
-  const boundaries = headings.length ? headings : [{ start: 0, title: "全文（章节边界待确认）" }];
+    return { start, line: text.slice(start, end).replace(/[\r\n]+$/u, "") };
+  });
+  const headings: Array<{ start: number; title: string; kind: RuleHeadingKind }> = [];
+  let tocStart: number | null = null;
+  let fence: { marker: string; length: number } | null = null;
+  for (const { start, line } of lines) {
+    const trimmed = line.trim();
+    if (fence) {
+      const close = /^(\x60{3,}|~{3,})\s*$/u.exec(trimmed);
+      if (close && close[1]![0] === fence.marker && close[1]!.length >= fence.length) fence = null;
+      continue;
+    }
+    const open = /^(\x60{3,}|~{3,})/u.exec(trimmed);
+    if (open) {
+      const marker = open[1]![0]!;
+      const length = open[1]!.length;
+      if (marker !== "\x60" || !trimmed.slice(length).includes("\x60")) {
+        fence = { marker, length };
+        continue;
+      }
+    }
+    const label = stripMarkdownHeading(line);
+    if (!label) continue;
+    if (tocStart === null && /^(?:目录|目\s*次|contents)$/iu.test(label)) tocStart = start;
+    const kind = classifyRuleHeading(label);
+    if (kind) headings.push({ start, title: label, kind });
+  }
+  const hasChapterHeadings = headings.some((item) => item.kind === "chapter");
+  const activeHeadings: Array<{ start: number; title: string; kind: RuleHeadingKind }> = hasChapterHeadings
+    ? headings.filter((item) => item.kind !== "volume")
+    : [...headings];
+  if (tocStart !== null && !headings.some((item) => item.start === tocStart)) {
+    activeHeadings.push({ start: tocStart, title: "目录候选（请核对）", kind: "chapter" });
+  }
+  activeHeadings.sort((a, b) => a.start - b.start);
+  const boundaries = activeHeadings.length ? activeHeadings : [{ start: 0, title: "全文（章节边界待确认）" }];
   const units: ManuscriptPartitionUnit[] = [];
   const frontEnd = boundaries[0]!.start;
   if (frontEnd > 0) {
@@ -90,7 +137,7 @@ export function detectRulePartition(text: string): ManuscriptPartitionUnit[] {
     const backMatter = /^(后记)/u.test(current.title);
     let role: ManuscriptPartitionUnit["role"] = backMatter ? "back_matter" : "body";
     if (current.title === "目录候选（请核对）") role = "toc";
-    units.push({ draftId: randomUUID(), range: { start: current.start, end }, role, title: current.title, confidence: headings.length ? 0.7 : 0.1, needsReview: true });
+    units.push({ draftId: randomUUID(), range: { start: current.start, end }, role, title: current.title, confidence: activeHeadings.length ? 0.7 : 0.1, needsReview: true });
   }
   if (!units.length && text.length) units.push({ draftId: randomUUID(), range: { start: 0, end: text.length }, role: "body", title: "全文（章节边界待确认）", needsReview: true });
   return units;

@@ -10,6 +10,7 @@ export interface QuickSetupProviderOption {
   kind: "builtin" | "custom";
   name: string;
   requiresApiKey: boolean;
+  hasApiKey?: boolean;
   configured: boolean;
   active: boolean;
   currentModel: string;

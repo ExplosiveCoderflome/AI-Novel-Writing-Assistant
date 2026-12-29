@@ -8,7 +8,7 @@
 
 `ManuscriptSource.rawBytes` 保留原始文件，`sourceText` 是严格解码后的完整 UTF-16 文本；rawHash 与 sourceHash 分别校验，不自动规范化 CRLF、空行、标点和 emoji。BOM 优先于界面默认编码，无法严格解码时要求明确重选编码。20 MiB / 300万 UTF-16 单位 / 3000 正文单元是拒绝上限，不是截断长度。
 
-分区必须从 0 连续覆盖到 sourceText.length，不能重叠、留缝或切开代理对。正文、目录、前后文和人工核对区都有明确去处。全文扫描的标题只是待核对候选，同名标题不代表同一个单元，也不能据此自动合并人物或正文。
+分区必须从 0 连续覆盖到 sourceText.length，不能重叠、留缝或切开代理对。正文、目录、前后文和人工核对区都有明确去处。规则分章支持纯文本标题、Markdown ATX `#` 标题、单段 `**加粗**` 标题及 CRLF 换行，并提供代码围栏保护（反引号与波浪线围栏长度匹配、忽略带 info string 的伪闭合行与行首行内反引号片段、未闭合围栏保护到 EOF），避免代码块内的标题误分章；当存在章级标题时卷级标题并入相邻内容，避免生成空壳卷单元。全文扫描的标题只是待核对候选，同名标题不代表同一个单元，也不能据此自动合并人物或正文。
 
 ## 维护规则
 
@@ -34,7 +34,7 @@ AI 反推逐个读取正文源单元的全部片段，不复用 24k 目录前缀
 
 ## 单章修文与持久撤回
 
-B1 以有类型的 server-authored context 调用既有 NovelChapterEditorService.previewAiRevision，并沿用 diff 和手动正文 CAS 原语。整章与选区候选都持久为完整可替换的当前章版本，选区外原始 CRLF 与字符不改变。原稿不塞进 customInstruction，全书规划明确标注“不代表本章已经发生”；最近有效工作稿前文是权威上下文。
+B1 以有类型的 server-authored context 调用既有 NovelChapterEditorService.previewAiRevision，并沿用 diff 和手动正文 CAS 原语。整章修订上限与 `buildManuscriptRevisionContext` 的 `originalText` 截取统一采用 `MANUSCRIPT_FULL_CHAPTER_REVISION_LIMIT = 12_000` 个非空白字符口径（按 UTF-16 安全边界截取，不拆裂代理对；普通章节编辑器仍保留 8,000 字上限）。整章与选区候选都持久为完整可替换的当前章版本，选区外原始 CRLF 与字符不改变。原稿不塞进 customInstruction，全书规划明确标注“不代表本章已经发生”；最近有效工作稿前文是权威上下文。
 
 采纳只接受本提案持久 candidateId，不接受浏览器提交候选正文。事务同时校验 sourceHash、结构版本、当前正文/单元修订、冻结基线、工作纲 exact revision 与前文 hash，提交正文、单元版本、永久 before/after 回执和事实/时间线 outbox。旧章节 CRUD 对 B1 明确拒绝，避免绕过。预览、取消或拒绝都不写正文，也不启动下一章。
 

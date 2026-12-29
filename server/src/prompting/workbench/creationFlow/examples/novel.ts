@@ -200,7 +200,7 @@ export const novelExamples: Record<string, unknown> = {
     presets: ["more_hooky"],
     feedback: "〈作者反馈〉",
   },
-  "novel.creative_carryover.contract@v1": {
+  "novel.creative_carryover.contract@v2": {
     mode: "continuation",
     analysisTitle: "〈拆书标题〉",
     documentTitle: "〈文档标题〉",

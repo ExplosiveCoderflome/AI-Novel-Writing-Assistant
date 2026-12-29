@@ -39,6 +39,9 @@ export default {
     noChanges: "Select the chapter edits you want to save.",
     sceneTotal: "Add up the revised scene counts and make sure the total matches the chapter target.",
   },
+  manuscript: {
+    importSourceExclusive: "Choose a TXT or Markdown manuscript or paste the full text, not both.",
+  },
   fields: {
     search: "Search term", penName: "Pen name", defaultChapterLength: "Chapter length",
     estimatedChapterCount: "Estimated chapter count", resourceReadyScore: "Resource self-assessment",

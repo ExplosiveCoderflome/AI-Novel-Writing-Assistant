@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { LandingProfileItem } from "../writingFormulaLandingItems";
+import { buildReadableRuleEntries, type RuleEntry } from "../writingFormulaRulePresentation";
+import { RuleEntries } from "./RuleEntries";
 
 interface WritingFormulaLandingProps {
   onOpenCreate: () => void;
@@ -33,7 +35,7 @@ function DetailStatRow(props: { label: string; value: string }) {
   );
 }
 
-function RuleDisclosure(props: { title: string; summary: string }) {
+function RuleDisclosure(props: { title: string; summary: string; entries: RuleEntry[] }) {
   useUiTranslation("writingFormula");
   return (
     <details className="group py-3">
@@ -44,7 +46,13 @@ function RuleDisclosure(props: { title: string; summary: string }) {
         </span>
         <span className="mt-1.5 line-clamp-2 text-sm leading-6 text-muted-foreground group-open:hidden">{props.summary}</span>
       </summary>
-      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">{props.summary}</p>
+      {props.entries.length ? (
+        <div className="mt-2">
+          <RuleEntries entries={props.entries} />
+        </div>
+      ) : (
+        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">{props.summary}</p>
+      )}
     </details>
   );
 }
@@ -135,10 +143,14 @@ export default function WritingFormulaLanding(props: WritingFormulaLandingProps)
               <section>
                 <h3 className="mb-1 text-sm font-semibold">{uiI18n.t("ruleSummaries", {ns: "writingFormula"})}</h3>
                 <div className="divide-y divide-border/60">
-                  <RuleDisclosure title={uiI18n.t("plotProgression", {ns: "writingFormula"})} summary={profile.narrativeSummary} />
-                  <RuleDisclosure title={uiI18n.t("characterExpression", {ns: "writingFormula"})} summary={profile.characterSummary} />
-                  <RuleDisclosure title={uiI18n.t("languageTexture", {ns: "writingFormula"})} summary={profile.languageSummary} />
-                  <RuleDisclosure title={uiI18n.t("pacing", {ns: "writingFormula"})} summary={profile.rhythmSummary} />
+                  <RuleDisclosure title={uiI18n.t("plotProgression", {ns: "writingFormula"})} summary={profile.narrativeSummary}
+                    entries={buildReadableRuleEntries("narrativeRules", profile.rules.narrativeRules)} />
+                  <RuleDisclosure title={uiI18n.t("characterExpression", {ns: "writingFormula"})} summary={profile.characterSummary}
+                    entries={buildReadableRuleEntries("characterRules", profile.rules.characterRules)} />
+                  <RuleDisclosure title={uiI18n.t("languageTexture", {ns: "writingFormula"})} summary={profile.languageSummary}
+                    entries={buildReadableRuleEntries("languageRules", profile.rules.languageRules)} />
+                  <RuleDisclosure title={uiI18n.t("pacing", {ns: "writingFormula"})} summary={profile.rhythmSummary}
+                    entries={buildReadableRuleEntries("rhythmRules", profile.rules.rhythmRules)} />
                 </div>
               </section>
               {profile.sourceContentPreview ? (

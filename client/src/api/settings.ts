@@ -102,6 +102,7 @@ export interface APIKeyStatus {
   defaultImageModel: string | null;
   defaultBaseURL: string;
   requiresApiKey: boolean;
+  hasApiKey?: boolean;
   isConfigured: boolean;
   isActive: boolean;
   reasoningEnabled: boolean;

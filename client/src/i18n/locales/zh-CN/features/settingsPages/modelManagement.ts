@@ -58,6 +58,7 @@ export default {
   "providerUsedByFallback": "结构化备用模型仍指向这个厂商，请先在模型路由管理中切换备用模型。",
   "providerUsedByRetrieval": "知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。",
   "apiKeyRequired": "请先填写 API Key。",
+  "baseUrlChangeRequiresKey": "修改接口地址（baseURL）时必须重新输入 API Key，不能沿用旧密钥。",
   "defaultModelRequired": "请先为自定义厂商选择或填写默认模型。",
   "apiUrlRequired": "请先填写自定义厂商的 API URL。",
   "authKeyRequired": "x-api-key 鉴权需要填写 API Key。",

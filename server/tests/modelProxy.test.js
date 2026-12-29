@@ -168,3 +168,87 @@ test("falls back to direct connection when reading AppSetting fails", async (t) 
   assert.equal(await getModelProxyUrl(), "http://127.0.0.1:7897");
   assert.equal(attempts, 2);
 });
+
+test("strips authorization and x-api-key headers on cross-origin redirects while keeping same-origin headers", { timeout: 10_000 }, async (t) => {
+  const seen = [];
+  const targetPort = await listen(http.createServer((req, res) => {
+    seen.push({
+      target: "cross",
+      url: req.url,
+      method: req.method,
+      authorization: req.headers.authorization,
+      xApiKey: req.headers["x-api-key"],
+      apiKey: req.headers["api-key"],
+    });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  }), t);
+
+  const originPort = await listen(http.createServer((req, res) => {
+    if (req.url === "/cross-307") {
+      res.writeHead(307, { location: `http://127.0.0.1:${targetPort}/stolen` });
+      res.end();
+      return;
+    }
+    if (req.url === "/cross-302") {
+      res.writeHead(302, { location: `http://127.0.0.1:${targetPort}/stolen-get` });
+      res.end();
+      return;
+    }
+    if (req.url === "/same-307") {
+      res.writeHead(307, { location: "/same-final" });
+      res.end();
+      return;
+    }
+    seen.push({
+      target: "same",
+      url: req.url,
+      method: req.method,
+      authorization: req.headers.authorization,
+      xApiKey: req.headers["x-api-key"],
+    });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  }), t);
+
+  const modelFetch = createModelFetch(async () => "");
+  const headers = {
+    Authorization: "Bearer secret-bearer",
+    "x-api-key": "secret-x-api-key",
+    "api-key": "secret-api-key",
+    "content-type": "application/json",
+  };
+
+  assert.equal((await modelFetch(`http://127.0.0.1:${originPort}/cross-307`, { method: "POST", headers, body: "{}" })).status, 200);
+  assert.equal((await modelFetch(`http://127.0.0.1:${originPort}/cross-302`, { method: "POST", headers, body: "{}" })).status, 200);
+  assert.equal((await modelFetch(`http://127.0.0.1:${originPort}/same-307`, { method: "POST", headers, body: "{}" })).status, 200);
+  await assert.rejects(
+    modelFetch(`http://127.0.0.1:${originPort}/cross-307`, { method: "POST", headers, body: "{}", redirect: "error" }),
+  );
+
+  assert.deepEqual(seen, [
+    {
+      target: "cross",
+      url: "/stolen",
+      method: "POST",
+      authorization: undefined,
+      xApiKey: undefined,
+      apiKey: undefined,
+    },
+    {
+      target: "cross",
+      url: "/stolen-get",
+      method: "GET",
+      authorization: undefined,
+      xApiKey: undefined,
+      apiKey: undefined,
+    },
+    {
+      target: "same",
+      url: "/same-final",
+      method: "POST",
+      authorization: "Bearer secret-bearer",
+      xApiKey: "secret-x-api-key",
+    },
+  ]);
+});

@@ -23,7 +23,11 @@ import type {
 } from "@ai-novel/shared/types/onboarding";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { completeQuickSetup } from "@/api/onboarding";
-import { applyProviderPreview, previewRequestMatches } from "@/pages/settings/models/providerPresentation";
+import {
+  applyProviderPreview,
+  previewRequestMatches,
+  requiresApiKeyForBaseUrlChange,
+} from "@/pages/settings/models/providerPresentation";
 import { previewCustomProviderModels } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -74,7 +78,7 @@ function providerDescription(provider: QuickSetupProviderOption): string {
 }
 
 export default function QuickSetupDialog(props: QuickSetupDialogProps) {
-  useUiTranslation("onboarding");
+  useUiTranslation(["onboarding", "settingsPages"]);
   const { t } = useUiTranslation("onboarding");
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
@@ -224,9 +228,20 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const canContinueProvider = form.providerKind === "custom" || Boolean(form.provider);
   const requiresApiKey = form.providerKind === "builtin" && selectedProvider?.requiresApiKey !== false;
   const hasSavedKey = selectedProvider?.configured === true;
+  const needsKeyForBaseUrlChange = Boolean(selectedProvider && requiresApiKeyForBaseUrlChange({
+    isCreating: form.providerKind === "custom" && !form.provider,
+    hasApiKey: selectedProvider.hasApiKey,
+    isConfigured: selectedProvider.configured,
+    requiresApiKey: selectedProvider.requiresApiKey,
+    currentBaseURL: selectedProvider.currentBaseURL,
+    defaultBaseURL: selectedProvider.defaultBaseURL,
+    draftBaseURL: form.baseURL,
+    draftKey: form.apiKey,
+  }));
   const canSubmit = Boolean(
     form.model.trim()
     && form.baseURL.trim()
+    && !needsKeyForBaseUrlChange
     && (form.providerKind === "builtin" ? form.provider : form.customProviderName.trim())
     && (!requiresApiKey || form.apiKey.trim() || hasSavedKey),
   );
@@ -421,9 +436,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 type="password"
                 autoComplete="off"
                 value={form.apiKey}
-                placeholder={hasSavedKey ? uiI18n.t("leaveBlankKeepSavedKey", {ns: "onboarding"}) : requiresApiKey ? uiI18n.t("enterApiKey", {ns: "onboarding"}) : uiI18n.t("localEndpointCanBeBlank", {ns: "onboarding"})}
+                placeholder={hasSavedKey && !needsKeyForBaseUrlChange ? uiI18n.t("leaveBlankKeepSavedKey", {ns: "onboarding"}) : requiresApiKey ? uiI18n.t("enterApiKey", {ns: "onboarding"}) : uiI18n.t("localEndpointCanBeBlank", {ns: "onboarding"})}
                 onChange={(event) => setForm((current) => ({ ...current, apiKey: event.target.value }))}
               />
+              {needsKeyForBaseUrlChange ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {uiI18n.t("modelManagement.baseUrlChangeRequiresKey", { ns: "settingsPages" })}
+                </p>
+              ) : null}
             </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{uiI18n.t("apiUrl", {ns: "onboarding"})}</span>
