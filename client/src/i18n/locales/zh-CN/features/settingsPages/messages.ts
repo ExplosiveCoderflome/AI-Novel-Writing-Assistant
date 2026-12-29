@@ -648,5 +648,12 @@ export default {
     "overviewBody": "「任务路由级降级链」负责在限流、超时或服务端临时异常时自动切换到备用模型；「结构化调用容错」专门负责主模型返回的 JSON 格式解析失败时的兜底与重试。",
     "toggleStructuredAdvanced": "展开冷却与按任务覆盖（进阶）"
   },
+  "issuePolicyV2": {
+    "activeSectionTitle": "当前导演（V2）生效规则",
+    "activeSectionHint": "导演 V2 实际按这里的「完成优先 / 质量优先」模式与「章节审核重试策略」运行。",
+    "legacySummary": "旧版导演（V1）细粒度配置（对当前 V2 不生效）",
+    "legacyHint": "以下「自动重试次数」与逐条错误码规则仅用于旧版导演（V1）流水线。当前导演 V2 仅使用上方的模式预设与章节审核重试策略，待 V1 下线后可整体移除。",
+    "legacyBadge": "仅 V1"
+  },
 
 } as const;

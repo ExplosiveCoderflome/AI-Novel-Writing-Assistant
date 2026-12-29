@@ -648,5 +648,12 @@ export default {
     "overviewBody": "Task route fallback chains automatically switch to backup models on rate limits, timeouts, or temporary server errors. Structured request recovery specifically handles retries and fallback when JSON/structured output fails to parse.",
     "toggleStructuredAdvanced": "Cooldown & per-task overrides (advanced)"
   },
+  "issuePolicyV2": {
+    "activeSectionTitle": "Active in Director V2",
+    "activeSectionHint": "Director V2 follows the preset mode (Completion first / Quality first) and the chapter review retry policy below.",
+    "legacySummary": "Legacy Director (V1) per-rule settings (not used by V2)",
+    "legacyHint": "Automatic chapter retries and per-issue action rules below only apply to the legacy Director V1 pipeline. Director V2 uses only the mode preset and chapter review retry settings above, and this section can be removed once V1 is retired.",
+    "legacyBadge": "V1 only"
+  },
 
 } as const;
