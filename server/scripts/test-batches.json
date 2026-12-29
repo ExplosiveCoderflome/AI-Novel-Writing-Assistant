@@ -7,7 +7,9 @@
     "historicalStateAndLedgerBatch1Sqlite.test.js",
     "secondDraftBatch4Sqlite.test.js",
     "stageARevisionHandoffLoop.test.js",
-    "v1AuditE7a85ef5BugsSqlite.test.js"
+    "v1AuditE7a85ef5BugsSqlite.test.js",
+    "chapterWriterCalmEndingB1.test.js",
+    "writingEvalLiveHarness.test.js"
   ],
   "batches": [
     {

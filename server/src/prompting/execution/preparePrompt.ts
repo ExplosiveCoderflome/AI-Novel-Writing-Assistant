@@ -5,6 +5,11 @@ import { appendStructuredOutputHintMessages } from "../core/structuredOutputHint
 import { hasRegisteredPromptAsset } from "../registry";
 import { CUSTOM_SLOT_CONTEXT_GROUP } from "../slots/slotResolution";
 import { promptSlotOverrideService } from "../slots/PromptSlotOverrideService";
+import {
+  ENDING_HOOK_DOWNSTREAM_PROMPT_IDS,
+  isCustomEndingHookPreference,
+  isLegacyEndingHookConflictModeForEval,
+} from "../prompts/novel/endingHookPreference";
 
 function buildRenderContext(
   asset: PromptAsset<unknown, unknown, unknown>,
@@ -81,20 +86,57 @@ export async function resolvePromptOverlaysForAsset(input: {
 }> {
   const baseBlocks = input.contextBlocks ?? [];
   const slotDefs = input.asset.slots;
-  if (!slotDefs || slotDefs.length === 0) {
-    return { blocks: baseBlocks };
+  let blocks = baseBlocks;
+  let resolvedSlots: import("../slots/slotTypes").ResolvedSlots | undefined;
+
+  if (slotDefs && slotDefs.length > 0) {
+    const overlays = await promptSlotOverrideService.resolveForRuntime({
+      promptId: input.asset.id,
+      novelId: input.options?.novelId,
+    });
+    if (overlays.appendBlocks.length > 0) {
+      blocks = [...baseBlocks, ...overlays.appendBlocks];
+    }
+    resolvedSlots = overlays.inlineSlots;
   }
 
-  const overlays = await promptSlotOverrideService.resolveForRuntime({
-    promptId: input.asset.id,
-    novelId: input.options?.novelId,
-  });
+  if (
+    ENDING_HOOK_DOWNSTREAM_PROMPT_IDS.has(input.asset.id)
+    && input.options?.novelId
+    && !isLegacyEndingHookConflictModeForEval()
+  ) {
+    const writerOverlays = await promptSlotOverrideService.resolveForRuntime({
+      promptId: "novel.chapter.writer",
+      novelId: input.options.novelId,
+    });
+    const effectiveEndingHook = writerOverlays?.inlineSlots?.text?.("writer.endingHookPreference");
+    if (isCustomEndingHookPreference(effectiveEndingHook)) {
+      const customEndingHook = effectiveEndingHook!.trim();
+      const baseSlots = resolvedSlots;
+      resolvedSlots = {
+        text(key: string): string {
+          if (key === "writer.endingHookPreference") {
+            return customEndingHook;
+          }
+          return baseSlots ? baseSlots.text(key) : "";
+        },
+        choiceCopy(key: string): string {
+          return baseSlots ? baseSlots.choiceCopy(key) : "";
+        },
+        enabled(key: string): boolean {
+          return baseSlots ? baseSlots.enabled(key) : false;
+        },
+        token(key: string): string {
+          return baseSlots ? baseSlots.token(key) : "";
+        },
+        append(key: string): string {
+          return baseSlots ? baseSlots.append(key) : "";
+        },
+      };
+    }
+  }
 
-  const allBlocks = overlays.appendBlocks.length > 0
-    ? [...baseBlocks, ...overlays.appendBlocks]
-    : baseBlocks;
-
-  return { blocks: allBlocks, resolvedSlots: overlays.inlineSlots };
+  return { blocks, resolvedSlots };
 }
 
 export function preparePromptExecution<I, O, R = O>(input: {
