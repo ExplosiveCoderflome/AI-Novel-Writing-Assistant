@@ -8,7 +8,7 @@ const SERVER_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const FIXTURES_DIR = path.join(SERVER_ROOT, "tests", "evaluations", "fixtures");
 const { getDefaultEndingVariantForCase } = require("./fixtureProfiles.cjs");
 
-const VALID_ARMS = new Set(["A", "B", "B0", "B1", "C", "D", "E"]);
+const VALID_ARMS = new Set(["A", "B", "B0", "B1", "B2", "B3", "C", "D", "E"]);
 
 const ENDING_VARIANTS = {
   default: {
@@ -188,15 +188,15 @@ function validateArms(arms) {
   const seen = new Set();
   for (const arm of arms) {
     if (!VALID_ARMS.has(arm)) {
-      errors.push(`不支持的评测组别：${arm}（可选：A, B, B0, B1, C, D, E）`);
+      errors.push(`不支持的评测组别：${arm}（可选：A, B, B0, B1, B2, B3, C, D, E）`);
     }
     if (seen.has(arm)) {
       errors.push(`组别重复：${arm}`);
     }
     seen.add(arm);
   }
-  if (seen.has("E") && !seen.has("B") && !seen.has("B1") && !seen.has("B0")) {
-    errors.push("E 组必须与同轮上游 B / B1 / B0 配对运行，不能脱离上游终稿单独运行。");
+  if (seen.has("E") && !seen.has("B") && !seen.has("B1") && !seen.has("B2") && !seen.has("B3") && !seen.has("B0")) {
+    errors.push("E 组必须与同轮上游 B / B1 / B2 / B3 / B0 配对运行，不能脱离上游终稿单独运行。");
   }
   return errors;
 }

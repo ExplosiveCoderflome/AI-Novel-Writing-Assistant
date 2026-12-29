@@ -7,6 +7,10 @@ import { chapterSummaryOutputSchema } from "../../../services/novel/chapterSumma
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
 import { resolveCustomEndingHookFromContext } from "./endingHookPreference";
+import {
+  isCommercialPacingRelaxedProfile,
+  isUnifiedTieredConstraintProfile,
+} from "./literaryConstraintTiering";
 
 export interface ChapterSummaryPromptInput {
   novelTitle: string;
@@ -184,6 +188,7 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "repair_issues",
       "chapter_boundary",
       "chapter_mission",
+      "tiered_constraint_ledger",
       "reader_experience",
       "repair_boundaries",
       "world_rules",
@@ -211,6 +216,8 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       input.endingHookPreference,
       context.slots?.text("writer.endingHookPreference"),
     );
+    const relaxedPacing = isCommercialPacingRelaxedProfile();
+    const unifiedTiering = isUnifiedTieredConstraintProfile();
     return [
     new SystemMessage([
       "你是资深网络小说修文编辑。",
@@ -224,7 +231,12 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "【修复原则】",
       "1. 优先修复 issuesJson 中明确指出的关键问题。",
       "2. 优先保证 chapter_mission、repair_boundaries、world_rules 的约束被满足。",
-      "2a. 同时保留 reader_experience 中已经兑现的读者价值，并定向补齐 promisedReward、主角主动性、关键转折、净变化或旧钩子承接缺口。",
+      relaxedPacing
+        ? "2a. 保留原章已经建立的自然留白、克制节奏与关系微变；严禁在修文时为了补足商业爽点、强阻力、强转折或额外悬念而强行加重冲突或改写原章气质。"
+        : "2a. 同时保留 reader_experience 中已经兑现的读者价值，并定向补齐 promisedReward、主角主动性、关键转折、净变化或旧钩子承接缺口。",
+      ...(unifiedTiering ? [
+        "2b. 严格遵守三级约束优先级（hard > mission > optional）：整章修文与二次修复均不得重新制造已解除的可选建议义务，也不得静默削弱硬底线或本章明确任务。",
+      ] : []),
       "3. 保留原章已经有效的推进、情绪、细节与角色状态，不要把有用内容一起洗掉。",
       "4. 若多个问题冲突，优先修复影响主线推进、逻辑连贯和阅读节奏的问题。",
       "",

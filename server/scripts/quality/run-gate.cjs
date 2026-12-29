@@ -276,6 +276,7 @@ const tests = [
   "tests/diagnosticsVersionAlignment.test.js",
   "tests/batch2cPreflightAndVision.test.js",
   "tests/chapterWriterCalmEndingB1.test.js",
+  "tests/literaryConstraintTieringB2B3.test.js",
   "tests/writingEvalLiveHarness.test.js",
   "tests/writingEvalLiveFivePaths.test.js",
 ];
