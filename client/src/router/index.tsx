@@ -2,6 +2,7 @@ import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
 import { Navigate, useRoutes } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
+import { SettingsLayout } from "@/pages/settings/components/SettingsShell";
 import { featureFlags } from "@/config/featureFlags";
 
 const Home = lazy(() => import("@/pages/Home"));
@@ -97,13 +98,19 @@ const routes: RouteObject[] = [
       { path: "titles", element: <TitleStudioPage /> },
       { path: "prompt-workbench", element: <PromptWorkbenchPage /> },
       { path: "anti-ai-rules", element: <AntiAiRulesPage /> },
-      { path: "settings/model-routes", element: <ModelRoutesSettingsPage /> },
-      { path: "settings/models", element: <ModelsSettingsPage /> },
-      { path: "settings/director", element: <DirectorSettingsPage /> },
-      { path: "settings/knowledge", element: <KnowledgeSettingsPage /> },
-      { path: "settings/maintenance", element: <MaintenanceSettingsPage /> },
-      { path: "settings/appearance", element: <AppearanceSettingsPage /> },
-      { path: "settings", element: <SettingsOverviewPage /> },
+      {
+        path: "settings",
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <SettingsOverviewPage /> },
+          { path: "model-routes", element: <ModelRoutesSettingsPage /> },
+          { path: "models", element: <ModelsSettingsPage /> },
+          { path: "director", element: <DirectorSettingsPage /> },
+          { path: "knowledge", element: <KnowledgeSettingsPage /> },
+          { path: "maintenance", element: <MaintenanceSettingsPage /> },
+          { path: "appearance", element: <AppearanceSettingsPage /> },
+        ],
+      },
       { path: "worlds", element: <WorldList /> },
       {
         path: "worlds/generator",
