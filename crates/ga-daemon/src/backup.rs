@@ -80,6 +80,7 @@ pub fn is_forbidden_backup_path(rel_path: &str) -> bool {
     let norm = rel_path.replace('\\', "/").to_ascii_lowercase();
     const FORBIDDEN_FRAGMENTS: &[&str] = &[
         "vault_map",
+        "vault_archive",
         ".key",
         ".pem",
         ".env",
@@ -370,6 +371,121 @@ pub fn verify_and_decrypt_backup(
     })
 }
 
+/// Export the 256-bit backup recovery key (hex + SHA-256 fingerprint) for offline safekeeping.
+pub fn export_recovery_key(data_dir: &Path) -> Result<serde_json::Value, BackupError> {
+    let key = load_or_create_backup_key(data_dir)?;
+    let key_sha256 = hex::encode(Sha256::digest(key));
+    let key_path = data_dir.join(BACKUP_KEY_FILE);
+    Ok(json!({
+        "key_path": key_path.display().to_string(),
+        "key_sha256": key_sha256,
+        "key_hex": hex::encode(key),
+    }))
+}
+
+/// Decrypt and restore a `.gabak` archive using an offline 64-char hex recovery key
+/// (does not require an existing `.ga-data/backup.key` on a fresh host).
+pub fn restore_backup_with_key_hex(
+    archive_path: &Path,
+    key_hex: &str,
+    extract_dir: &Path,
+) -> Result<BackupVerifyReport, BackupError> {
+    let trimmed = key_hex.trim();
+    let decoded = hex::decode(trimmed)
+        .map_err(|_| BackupError::Format("recovery key must be valid hex".into()))?;
+    if decoded.len() != 32 {
+        return Err(BackupError::Format("recovery key must decode to 32 bytes".into()));
+    }
+    let tmp_key = std::env::temp_dir().join(format!("ga_rk_{}.tmp", Uuid::new_v4().simple()));
+    fs::write(&tmp_key, &decoded)?;
+    let res = verify_and_decrypt_backup(archive_path, &tmp_key, Some(extract_dir));
+    let _ = fs::remove_file(&tmp_key);
+    res
+}
+
+/// Compact loose `vault_map_*.enc` files older than `older_than_days` into a local
+/// encrypted monthly archive under `.ga-data/vault_archives/` (NEVER uploaded to Google Drive).
+/// Verifies the encrypted archive in memory before removing loose copies (Zero Deletion).
+pub fn compact_old_vault_maps(data_dir: &Path, older_than_days: u64) -> Result<usize, BackupError> {
+    let entries = match fs::read_dir(data_dir) {
+        Ok(e) => e,
+        Err(_) => return Ok(0),
+    };
+    let cutoff = std::time::SystemTime::now()
+        .checked_sub(std::time::Duration::from_secs(older_than_days * 86_400))
+        .unwrap_or(std::time::UNIX_EPOCH);
+    let mut old_files: Vec<(String, std::path::PathBuf, Vec<u8>)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !p.is_file() || !name.starts_with("vault_map_") || !name.ends_with(".enc") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let modified = meta.modified().unwrap_or(std::time::SystemTime::now());
+        if modified <= cutoff {
+            if let Ok(bytes) = fs::read(&p) {
+                old_files.push((name, p, bytes));
+            }
+        }
+    }
+    if old_files.is_empty() {
+        return Ok(0);
+    }
+
+    let key = load_or_create_backup_key(data_dir)?;
+    let archive_dir = data_dir.join("vault_archives");
+    fs::create_dir_all(&archive_dir)?;
+    let month = Utc::now().format("%Y-%m").to_string();
+    let archive_path = archive_dir.join(format!("vault_maps_{month}_{}.gabak", &Uuid::new_v4().simple().to_string()[..6]));
+
+    let mut manifest_entries = Vec::with_capacity(old_files.len());
+    let mut payload = Vec::new();
+    for (name, _p, bytes) in &old_files {
+        let digest = hex::encode(Sha256::digest(bytes));
+        manifest_entries.push(BundleEntry {
+            rel_path: name.clone(),
+            size: bytes.len() as u64,
+            sha256: digest,
+        });
+        payload.extend_from_slice(bytes);
+    }
+    let header_bytes = serde_json::to_vec(&manifest_entries)?;
+    let mut bundle = Vec::with_capacity(BUNDLE_MAGIC.len() + 4 + header_bytes.len() + payload.len());
+    bundle.extend_from_slice(BUNDLE_MAGIC);
+    bundle.extend_from_slice(&(header_bytes.len() as u32).to_le_bytes());
+    bundle.extend_from_slice(&header_bytes);
+    bundle.extend_from_slice(&payload);
+
+    let compressed = zstd::stream::encode_all(bundle.as_slice(), 3)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| BackupError::Crypto)?;
+    let mut nonce_bytes = [0u8; 12];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let ct = cipher
+        .encrypt(Nonce::from_slice(&nonce_bytes), compressed.as_ref())
+        .map_err(|_| BackupError::Crypto)?;
+    let mut blob = Vec::with_capacity(ARCHIVE_MAGIC.len() + 12 + ct.len());
+    blob.extend_from_slice(ARCHIVE_MAGIC);
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ct);
+    fs::write(&archive_path, &blob)?;
+
+    // Round-trip decrypt verification before cleaning loose copies.
+    let decrypted = cipher
+        .decrypt(Nonce::from_slice(&nonce_bytes), ct.as_ref())
+        .map_err(|_| BackupError::Crypto)?;
+    let decoded = zstd::stream::decode_all(decrypted.as_slice())?;
+    if decoded.len() != bundle.len() {
+        return Err(BackupError::Format("vault archive verification size mismatch".into()));
+    }
+
+    let count = old_files.len();
+    for (_name, p, _bytes) in old_files {
+        let _ = fs::remove_file(p);
+    }
+    Ok(count)
+}
+
 pub fn list_recent_manifests(dest_dir: &Path, limit: usize) -> Vec<BackupManifest> {
     let mut items = Vec::new();
     let entries = match fs::read_dir(dest_dir) {
@@ -446,6 +562,26 @@ mod tests {
         let bad_path = dest_dir.join("tampered.gabak");
         fs::write(&bad_path, tampered).unwrap();
         assert!(verify_and_decrypt_backup(&bad_path, &data_dir.join(BACKUP_KEY_FILE), None).is_err());
+
+        // Recovery key export + fresh-host restore without local backup.key
+        let exported = export_recovery_key(&data_dir).unwrap();
+        let key_hex = exported.get("key_hex").unwrap().as_str().unwrap();
+        let fresh_extract = base.join("fresh_restore");
+        let fresh_rep = restore_backup_with_key_hex(
+            Path::new(&manifest.archive_path),
+            key_hex,
+            &fresh_extract,
+        )
+        .unwrap();
+        assert!(fresh_rep.ok);
+        assert!(fresh_extract.join("memory.sqlite").is_file());
+
+        // Local vault_map compaction archives loose files and stays blocked from cloud backup.
+        assert!(is_forbidden_backup_path("vault_archives/vault_maps_2026-12.gabak"));
+        let compacted = compact_old_vault_maps(&data_dir, 0).unwrap();
+        assert_eq!(compacted, 1);
+        assert!(!data_dir.join("vault_map_rly-123.enc").exists());
+        assert!(data_dir.join("vault_archives").is_dir());
 
         let _ = fs::remove_dir_all(&base);
     }

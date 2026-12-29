@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.1 — Always-On Control Room</title>
+<title>GeneralAgent v1.3 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v1.1 · Always-On Control Room</h1>
+    <h1>GeneralAgent v1.3 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -69,6 +69,17 @@
         <button class="primary" onclick="runRecall()">Recall</button>
       </div>
       <div id="recallResults" class="sub">Enter a keyword to search local memory.</div>
+    </div>
+  </section>
+
+  <section class="two-col">
+    <div class="card">
+      <h2>Runtime Metrics &amp; Safety Telemetry</h2>
+      <div id="metricsBox" class="sub">Loading...</div>
+    </div>
+    <div class="card">
+      <h2>Persistent Event Inbox &amp; Task State Cards</h2>
+      <div id="inboxTasksBox" class="sub">Loading...</div>
     </div>
   </section>
 
@@ -138,6 +149,26 @@ async function refreshAll() {
   try {
     const tr = await jget('/trace?limit=20');
     document.getElementById('traceBox').textContent = JSON.stringify(tr.entries || [], null, 2);
+  } catch (e) {}
+  try {
+    const m = await jget('/metrics/summary');
+    document.getElementById('metricsBox').innerHTML =
+      `<div class="row"><span>Ledger Entries</span><b>${esc(m.ledger_entries)}</b></div>` +
+      `<div class="row"><span>Context Frames Logged</span><b>${esc(m.context_frames_logged || 0)}</b></div>` +
+      `<div class="row"><span>Evolve Quota (24h)</span><b>${esc(m.evolve_quota_24h || 0)} / 24</b></div>` +
+      `<div class="row"><span>Quarantined Observations</span><b>${esc(m.quarantined_observations || 0)}</b></div>` +
+      `<div class="row"><span>Task State Cards</span><b>${esc(m.task_state_cards || 0)}</b></div>`;
+  } catch (e) {}
+  try {
+    const [inb, tsk] = await Promise.all([jget('/inbox'), jget('/tasks')]);
+    const rows = [];
+    for (const ev of (inb.items || []).slice(0, 5)) {
+      rows.push(`<div class="row"><span>[Inbox/${esc(ev.kind)}] ${esc(ev.id)}</span><b>${esc(ev.status)}</b></div>`);
+    }
+    for (const t of (tsk.items || []).slice(0, 5)) {
+      rows.push(`<div class="row"><span>[Task rev ${esc(t.revision)}] ${esc(t.task_id)}</span><span>${esc(t.goal)}</span></div>`);
+    }
+    document.getElementById('inboxTasksBox').innerHTML = rows.length ? rows.join('') : 'No inbox events or task cards yet.';
   } catch (e) {}
 }
 async function haltNow() { await jpost('/halt'); refreshAll(); }

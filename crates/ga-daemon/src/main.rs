@@ -5,6 +5,8 @@ mod autonomy_evolve;
 mod backup;
 mod cage;
 mod capability_bus;
+mod context_manager;
+mod context_stress;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;
@@ -15,6 +17,7 @@ mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
+mod relay_clients;
 mod remote_runner;
 mod rsi_flywheel;
 mod seed_loop;
@@ -56,6 +59,9 @@ fn main() {
         "memory-seed" => run_memory_seed(&args[1..]),
         "backup" => run_backup(&args[1..]),
         "backup-verify" => run_backup_verify(&args[1..]),
+        "backup-export-key" => run_backup_export_key(&args[1..]),
+        "backup-restore" => run_backup_restore(&args[1..]),
+        "context-stress-test" => run_context_stress_test_cli(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -221,6 +227,8 @@ fn run_relay(args: &[String]) {
         presidio_url,
         require_presidio,
         force_local: has_flag(args, "--local"),
+        thread_id: flag_value(args, "--thread-id"),
+        task_id: flag_value(args, "--task-id"),
         mode,
     };
     match run_lane_b_relay(&req) {
@@ -521,6 +529,59 @@ fn run_backup_verify(args: &[String]) {
         Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
         Err(e) => {
             eprintln!("backup-verify error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_backup_export_key(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    match backup::export_recovery_key(&data_dir) {
+        Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("backup-export-key error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_backup_restore(args: &[String]) {
+    let archive = flag_value(args, "--archive").unwrap_or_else(|| {
+        eprintln!("--archive is required");
+        std::process::exit(2);
+    });
+    let key_hex = flag_value(args, "--key-hex").unwrap_or_else(|| {
+        eprintln!("--key-hex is required");
+        std::process::exit(2);
+    });
+    let extract = flag_value(args, "--extract").unwrap_or_else(|| {
+        eprintln!("--extract is required");
+        std::process::exit(2);
+    });
+    match backup::restore_backup_with_key_hex(&PathBuf::from(archive), &key_hex, &PathBuf::from(extract)) {
+        Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("backup-restore error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_context_stress_test_cli(args: &[String]) {
+    let scenarios = flag_value(args, "--scenarios")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("eval/context_stress_test/scenarios.json"));
+    match context_stress::run_context_stress_test(&scenarios) {
+        Ok(rep) => {
+            println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+            if !rep.ok {
+                std::process::exit(1);
+            }
+        }
+        Err(e) => {
+            eprintln!("context-stress-test error: {e}");
             std::process::exit(1);
         }
     }

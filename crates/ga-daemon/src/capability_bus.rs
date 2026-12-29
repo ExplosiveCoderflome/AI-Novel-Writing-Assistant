@@ -184,6 +184,101 @@ pub fn invoke_mcp_ephemeral(
     sandbox.ingest_tool_output(tool_name, &raw_response)
 }
 
+/// 3-tier Progressive Disclosure loader (`L0 Metadata <= 3 KB -> L1 Instructions -> L2 Resources`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillDescriptor {
+    pub name: String,
+    pub summary: String,
+    pub entry: String,
+}
+
+pub struct SkillLoader;
+
+impl SkillLoader {
+    pub const L0_MAX_BYTES: usize = 3_072;
+
+    fn is_safe_segment(seg: &str) -> bool {
+        !seg.trim().is_empty()
+            && !seg.contains("..")
+            && !seg.contains('/')
+            && !seg.contains('\\')
+            && !seg.contains(':')
+    }
+
+    pub fn load_l0_catalog(repo_root: &Path) -> Vec<SkillDescriptor> {
+        let skills_dir = repo_root.join("skills");
+        let Ok(entries) = fs::read_dir(&skills_dir) else {
+            return Vec::new();
+        };
+        let mut dirs: Vec<_> = entries.flatten().filter(|e| e.path().is_dir()).collect();
+        dirs.sort_by_key(|e| e.file_name());
+        let mut out = Vec::new();
+        let mut used = 0usize;
+        for entry in dirs {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let skill_md = entry.path().join("SKILL.md");
+            let readme_md = entry.path().join("README.md");
+            let (entry_file, doc_path) = if skill_md.is_file() {
+                ("SKILL.md", skill_md)
+            } else if readme_md.is_file() {
+                ("README.md", readme_md)
+            } else {
+                continue;
+            };
+            let summary = fs::read_to_string(&doc_path)
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty() && !l.starts_with("---") && !l.starts_with("name:"))
+                        .map(|l| l.trim_start_matches('#').trim().chars().take(90).collect::<String>())
+                })
+                .unwrap_or_else(|| "local skill".into());
+            let est = name.len() + summary.len() + entry_file.len() + 8;
+            if used + est > Self::L0_MAX_BYTES {
+                break;
+            }
+            used += est;
+            out.push(SkillDescriptor {
+                name,
+                summary,
+                entry: entry_file.to_string(),
+            });
+        }
+        out
+    }
+
+    #[allow(dead_code)]
+    pub fn load_l1_instructions(repo_root: &Path, skill_name: &str) -> Result<String, BusError> {
+        if !Self::is_safe_segment(skill_name) {
+            return Err(BusError::Transport(format!("unsafe skill name: {skill_name}")));
+        }
+        let base = repo_root.join("skills").join(skill_name);
+        let p = if base.join("SKILL.md").is_file() {
+            base.join("SKILL.md")
+        } else {
+            base.join("README.md")
+        };
+        Ok(fs::read_to_string(p)?)
+    }
+
+    #[allow(dead_code)]
+    pub fn load_l2_resource(
+        repo_root: &Path,
+        skill_name: &str,
+        rel_file: &str,
+        data_dir: &Path,
+    ) -> Result<SandboxedOutput, BusError> {
+        if !Self::is_safe_segment(skill_name) || rel_file.contains("..") || rel_file.contains(':') || rel_file.starts_with('/') || rel_file.starts_with('\\') {
+            return Err(BusError::Transport("unsafe skill resource path".into()));
+        }
+        let p = repo_root.join("skills").join(skill_name).join(rel_file);
+        let content = fs::read_to_string(p)?;
+        let sandbox = ContextModeSandbox::open(data_dir)?;
+        sandbox.ingest_tool_output(&format!("skill:{skill_name}:{rel_file}"), &content)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +302,29 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, boxed.handle.unwrap());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skill_loader_enforces_progressive_disclosure_and_path_safety() {
+        let root = std::env::temp_dir().join(format!("ga_skldr_{}", uuid::Uuid::new_v4()));
+        let sdir = root.join("skills").join("alpha");
+        let data = root.join("data");
+        fs::create_dir_all(&sdir).unwrap();
+        fs::write(sdir.join("SKILL.md"), "# Alpha Skill\nFull procedure body.\n").unwrap();
+        fs::write(sdir.join("big.txt"), "data ".repeat(1200)).unwrap();
+
+        let l0 = SkillLoader::load_l0_catalog(&root);
+        assert_eq!(l0.len(), 1);
+        assert_eq!(l0[0].name, "alpha");
+
+        let l1 = SkillLoader::load_l1_instructions(&root, "alpha").unwrap();
+        assert!(l1.contains("Full procedure body."));
+        assert!(SkillLoader::load_l1_instructions(&root, "../secret").is_err());
+
+        let l2 = SkillLoader::load_l2_resource(&root, "alpha", "big.txt", &data).unwrap();
+        assert!(!l2.inlined);
+        assert!(l2.handle.is_some());
+        assert!(SkillLoader::load_l2_resource(&root, "alpha", "../../etc/passwd", &data).is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -155,6 +155,58 @@ impl MemoryStore {
             ",
         )?;
         self.init_v11_schema()?;
+        self.init_v13_memory_schema()?;
+        Ok(())
+    }
+
+    fn init_v13_memory_schema(&self) -> Result<(), MemoryError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );
+            ",
+        )?;
+        let mut has_thread_id = false;
+        let mut has_role = false;
+        {
+            let mut stmt = self.conn.prepare("PRAGMA table_info(lcm_nodes)")?;
+            let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            for c in cols.flatten() {
+                if c == "thread_id" {
+                    has_thread_id = true;
+                } else if c == "role" {
+                    has_role = true;
+                }
+            }
+        }
+        if !has_thread_id {
+            self.conn.execute(
+                "ALTER TABLE lcm_nodes ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'default'",
+                [],
+            )?;
+        }
+        if !has_role {
+            self.conn.execute(
+                "ALTER TABLE lcm_nodes ADD COLUMN role TEXT NOT NULL DEFAULT 'user'",
+                [],
+            )?;
+        }
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_lcm_thread_rowid ON lcm_nodes(thread_id, kind)",
+            [],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, 'base_v11', ?1)",
+            params![now],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (2, 'v13_thread_turns', ?1)",
+            params![now],
+        )?;
         Ok(())
     }
 
@@ -261,12 +313,59 @@ impl MemoryStore {
 
     /// Append a verbatim raw turn node into the `LCM` lossless DAG.
     pub fn append_raw_turn(&self, id: &str, content: &str, token_est: i64) -> Result<(), MemoryError> {
+        self.append_thread_turn(id, "default", "user", content, token_est)
+    }
+
+    /// Append a thread-scoped verbatim turn (`user` or `assistant`) for multi-turn continuity.
+    pub fn append_thread_turn(
+        &self,
+        id: &str,
+        thread_id: &str,
+        role: &str,
+        content: &str,
+        token_est: i64,
+    ) -> Result<(), MemoryError> {
         let now = Utc::now().to_rfc3339();
+        let tid = if thread_id.trim().is_empty() {
+            "default"
+        } else {
+            thread_id.trim()
+        };
+        let r = if role.trim().is_empty() { "user" } else { role.trim() };
         self.conn.execute(
-            "INSERT INTO lcm_nodes (id, parent_id, kind, content, token_est, tier, created_at) VALUES (?1, NULL, 'raw', ?2, ?3, 'Hot', ?4)",
-            params![id, content, token_est, now],
+            "INSERT INTO lcm_nodes (id, parent_id, kind, content, token_est, tier, created_at, thread_id, role)
+             VALUES (?1, NULL, 'raw', ?2, ?3, 'Hot', ?4, ?5, ?6)",
+            params![id, content, token_est, now, tid, r],
         )?;
         Ok(())
+    }
+
+    /// Return the most recent `limit` turns for `thread_id` in chronological order `(role, content, created_at)`.
+    pub fn recent_thread_turns(
+        &self,
+        thread_id: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, String)>, MemoryError> {
+        let tid = if thread_id.trim().is_empty() {
+            "default"
+        } else {
+            thread_id.trim()
+        };
+        let cap = limit.clamp(1, 50) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT role, content, created_at FROM lcm_nodes
+             WHERE kind = 'raw' AND thread_id = ?1
+             ORDER BY rowid DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![tid, cap], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        out.reverse();
+        Ok(out)
     }
 
     /// `ACM` natural subtask breakpoint folding: links child nodes under a new summary node
@@ -469,6 +568,29 @@ mod tests {
             })
             .unwrap();
         store.record_work_ledger("wl-1", "iss-1", "promote", "patch-1", "ok").unwrap();
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn thread_turns_isolate_by_thread_id_and_return_chronological() {
+        let db = temp_mem("threads");
+        let store = MemoryStore::open(&db).unwrap();
+        store.append_thread_turn("a1", "thr-a", "user", "First A", 2).unwrap();
+        store.append_thread_turn("b1", "thr-b", "user", "Noise B", 2).unwrap();
+        store.append_thread_turn("a2", "thr-a", "assistant", "Reply A", 2).unwrap();
+        store.append_thread_turn("a3", "thr-a", "user", "Followup A", 2).unwrap();
+
+        let a_turns = store.recent_thread_turns("thr-a", 10).unwrap();
+        assert_eq!(a_turns.len(), 3);
+        assert_eq!(a_turns[0].0, "user");
+        assert_eq!(a_turns[0].1, "First A");
+        assert_eq!(a_turns[1].0, "assistant");
+        assert_eq!(a_turns[2].1, "Followup A");
+
+        let last_two = store.recent_thread_turns("thr-a", 2).unwrap();
+        assert_eq!(last_two.len(), 2);
+        assert_eq!(last_two[0].1, "Reply A");
+        assert_eq!(last_two[1].1, "Followup A");
         let _ = fs::remove_dir_all(db.parent().unwrap());
     }
 }

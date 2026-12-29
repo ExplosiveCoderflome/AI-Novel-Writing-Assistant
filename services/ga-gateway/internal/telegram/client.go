@@ -410,8 +410,13 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 		return fmt.Sprintf("Steer 已入队：%s", truncateRunes(body, 220)), nil
 	default:
 		// Route natural-language chat through Lane B privacy relay -> live agy.EXE brain -> local restore.
+		threadID := "tg-owner-main"
+		if env.InReplyTo != "" {
+			threadID = env.InReplyTo
+		}
 		raw, err := c.daemonPost("/relay", map[string]any{
 			"prompt":           text,
+			"thread_id":        threadID,
 			"require_presidio": true,
 			"presidio_url":     "http://127.0.0.1:18791",
 		}, 180*time.Second)
