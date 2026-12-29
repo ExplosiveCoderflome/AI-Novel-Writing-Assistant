@@ -1460,6 +1460,11 @@ test("book opening ignores stale onSuccess navigation after unmount or session s
 
 function createNovelCreateHarness(options = {}) {
   let params = new URLSearchParams(options.url ?? "");
+  let location = {
+    pathname: options.pathname ?? "/novels/create",
+    hash: options.hash ?? "",
+    state: options.state ?? null,
+  };
   let tree = null;
   let capturedFormProps = null;
   let analysesQueryState = options.analysesQueryState ?? {
@@ -1471,19 +1476,37 @@ function createNovelCreateHarness(options = {}) {
   const runtime = createHooksRuntime();
   const React = runtime.React;
   const locale = options.locale ?? "zh-CN";
+  const routerMock = {
+    Link: "Link",
+    useLocation: () => location,
+    useNavigate: () => (to, opts) => {
+      if (!to || typeof to !== "object") return;
+      location = {
+        pathname: to.pathname ?? location.pathname,
+        hash: to.hash ?? "",
+        state: opts && Object.prototype.hasOwnProperty.call(opts, "state") ? opts.state : location.state,
+      };
+      const updated = new URLSearchParams(String(to.search ?? "").replace(/^\?/, ""));
+      if (updated.toString() !== params.toString()) {
+        params = updated;
+        runtime.markChanged();
+      }
+    },
+    useSearchParams: () => [params, (next) => {
+      const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
+      if (updated.toString() !== params.toString()) {
+        params = updated;
+        runtime.markChanged();
+      }
+    }],
+  };
   const modules = {
     react: React,
-    "react-router-dom": {
-      Link: "Link",
-      useNavigate: () => () => {},
-      useSearchParams: () => [params, (next) => {
-        const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
-        if (updated.toString() !== params.toString()) {
-          params = updated;
-          runtime.markChanged();
-        }
-      }],
-    },
+    "react-router-dom": routerMock,
+    "@/lib/oneShotUrlParams": loadTs("src/lib/oneShotUrlParams.ts", {
+      react: React,
+      "react-router-dom": routerMock,
+    }),
     "@tanstack/react-query": {
       useQuery: ({ queryKey }) => {
         if (queryKey[0] === "worlds") return { data: { data: [] }, isLoading: false, isFetching: false };
@@ -1556,6 +1579,12 @@ function createNovelCreateHarness(options = {}) {
     render,
     tree: () => tree,
     form: () => capturedFormProps?.basicForm,
+    params: () => params,
+    location: () => location,
+    changeForm(patch) {
+      capturedFormProps.onFormChange(patch);
+      render();
+    },
     setAnalysesQueryState(next) {
       analysesQueryState = next;
       render();
@@ -1598,6 +1627,34 @@ test("NovelCreate consumes adaptation reference params, carries them into submit
   h.render();
   assert.equal(h.form().referenceBookAnalysisId, "");
   assert.deepEqual(Array.from(h.form().referenceBookAnalysisSections), []);
+  assert.equal(h.form().description, "");
+  assert.equal(h.params().get("bookAnalysisId"), null);
+  assert.equal(h.params().get("sourceDocumentId"), null);
+  assert.equal(h.params().get("referenceMode"), null);
+  assert.equal(h.params().get("referenceTitle"), null);
+
+  const refreshed = createNovelCreateHarness({ url: h.params().toString() });
+  assert.equal(refreshed.form().referenceBookAnalysisId, "");
+  assert.equal(refreshed.form().description, "");
+});
+
+test("NovelCreate clear keeps a hand-edited description and preserves sibling params plus hash", () => {
+  const h = createNovelCreateHarness({
+    url: "bookAnalysisId=ba_1&sourceDocumentId=doc_1&referenceMode=adaptation&referenceTitle=%E6%B5%8B%E8%AF%95%E5%8F%82%E8%80%83%E4%BD%9C%E5%93%81&keep=1",
+    hash: "#manual",
+    state: { from: "auto-director" },
+  });
+  h.changeForm({ description: "作者手改简介" });
+  const clearBtn = h.clearButton();
+  assert.ok(clearBtn, "reference clear button is shown");
+  clearBtn.props.onClick();
+  h.render();
+  assert.equal(h.form().referenceBookAnalysisId, "");
+  assert.equal(h.form().description, "作者手改简介");
+  assert.equal(h.params().get("keep"), "1");
+  assert.equal(h.params().get("bookAnalysisId"), null);
+  assert.equal(h.location().hash, "#manual");
+  assert.deepEqual(plain(h.location().state), { from: "auto-director" });
 });
 
 test("NovelCreate consumes continuation reference params without clearing while analyses query is pending", () => {

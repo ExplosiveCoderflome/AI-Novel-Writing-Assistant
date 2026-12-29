@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS, type BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
@@ -14,6 +14,7 @@ import { getWorldList } from "@/api/world";
 import { Button } from "@/components/ui/button";
 import { createUiMessageError, getLocale, useTranslation } from "@/i18n";
 import { buildCandidateTaskHref } from "@/lib/novelRoutes";
+import { replaceSearchParamsKeepingHash } from "@/lib/oneShotUrlParams";
 import NovelBasicInfoForm from "./components/NovelBasicInfoForm";
 import NovelCreateResourceRecommendationCard from "./components/NovelCreateResourceRecommendationCard";
 import { BookFramingQuickFillButton } from "./components/basicInfoForm/BookFramingQuickFillButton";
@@ -35,6 +36,12 @@ const TRANSFERABLE_BOOK_ANALYSIS_SECTIONS: readonly BookAnalysisSectionKey[] = [
   "style_technique",
   "market_highlights",
 ];
+const MANUAL_CREATE_REFERENCE_PARAM_KEYS = [
+  "bookAnalysisId",
+  "sourceDocumentId",
+  "referenceMode",
+  "referenceTitle",
+] as const;
 
 export interface ManualCreateReferenceParams {
   bookAnalysisId?: string;
@@ -79,6 +86,7 @@ export function applyManualCreateReferenceParams(
 export default function NovelCreate() {
   const { t } = useTranslation("novelSetup");
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const llmSelection = useLLMStore();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -100,6 +108,18 @@ export default function NovelCreate() {
   const [attachedReferenceTitle, setAttachedReferenceTitle] = useState(referenceTitle);
   const referenceAppliedRef = useRef<string | null>(null);
   const submittingTask = useRef("");
+
+  const consumeManualCreateReferenceParams = () => {
+    if (!MANUAL_CREATE_REFERENCE_PARAM_KEYS.some((key) => searchParams.has(key))) {
+      return;
+    }
+    replaceSearchParamsKeepingHash(
+      navigate,
+      location,
+      searchParams,
+      MANUAL_CREATE_REFERENCE_PARAM_KEYS,
+    );
+  };
 
   const worldListQuery = useQuery({
     queryKey: queryKeys.worlds.all,
@@ -271,6 +291,7 @@ export default function NovelCreate() {
         setSearchParams(previous => {
           const next = new URLSearchParams(previous);
           next.set("workflowTaskId", taskId);
+          for (const key of MANUAL_CREATE_REFERENCE_PARAM_KEYS) next.delete(key);
           return next;
         }, {replace: true});
       }
@@ -350,15 +371,21 @@ export default function NovelCreate() {
               size="sm"
               className="shrink-0 self-start sm:self-auto"
               onClick={() => {
+                const sourceLabel = attachedReferenceTitle
+                  ? (getLocale() === "en" ? `"${attachedReferenceTitle}"` : `《${attachedReferenceTitle}》`)
+                  : t("referenceBookFallbackLabel");
+                const autoDescription = t("manualCreateAdaptationDescription", { source: sourceLabel });
                 setBasicForm((prev) => {
                   const next = patchNovelBasicForm(prev, {
                     referenceBookAnalysisId: "",
                     referenceBookAnalysisSections: [],
+                    ...(prev.description === autoDescription ? { description: "" } : {}),
                   });
                   latestBasicFormRef.current = next;
                   return next;
                 });
                 setAttachedReferenceTitle("");
+                consumeManualCreateReferenceParams();
               }}
             >
               {t("manualCreateReferenceClear")}
