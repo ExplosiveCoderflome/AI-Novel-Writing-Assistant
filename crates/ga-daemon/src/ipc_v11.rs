@@ -199,6 +199,13 @@ pub fn try_handle_v11(
                 .unwrap_or_default();
             Some(write_json(stream, 200, json!({"items": items})))
         }
+        ("GET", "/tasks") => {
+            let items = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite"))
+                .ok()
+                .and_then(|s| s.list_task_state_cards(20).ok())
+                .unwrap_or_default();
+            Some(write_json(stream, 200, json!({"items": items})))
+        }
         ("GET", "/metrics/summary") => {
             let ledger_count = ga_core::ledger::verify_chain(&state.ledger_path)
                 .map(|v| v.entries)
@@ -211,10 +218,23 @@ pub fn try_handle_v11(
                 .ok()
                 .and_then(|m| m.count_active_lessons().ok())
                 .unwrap_or(0);
-            let inbox_queued = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite"))
-                .ok()
+            let dur = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite")).ok();
+            let inbox_queued = dur
+                .as_ref()
                 .and_then(|s| s.list_events(Some("queued"), 100).ok())
                 .map(|v| v.len())
+                .unwrap_or(0);
+            let evolve_quota_24h = dur
+                .as_ref()
+                .and_then(|s| s.sum_quota_usage_since("evolve_cycle", chrono::Utc::now().timestamp() - 86_400).ok())
+                .unwrap_or(0);
+            let task_state_cards = dur
+                .as_ref()
+                .and_then(|s| s.list_task_state_cards(50).ok())
+                .map(|v| v.len())
+                .unwrap_or(0);
+            let context_frames_logged = ga_core::ledger::FlightRecorder::tail(&state.ledger_path, 200)
+                .map(|entries| entries.iter().filter(|e| e.event_type == "context_frame_assembled").count())
                 .unwrap_or(0);
             let quarantine_obs = std::fs::read_to_string(state.data_dir.join("quarantine_observations.jsonl"))
                 .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
@@ -228,6 +248,9 @@ pub fn try_handle_v11(
                     "active_lessons": lessons,
                     "inbox_queued": inbox_queued,
                     "quarantined_observations": quarantine_obs,
+                    "evolve_quota_24h": evolve_quota_24h,
+                    "task_state_cards": task_state_cards,
+                    "context_frames_logged": context_frames_logged,
                     "autonomy_cycles": state.autonomy.cycles_completed.load(Ordering::SeqCst),
                     "active_workers": state.autonomy.active_workers.load(Ordering::SeqCst),
                     "uptime_secs": state.started_at.elapsed().as_secs_f64(),

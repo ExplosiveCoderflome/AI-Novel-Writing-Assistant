@@ -383,9 +383,15 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             } else {
                 None
             };
+            let compacted_vaults = if dry_run {
+                0
+            } else {
+                crate::backup::compact_old_vault_maps(&state.data_dir, 30).unwrap_or(0)
+            };
             let res = json!({
                 "decayed_issues": decayed,
                 "consolidated_lessons": consolidated,
+                "compacted_vault_maps": compacted_vaults,
                 "kb_sync": kb_stats,
             });
             let _ = store.mark_target_run(&target.id, now, "ok", None);

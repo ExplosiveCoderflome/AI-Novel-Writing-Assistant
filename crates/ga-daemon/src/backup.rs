@@ -80,6 +80,7 @@ pub fn is_forbidden_backup_path(rel_path: &str) -> bool {
     let norm = rel_path.replace('\\', "/").to_ascii_lowercase();
     const FORBIDDEN_FRAGMENTS: &[&str] = &[
         "vault_map",
+        "vault_archive",
         ".key",
         ".pem",
         ".env",
@@ -402,6 +403,89 @@ pub fn restore_backup_with_key_hex(
     res
 }
 
+/// Compact loose `vault_map_*.enc` files older than `older_than_days` into a local
+/// encrypted monthly archive under `.ga-data/vault_archives/` (NEVER uploaded to Google Drive).
+/// Verifies the encrypted archive in memory before removing loose copies (Zero Deletion).
+pub fn compact_old_vault_maps(data_dir: &Path, older_than_days: u64) -> Result<usize, BackupError> {
+    let entries = match fs::read_dir(data_dir) {
+        Ok(e) => e,
+        Err(_) => return Ok(0),
+    };
+    let cutoff = std::time::SystemTime::now()
+        .checked_sub(std::time::Duration::from_secs(older_than_days * 86_400))
+        .unwrap_or(std::time::UNIX_EPOCH);
+    let mut old_files: Vec<(String, std::path::PathBuf, Vec<u8>)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !p.is_file() || !name.starts_with("vault_map_") || !name.ends_with(".enc") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let modified = meta.modified().unwrap_or(std::time::SystemTime::now());
+        if modified <= cutoff {
+            if let Ok(bytes) = fs::read(&p) {
+                old_files.push((name, p, bytes));
+            }
+        }
+    }
+    if old_files.is_empty() {
+        return Ok(0);
+    }
+
+    let key = load_or_create_backup_key(data_dir)?;
+    let archive_dir = data_dir.join("vault_archives");
+    fs::create_dir_all(&archive_dir)?;
+    let month = Utc::now().format("%Y-%m").to_string();
+    let archive_path = archive_dir.join(format!("vault_maps_{month}_{}.gabak", &Uuid::new_v4().simple().to_string()[..6]));
+
+    let mut manifest_entries = Vec::with_capacity(old_files.len());
+    let mut payload = Vec::new();
+    for (name, _p, bytes) in &old_files {
+        let digest = hex::encode(Sha256::digest(bytes));
+        manifest_entries.push(BundleEntry {
+            rel_path: name.clone(),
+            size: bytes.len() as u64,
+            sha256: digest,
+        });
+        payload.extend_from_slice(bytes);
+    }
+    let header_bytes = serde_json::to_vec(&manifest_entries)?;
+    let mut bundle = Vec::with_capacity(BUNDLE_MAGIC.len() + 4 + header_bytes.len() + payload.len());
+    bundle.extend_from_slice(BUNDLE_MAGIC);
+    bundle.extend_from_slice(&(header_bytes.len() as u32).to_le_bytes());
+    bundle.extend_from_slice(&header_bytes);
+    bundle.extend_from_slice(&payload);
+
+    let compressed = zstd::stream::encode_all(bundle.as_slice(), 3)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| BackupError::Crypto)?;
+    let mut nonce_bytes = [0u8; 12];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let ct = cipher
+        .encrypt(Nonce::from_slice(&nonce_bytes), compressed.as_ref())
+        .map_err(|_| BackupError::Crypto)?;
+    let mut blob = Vec::with_capacity(ARCHIVE_MAGIC.len() + 12 + ct.len());
+    blob.extend_from_slice(ARCHIVE_MAGIC);
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ct);
+    fs::write(&archive_path, &blob)?;
+
+    // Round-trip decrypt verification before cleaning loose copies.
+    let decrypted = cipher
+        .decrypt(Nonce::from_slice(&nonce_bytes), ct.as_ref())
+        .map_err(|_| BackupError::Crypto)?;
+    let decoded = zstd::stream::decode_all(decrypted.as_slice())?;
+    if decoded.len() != bundle.len() {
+        return Err(BackupError::Format("vault archive verification size mismatch".into()));
+    }
+
+    let count = old_files.len();
+    for (_name, p, _bytes) in old_files {
+        let _ = fs::remove_file(p);
+    }
+    Ok(count)
+}
+
 pub fn list_recent_manifests(dest_dir: &Path, limit: usize) -> Vec<BackupManifest> {
     let mut items = Vec::new();
     let entries = match fs::read_dir(dest_dir) {
@@ -491,6 +575,13 @@ mod tests {
         .unwrap();
         assert!(fresh_rep.ok);
         assert!(fresh_extract.join("memory.sqlite").is_file());
+
+        // Local vault_map compaction archives loose files and stays blocked from cloud backup.
+        assert!(is_forbidden_backup_path("vault_archives/vault_maps_2026-12.gabak"));
+        let compacted = compact_old_vault_maps(&data_dir, 0).unwrap();
+        assert_eq!(compacted, 1);
+        assert!(!data_dir.join("vault_map_rly-123.enc").exists());
+        assert!(data_dir.join("vault_archives").is_dir());
 
         let _ = fs::remove_dir_all(&base);
     }

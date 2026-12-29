@@ -6,6 +6,7 @@ mod backup;
 mod cage;
 mod capability_bus;
 mod context_manager;
+mod context_stress;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;
@@ -16,6 +17,7 @@ mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
+mod relay_clients;
 mod remote_runner;
 mod rsi_flywheel;
 mod seed_loop;
@@ -59,6 +61,7 @@ fn main() {
         "backup-verify" => run_backup_verify(&args[1..]),
         "backup-export-key" => run_backup_export_key(&args[1..]),
         "backup-restore" => run_backup_restore(&args[1..]),
+        "context-stress-test" => run_context_stress_test_cli(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -561,6 +564,24 @@ fn run_backup_restore(args: &[String]) {
         Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
         Err(e) => {
             eprintln!("backup-restore error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_context_stress_test_cli(args: &[String]) {
+    let scenarios = flag_value(args, "--scenarios")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("eval/context_stress_test/scenarios.json"));
+    match context_stress::run_context_stress_test(&scenarios) {
+        Ok(rep) => {
+            println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+            if !rep.ok {
+                std::process::exit(1);
+            }
+        }
+        Err(e) => {
+            eprintln!("context-stress-test error: {e}");
             std::process::exit(1);
         }
     }

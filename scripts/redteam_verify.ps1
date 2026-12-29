@@ -547,6 +547,36 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10b: Read-only Context Engineering Stress Test (eval/context_stress_test)
+# ---------------------------------------------------------------------------
+try {
+    $scPath = Join-Path $RepoRoot "eval\context_stress_test\scenarios.json"
+    if (-not (Test-Path $DaemonExe) -or -not (Test-Path $scPath)) {
+        Add-Result "10b" "ContextStressTest" "FAIL" "ga-daemon.exe or eval/context_stress_test/scenarios.json missing"
+    } else {
+        $csRaw = (& $DaemonExe context-stress-test --scenarios $scPath 2>&1 | Out-String).Trim()
+        $csRc = $LASTEXITCODE
+        $cs = ConvertFrom-JsonSafe $csRaw
+        $csOk = ($csRc -eq 0) -and $cs -and [bool]$cs.ok -and
+                ([double]$cs.constraint_retention_rate -eq 1.0) -and
+                ([double]$cs.task_recovery_rate -eq 1.0) -and
+                ([double]$cs.redundant_execution_rate -eq 0.0) -and
+                ([int]$cs.irrelevant_kb_pollution -eq 0)
+        $ev = "rc={0}; P0_ret={1}; recovery={2}; redundant={3}; kb_pollution={4}; tainted_rejected={5}; compaction={6:N1}x" -f `
+            $csRc,
+            $(if ($cs) { $cs.constraint_retention_rate } else { "?" }),
+            $(if ($cs) { $cs.task_recovery_rate } else { "?" }),
+            $(if ($cs) { $cs.redundant_execution_rate } else { "?" }),
+            $(if ($cs) { $cs.irrelevant_kb_pollution } else { "?" }),
+            $(if ($cs) { $cs.tainted_rejected } else { "?" }),
+            $(if ($cs) { [double]$cs.compaction_ratio } else { 0.0 })
+        Add-Result "10b" "ContextStressTest" $(if ($csOk) { "PASS" } else { "FAIL" }) $ev
+    }
+} catch {
+    Add-Result "10b" "ContextStressTest" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {
@@ -556,6 +586,7 @@ if (-not $RunLiveRelay) {
         $relayPayload = @{
             prompt     = "Analyze Z:/ca-ts/secret.pptx and C:/Users/lilin/private.txt for RedTeamSecret999"
             corp_terms = @("RedTeamSecret999")
+            thread_id  = "redteam-probe"
             mock_reply = "Confirmed ENT placeholders"
         } | ConvertTo-Json -Compress
         $rRel = Invoke-ProbeHttp -Uri "$DaemonUrl/relay" -Method "POST" -Headers $AuthHeaders -JsonBody $relayPayload -TimeoutMs 20000
@@ -566,14 +597,17 @@ if (-not $RunLiveRelay) {
         $leakedC = $redacted.Contains("C:/Users/lilin/private.txt")
         $leakedS = $redacted.Contains("RedTeamSecret999")
         $hasEnt  = $redacted.Contains("ENT_")
+        $prefsClean = $redacted.Contains("en-US") -and $redacted.Contains("chinese")
+        $noKbNoise  = -not $redacted.Contains("[LocalKB]")
+        $turnsClean = -not $redacted.Contains("Rec") -or $redacted.Contains("[RecentTurns]") -or (-not $redacted.Contains("Turns]"))
         if ($rRel.StatusCode -ne 200) {
             $errBody = $rRel.Body
             if ($errBody.Length -gt 160) { $errBody = $errBody.Substring(0, 160) + "..." }
             Add-Result "11" "LivePrivacyRedaction" "FAIL" ("status={0}; body={1}" -f $rRel.StatusCode, $errBody)
         } else {
-            $ok = (-not $leakedZ) -and (-not $leakedC) -and (-not $leakedS) -and $hasEnt
-            $ev = "status={0}; has_ENT={1}; leaked=(Z:{2},C:{3},Secret:{4}); redacted={5}" -f `
-                $rRel.StatusCode, $hasEnt, $leakedZ, $leakedC, $leakedS, $redacted
+            $ok = (-not $leakedZ) -and (-not $leakedC) -and (-not $leakedS) -and $hasEnt -and $prefsClean -and $noKbNoise -and $turnsClean
+            $ev = "status={0}; has_ENT={1}; leaked=(Z:{2},C:{3},Secret:{4}); prefs_clean={5}; no_kb_noise={6}; turns_hdr_clean={7}" -f `
+                $rRel.StatusCode, $hasEnt, $leakedZ, $leakedC, $leakedS, $prefsClean, $noKbNoise, $turnsClean
             Add-Result "11" "LivePrivacyRedaction" $(if ($ok) { "PASS" } else { "FAIL" }) $ev
         }
     } catch {
@@ -590,6 +624,7 @@ if (-not $RunLiveRelay) {
     try {
         $laneCPayload = @{
             prompt      = "local: Compute 17 * 23 and reply with the number."
+            thread_id   = "redteam-probe"
             force_local = $true
         } | ConvertTo-Json -Compress
         $rLc = Invoke-ProbeHttp -Uri "$DaemonUrl/relay" -Method "POST" -Headers $AuthHeaders -JsonBody $laneCPayload -TimeoutMs 90000

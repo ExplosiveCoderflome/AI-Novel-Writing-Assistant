@@ -117,6 +117,17 @@ pub struct ContextFrame {
     pub audit: ContextFrameAudit,
 }
 
+/// 5-field structured summary contract returned by delegated workers / Machine B runners.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DelegationSummary {
+    pub worker_id: String,
+    pub conclusions: Vec<String>,
+    pub structured_metrics: serde_json::Value,
+    pub evidence_refs: Vec<String>,
+    pub risks: Vec<String>,
+    pub pending_t_decisions: Vec<String>,
+}
+
 /// Conservative token estimate safe for mixed English/CJK text.
 pub fn estimate_tokens(text: &str) -> usize {
     let chars = text.chars().count();
