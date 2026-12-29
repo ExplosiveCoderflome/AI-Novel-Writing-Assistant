@@ -34,6 +34,7 @@ fn main() {
         "memory" => cmd_http_get("/memory/profile", rest),
         "autonomy" => cmd_http_get("/autonomy", rest),
         "features" => cmd_http_get("/features", rest),
+        "jobs" => cmd_jobs(rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -307,6 +308,15 @@ fn cmd_http_get(path: &str, args: &[String]) {
     }
 }
 
+fn cmd_jobs(args: &[String]) {
+    if let Some(id) = args.iter().find(|a| !a.starts_with("--")) {
+        let encoded = id.replace('&', "%26").replace('#', "%23").replace(' ', "%20");
+        cmd_http_get(&format!("/jobs/detail?id={encoded}&limit=10"), args);
+    } else {
+        cmd_http_get("/jobs", args);
+    }
+}
+
 fn print_usage() {
     println!(
         "ga-cli v{}\n\
@@ -320,6 +330,7 @@ fn print_usage() {
            memory [--addr 127.0.0.1:18790] | kb-index [flags] | memory-seed [flags]\n\
            autonomy [--addr 127.0.0.1:18790]\n\
            features [--addr 127.0.0.1:18790]\n\
+           jobs [<id>] [--addr 127.0.0.1:18790]\n\
            backup [flags] | backup-verify --archive <path> [flags]\n\
            evolve [ga-daemon evolve flags...]",
         env!("CARGO_PKG_VERSION")

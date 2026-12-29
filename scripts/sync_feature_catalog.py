@@ -36,6 +36,7 @@ REQUIRED_FEATURE_KEYS = (
 
 TELEGRAM_CHEATSHEET = [
     ("`/features` / `功能列表`", "Show full feature overview or search (`查功能 <keyword>`)", "Active"),
+    ("`/jobs` / `定时任务`", "List scheduled jobs & background loops, or inspect one (`查任务 <keyword/id>`)", "Active"),
     ("`<any text>`", "Daily chat through Lane B privacy-stripped online brain", "Active"),
     ("`纯本地: <text>` / `local:`", "Confidential chat strictly on local RTX 4090 (zero egress)", "Active"),
     ("`/status`", "Daemon status, uptime, queued steers, and GPU VRAM", "Active"),
@@ -65,9 +66,24 @@ SCHEDULED_TARGETS = [
     ("`weekly-security-rsi`", "`security_rsi`", "7 d", "Update IOC feeds gated by 20/20 atomic red-team suite"),
 ]
 
+BACKGROUND_LOOPS = [
+    ("`loop-autonomy-scheduler`", "`ga-daemon.exe`", "30 s", "Renew lease, drain `event_inbox`, dispatch due scheduled jobs"),
+    ("`loop-aegis-clipboard`", "`ga-daemon.exe`", "3 s", "SHA-256 secret clipboard guard (auto-clear after 60s)"),
+    ("`loop-aegis-canary-downloads`", "`ga-daemon.exe`", "15 s", "Honey-token decoy `atime` checks & Downloads MOTW/Defender scan"),
+    ("`loop-aegis-network-dns`", "`ga-daemon.exe`", "30 s", "Outbound C2 IP & DNS-tunnel detection (`graded` mode)"),
+    ("`loop-aegis-posture`", "`ga-daemon.exe`", "30 min", "Refresh Defender, Firewall, persistence & exposed-port score"),
+    ("`loop-tray-watchdog`", "`ga-tray.exe`", "2 s", "Child health probe & 3-crash/30s `.lkg.exe` rollback"),
+    ("`loop-tray-gpu-telemetry`", "`ga-tray.exe`", "10 s", "Foreground fullscreen detection for RTX 4090 VRAM yielding"),
+    ("`loop-gateway-telegram-poll`", "`ga-gateway.exe`", "continuous", "Owner-only Telegram long-poll for commands & 1-tap cards"),
+    ("`loop-gateway-bgfeeds`", "`ga-gateway.exe`", "30 min", "Read-only `bg-feeds` observer poll (X / WeChat MP)"),
+    ("`loop-gateway-rss`", "`ga-gateway.exe`", "15 min", "Standby RSS poller (active when `GA_FEED_URLS` is set)"),
+    ("`loop-gateway-imap`", "`ga-gateway.exe`", "configured", "Standby IMAP read-only/draft-only poller (`GA_IMAP_*`)"),
+]
+
 CLI_CHEATSHEET = [
     ("`ga-cli status`", "Print daemon runtime JSON (`/status`)"),
     ("`ga-cli features`", "Print the live feature catalog JSON (`/features`)"),
+    ("`ga-cli jobs [id]`", "List periodic jobs & loops, or inspect one job's runs"),
     ("`ga-cli steer \"<msg>\"`", "Enqueue an owner steer instruction"),
     ("`ga-cli halt`", "Trigger `<10ms` P0 emergency halt"),
     ("`ga-cli trace [--limit N]`", "Tail recent Flight Recorder entries"),
@@ -169,6 +185,16 @@ def render_markdown(data: dict) -> str:
     ])
     for tid, kind, cadence, purpose in SCHEDULED_TARGETS:
         lines.append(f"| {tid} | {kind} | {cadence} | {purpose} |")
+
+    lines.extend([
+        "",
+        "## Quick Cheatsheet: Background Periodic Loops",
+        "",
+        "| Loop ID | Process | Cadence | Purpose |",
+        "| :--- | :--- | :--- | :--- |",
+    ])
+    for lid, proc, cadence, purpose in BACKGROUND_LOOPS:
+        lines.append(f"| {lid} | {proc} | {cadence} | {purpose} |")
 
     lines.extend([
         "",

@@ -5,16 +5,17 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.5.6`
+- **Catalog Version**: `v1.5.7`
 - **Last Updated**: `2026-12-29`
 - **Categories**: `8`
-- **Features**: `27` total (`26` active, `1` standby)
+- **Features**: `28` total (`27` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
 | Command / Trigger | What It Does | Status |
 | :--- | :--- | :--- |
 | `/features` / `功能列表` | Show full feature overview or search (`查功能 <keyword>`) | Active |
+| `/jobs` / `定时任务` | List scheduled jobs & background loops, or inspect one (`查任务 <keyword/id>`) | Active |
 | `<any text>` | Daily chat through Lane B privacy-stripped online brain | Active |
 | `纯本地: <text>` / `local:` | Confidential chat strictly on local RTX 4090 (zero egress) | Active |
 | `/status` | Daemon status, uptime, queued steers, and GPU VRAM | Active |
@@ -45,12 +46,29 @@
 | `weekly-knowledge-rsi` | `knowledge_rsi` | 7 d | Synthesize Knowledge-RSI report from owner feedback |
 | `weekly-security-rsi` | `security_rsi` | 7 d | Update IOC feeds gated by 20/20 atomic red-team suite |
 
+## Quick Cheatsheet: Background Periodic Loops
+
+| Loop ID | Process | Cadence | Purpose |
+| :--- | :--- | :--- | :--- |
+| `loop-autonomy-scheduler` | `ga-daemon.exe` | 30 s | Renew lease, drain `event_inbox`, dispatch due scheduled jobs |
+| `loop-aegis-clipboard` | `ga-daemon.exe` | 3 s | SHA-256 secret clipboard guard (auto-clear after 60s) |
+| `loop-aegis-canary-downloads` | `ga-daemon.exe` | 15 s | Honey-token decoy `atime` checks & Downloads MOTW/Defender scan |
+| `loop-aegis-network-dns` | `ga-daemon.exe` | 30 s | Outbound C2 IP & DNS-tunnel detection (`graded` mode) |
+| `loop-aegis-posture` | `ga-daemon.exe` | 30 min | Refresh Defender, Firewall, persistence & exposed-port score |
+| `loop-tray-watchdog` | `ga-tray.exe` | 2 s | Child health probe & 3-crash/30s `.lkg.exe` rollback |
+| `loop-tray-gpu-telemetry` | `ga-tray.exe` | 10 s | Foreground fullscreen detection for RTX 4090 VRAM yielding |
+| `loop-gateway-telegram-poll` | `ga-gateway.exe` | continuous | Owner-only Telegram long-poll for commands & 1-tap cards |
+| `loop-gateway-bgfeeds` | `ga-gateway.exe` | 30 min | Read-only `bg-feeds` observer poll (X / WeChat MP) |
+| `loop-gateway-rss` | `ga-gateway.exe` | 15 min | Standby RSS poller (active when `GA_FEED_URLS` is set) |
+| `loop-gateway-imap` | `ga-gateway.exe` | configured | Standby IMAP read-only/draft-only poller (`GA_IMAP_*`) |
+
 ## Quick Cheatsheet: Native CLI (`ga-cli.exe`)
 
 | Command | Purpose |
 | :--- | :--- |
 | `ga-cli status` | Print daemon runtime JSON (`/status`) |
 | `ga-cli features` | Print the live feature catalog JSON (`/features`) |
+| `ga-cli jobs [id]` | List periodic jobs & loops, or inspect one job's runs |
 | `ga-cli steer "<msg>"` | Enqueue an owner steer instruction |
 | `ga-cli halt` | Trigger `<10ms` P0 emergency halt |
 | `ga-cli trace [--limit N]` | Tail recent Flight Recorder entries |
@@ -107,6 +125,7 @@
 | **Local Web Control Room & Native CLI** | Active | `v1.0` | Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) plus ga-cli.exe for scripting status, steer, halt, trace, verify-log, memory, autonomy, backup, and features. | Open http://127.0.0.1:18790 in a browser, or run ga-cli.exe status / halt / trace / features. | `GET /`, `GET /status`, `GET /health`, `POST /steer`, `web/index.html`, `crates/ga-daemon/src/ipc.rs`, `crates/ga-daemon/src/ipc_auth.rs` |
 | **Telegram Owner Remote Control** | Active | `v1.0` | Owner-only bot (@winnerineast_bot) with strict chat ID allowlist, plain-Chinese natural replies, 1-tap InlineKeyboardMarkup decision cards, and quick commands (/status, /steer, /halt, /resume, /approve, /reject). | Open @winnerineast_bot in Telegram. Send /help for commands or reply directly to buttons/prompts. | `POST /steer`, `POST /halt`, `POST /resume`, `POST /autonomy/decide`, `services/ga-gateway/internal/telegram/client.go`, `services/ga-gateway/internal/telegram/commands_v11.go` |
 | **Living Feature Directory** | Active | `v1.5.6` | Single-source feature catalog (web/features.json) powering generated docs/wiki/features.md, authenticated GET /features search, Control Room interactive lookup, ga-cli features, and Telegram /features. | Send /features or '功能列表' or '查功能 关键词' in Telegram, click '功能列表' in the Control Room, run ga-cli features, or read docs/wiki/features.md. | `GET /features`, `web/features.json`, `docs/wiki/features.md`, `scripts/sync_feature_catalog.py` |
+| **Periodic Tasks Directory & Execution History** | Active | `v1.5.7` | Lists every scheduled autonomy job and continuous background loop separately, backed by append-only SQLite job_runs history (with Flight Recorder/artifact fallback) so you can inspect what each task runs and its recent outputs. | Send /jobs or '定时任务' or '查任务 <keyword/id>' in Telegram, click '⏱️ 定时任务' in the Control Room, or run ga-cli jobs [id]. | `GET /jobs`, `GET /jobs/detail`, `crates/ga-core/src/durable/job_runs.rs`, `crates/ga-daemon/src/jobs_view.rs`, `services/ga-gateway/internal/telegram/commands_jobs.go` |
 
 ### 6. Constitutional Walls, Audit & Cold Backup
 
