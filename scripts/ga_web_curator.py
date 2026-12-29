@@ -31,6 +31,16 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from ga_web_distill import (  # noqa: E402
+    append_rejected_log,
+    check_negative_terms,
+    distill_and_judge_local,
+    load_policy,
+)
+
 USER_AGENT = "GeneralAgent-WebCurator/1.3 (+local-readonly)"
 TIMEOUT_SECS = 15
 
@@ -512,10 +522,20 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, default=Path(r"c:\Users\lilin\GeneralAgent\.ga-data"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-x", action="store_true")
+    parser.add_argument("--no-distill", action="store_true")
+    parser.add_argument("--reclassify-only", action="store_true")
     args = parser.parse_args()
 
-    limit = max(1, min(20, args.per_source))
     xagent_data = args.xagent_root / "data"
+    policy = load_policy(xagent_data)
+
+    if args.reclassify_only:
+        ok = rebuild_xagent_kb(args.xagent_root)
+        reidx = trigger_daemon_reindex(args.daemon_url, args.data_dir, args.xagent_root / "kb") if ok else None
+        print(json.dumps({"ok": ok, "reclassify_only": True, "reindexed_docs": reidx}, ensure_ascii=False, indent=2))
+        return 0 if ok else 1
+
+    limit = max(1, min(20, args.per_source))
     seen_ids, seen_urls = load_existing_keys(xagent_data)
 
     sources_status: dict[str, str] = {}
@@ -556,7 +576,29 @@ def main() -> int:
         reason = is_rejected(str(rec.get("title") or ""), str(rec.get("text") or ""))
         if reason is not None:
             rejected_count += 1
+            if not args.dry_run:
+                append_rejected_log(xagent_data, rec, reason)
             continue
+        neg = check_negative_terms(str(rec.get("title") or ""), str(rec.get("text") or ""), policy)
+        if neg is not None:
+            rejected_count += 1
+            if not args.dry_run:
+                append_rejected_log(xagent_data, rec, neg)
+            continue
+        if not args.no_distill and not args.dry_run:
+            keep, d_score, d_reason, d_block = distill_and_judge_local(
+                str(rec.get("title") or ""),
+                str(rec.get("text") or ""),
+                policy,
+            )
+            if not keep:
+                rejected_count += 1
+                append_rejected_log(xagent_data, rec, f"local_judge:{d_reason}", d_score)
+                continue
+            rec["distill_score"] = d_score
+            rec["distill_status"] = d_reason
+            if d_block:
+                rec["text"] = d_block + str(rec.get("text") or "")
         seen_ids.add(rid)
         if cu:
             seen_urls.add(cu)

@@ -1,0 +1,174 @@
+{
+  "version": "1.0",
+  "description": "Read-only regression gold set for xagent classify_bookmarks.py (Knowledge-RSI Gear 4).",
+  "cases": [
+    {
+      "id": "gold-rsibench",
+      "expected_category": "01-AI-Agents-与工作流",
+      "record": {
+        "id": "hf_paper_2612.41450",
+        "platform": "huggingface",
+        "title": "RSIBench: Can AI Agents Improve Their Own Harnesses?",
+        "text": "Evaluating recursive self-improvement and harness optimization for autonomous AI agents.",
+        "url": "https://huggingface.co/papers/2612.41450",
+        "links": [{"href": "https://arxiv.org/abs/2612.41450", "text": "arXiv"}]
+      }
+    },
+    {
+      "id": "gold-3dgameagentbench",
+      "expected_category": "01-AI-Agents-与工作流",
+      "record": {
+        "id": "hf_paper_2612.41291",
+        "platform": "huggingface",
+        "title": "3DGameAgentBench: Evaluating Coding Agents under Changing Game Requirements",
+        "text": "Benchmark for coding agents maintaining stateful software across requirement changes.",
+        "url": "https://huggingface.co/papers/2612.41291",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-deepseek-harness",
+      "expected_category": "01-AI-Agents-与工作流",
+      "record": {
+        "id": "gh_deepseek_harness",
+        "platform": "github",
+        "title": "deepseek-ai/deepseek-harness: DeepSeek Harness: Everything is a Plugin.",
+        "text": "Plugin-based agent harness runtime architecture.",
+        "url": "https://github.com/deepseek-ai/deepseek-harness",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-hermes-agent",
+      "expected_category": "01-AI-Agents-与工作流",
+      "record": {
+        "id": "gh_hermes_agent",
+        "platform": "github",
+        "title": "NousResearch/hermes-agent: The agent that grows with you",
+        "text": "Autonomous personal agent framework with persistent skills and memory.",
+        "url": "https://github.com/NousResearch/hermes-agent",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-graphrag-mem0",
+      "expected_category": "02-RAG-记忆与知识工程",
+      "record": {
+        "id": "gold_rag_1",
+        "platform": "arxiv",
+        "title": "GraphRAG and Long-Term Agent Memory via Bitemporal Knowledge Graphs",
+        "text": "Hybrid retrieval, reranking, chunking, and context engineering for agent memory.",
+        "url": "https://arxiv.org/abs/2612.00001",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-glm54",
+      "expected_category": "03-大模型原理-微调与推理部署",
+      "record": {
+        "id": "hf_model_glm54",
+        "platform": "huggingface",
+        "title": "zai-org/GLM-5.4 (text-generation)",
+        "text": "Base LLM weights with quantized inference support in vLLM and llama.cpp.",
+        "url": "https://huggingface.co/zai-org/GLM-5.4",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-kv-cache-merging",
+      "expected_category": "03-大模型原理-微调与推理部署",
+      "record": {
+        "id": "arxiv_2612.43487",
+        "platform": "arxiv",
+        "title": "Learning to Correct Attention Output for Key-Value Cache Merging",
+        "text": "Transformer attention KV cache compression for faster LLM inference.",
+        "url": "https://arxiv.org/abs/2612.43487",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-ecc-coding",
+      "expected_category": "04-提示词与AI编程实践",
+      "record": {
+        "id": "gh_ecc",
+        "platform": "github",
+        "title": "affaan-m/ECC: The agent harness performance optimization system.",
+        "text": "Skills, instincts, memory, security, and research-first development for Claude Code, Codex, Opencode, Cursor and beyond.",
+        "url": "https://github.com/affaan-m/ECC",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-tinyasr",
+      "expected_category": "05-多模态-语音与音视频生成",
+      "record": {
+        "id": "hf_model_tinyasr",
+        "platform": "huggingface",
+        "title": "TelegramMessenger/TinyASR (automatic-speech-recognition)",
+        "text": "Compact ASR speech-to-text model for local Whisper alternative.",
+        "url": "https://huggingface.co/TelegramMessenger/TinyASR",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-speech-compression",
+      "expected_category": "05-多模态-语音与音视频生成",
+      "record": {
+        "id": "arxiv_2612.43485",
+        "platform": "arxiv",
+        "title": "Learning Progressive Frame Compression in Speech Encoders",
+        "text": "Audio speech encoder compression for ASR and TTS pipelines.",
+        "url": "https://arxiv.org/abs/2612.43485",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-rea-re",
+      "expected_category": "06-软件工程-开源项目与开发工具",
+      "record": {
+        "id": "gh_rea",
+        "platform": "github",
+        "title": "morluto/rea: Reverse engineer anything, Reimagine everything.",
+        "text": "Reverse engineering tool from app behavior down to native binaries with Ghidra integration.",
+        "url": "https://github.com/morluto/rea",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-obsidian-pkm",
+      "expected_category": "07-科研效率-学术与个人知识管理",
+      "record": {
+        "id": "gold_pkm_1",
+        "platform": "github",
+        "title": "example/obsidian-second-brain: Local Zotero & BibTeX literature workflow",
+        "text": "Obsidian second brain plugin for academic research notes and citation graphs.",
+        "url": "https://github.com/example/obsidian-second-brain",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-indie-saas",
+      "expected_category": "08-独立开发-产品与商业增长",
+      "record": {
+        "id": "gold_indie_1",
+        "platform": "x",
+        "title": "Indie hacker SaaS MRR playbook",
+        "text": "How we grew a bootstrapped SaaS product to $20k MRR with SEO and landing page experiments.",
+        "url": "https://x.com/example/status/1",
+        "links": []
+      }
+    },
+    {
+      "id": "gold-quant-trading",
+      "expected_category": "09-金融量化-Web3与宏观商业",
+      "record": {
+        "id": "gold_quant_1",
+        "platform": "github",
+        "title": "example/tradingagents: Multi-strategy backtest and alpha research",
+        "text": "Algorithmic trading, OpenBB integration, ETF portfolio backtest framework.",
+        "url": "https://github.com/example/tradingagents",
+        "links": []
+      }
+    }
+  ]
+}

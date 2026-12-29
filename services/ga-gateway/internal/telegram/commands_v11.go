@@ -55,6 +55,32 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
 		}
 		return 0, env, nil
+	case strings.HasPrefix(data, "kb:up:") || strings.HasPrefix(data, "kb:down:"):
+		vote := "up"
+		itemID := strings.TrimPrefix(data, "kb:up:")
+		toast := "👍 已加权记录（反哺 Knowledge-RSI）"
+		if strings.HasPrefix(data, "kb:down:") {
+			vote = "down"
+			itemID = strings.TrimPrefix(data, "kb:down:")
+			toast = "👎 已记入降噪负样本（反哺 Knowledge-RSI）"
+		}
+		if _, err := c.daemonPost("/kb/feedback", map[string]any{
+			"item_id": itemID,
+			"vote":    vote,
+		}, 10*time.Second); err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "记录失败: "+truncateRunes(err.Error(), 80))
+			return 0, env, err
+		}
+		_ = c.AnswerCallbackQuery(cb.ID, toast)
+		if cb.Message != nil && cb.Message.Chat.ID == c.cfg.OwnerChatID {
+			updated := strings.TrimSpace(cb.Message.Text)
+			if updated == "" {
+				updated = "知识库精选 " + itemID
+			}
+			updated += "\n\n" + toast
+			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+		}
+		return 0, env, nil
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")
