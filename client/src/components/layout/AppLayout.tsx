@@ -21,7 +21,7 @@ const MobileTerminal = lazy(() => import("@/mobile/terminal").then(module => ({ 
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "ai-novel.sidebar.collapsed";
 const WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY = "ai-novel.workspace-rail.collapsed";
-const DEFAULT_APP_MAIN_CLASS_NAME = "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-6";
+const DEFAULT_APP_MAIN_CLASS_NAME = "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] p-6";
 const DIRECTOR_APP_MAIN_CLASS_NAME = "h-full min-h-0 min-w-0 flex-1 overflow-hidden p-6";
 
 function readStoredBoolean(key: string): boolean {
@@ -38,6 +38,8 @@ function readStoredBoolean(key: string): boolean {
 export default function AppLayout() {
   const demoSession = useDemoSession();
   const location = useLocation();
+  const isSettingsRoute = location.pathname === "/settings" || location.pathname.startsWith("/settings/");
+  const pageTransitionKey = isSettingsRoute ? "/settings" : location.pathname;
   const isManuscriptWorkspace = Boolean(matchPath("/novels/:id/revision", location.pathname) || location.pathname === "/novels/import-manuscript");
   const isDirectorNovel = Boolean(matchPath("/lab/director/:novelId", location.pathname));
   const isDirectorWorkbench = Boolean(
@@ -154,7 +156,7 @@ export default function AppLayout() {
           </div> : null}
           <main className={(isDirectorNovel || isManuscriptWorkspace) ? DIRECTOR_APP_MAIN_CLASS_NAME : useMobileFullWidthContent ? AUTO_DIRECTOR_MOBILE_CLASSES.appMain : DEFAULT_APP_MAIN_CLASS_NAME}>
             <div
-              key={location.pathname}
+              key={pageTransitionKey}
               className={(isDirectorNovel || isManuscriptWorkspace)
                 ? "app-page-enter h-full min-h-0 min-w-0 flex-1"
                 : "app-page-enter flex min-h-full min-w-0 flex-1 flex-col"}

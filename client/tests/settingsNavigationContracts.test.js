@@ -22,14 +22,17 @@ test("设置路由通过持久化 SettingsLayout 承载全部子页", async () =
 });
 
 test("系统导航只保留设置入口，设置页提供稳定二级导航", async () => {
-  const [sidebar, shell] = await Promise.all([
+  const [sidebar, shell, appLayout] = await Promise.all([
     read("src/components/layout/Sidebar.tsx"),
     read("src/pages/settings/components/SettingsShell.tsx"),
+    read("src/components/layout/AppLayout.tsx"),
   ]);
   assert.doesNotMatch(sidebar, /to: "\/settings\/model-routes"/);
   for (const destination of ["/settings", "/settings/models", "/settings/director", "/settings/knowledge", "/settings/maintenance"]) {
     assert.ok(shell.includes(`to: "${destination}"`));
   }
+  assert.match(appLayout, /pageTransitionKey = isSettingsRoute \? "\/settings" : location\.pathname/);
+  assert.match(appLayout, /key=\{pageTransitionKey\}/);
 });
 
 test("切换设置子路由时左侧导航 DOM 节点保持挂载不重建", async () => {
