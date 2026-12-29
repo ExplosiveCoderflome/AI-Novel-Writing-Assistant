@@ -81,12 +81,12 @@ export function RoutePresetsSection({
   return (
     <section
       aria-label={uiI18n.t("routePresets.title", { ns: "settingsPages" })}
-      className="space-y-3 rounded-xl bg-muted/30 p-4"
+      className="space-y-3 rounded-xl bg-muted/30 px-4 py-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
+        <div className="min-w-0 space-y-0.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Bookmark className="h-4 w-4 text-primary" aria-hidden="true" />
+            <Bookmark className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <h2>{uiI18n.t("routePresets.title", { ns: "settingsPages" })}</h2>
             {presets.length > 0 ? (
               <Badge variant="secondary" className="tabular-nums">
@@ -95,11 +95,13 @@ export function RoutePresetsSection({
             ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            {uiI18n.t("routePresets.description", { ns: "settingsPages" })}
+            {presets.length === 0 && !isLoading && !isError
+              ? uiI18n.t("routePresets.emptyHint", { ns: "settingsPages" })
+              : uiI18n.t("routePresets.description", { ns: "settingsPages" })}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {isError ? (
             <Button type="button" size="sm" variant="outline" onClick={onRetryLoad}>
               <RefreshCw className="h-3.5 w-3.5" />
@@ -180,11 +182,7 @@ export function RoutePresetsSection({
         <p role="alert" className="text-xs text-destructive">
           {uiI18n.t("routePresets.loadFailed", { ns: "settingsPages" })}
         </p>
-      ) : presets.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {uiI18n.t("routePresets.emptyHint", { ns: "settingsPages" })}
-        </p>
-      ) : (
+      ) : presets.length === 0 ? null : (
         <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background">
           {presets.map((preset) => {
             const isApplying = applyingPresetId === preset.id;

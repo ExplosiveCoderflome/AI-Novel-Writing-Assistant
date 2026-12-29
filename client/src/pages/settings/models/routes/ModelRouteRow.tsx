@@ -44,7 +44,7 @@ interface ModelRouteRowProps {
   connectivityState: ConnectivityState;
   matchesTest: boolean;
   justCheckedDefault: boolean;
-  preflightSlot: ReactNode;
+  renderPreflight: (leadingSlot: ReactNode) => ReactNode;
   onPatch: (patch: Partial<RouteDraft>) => void;
   onSave: () => void;
 }
@@ -77,7 +77,7 @@ export function ModelRouteRow({
   connectivityState,
   matchesTest,
   justCheckedDefault,
-  preflightSlot,
+  renderPreflight,
   onPatch,
   onSave,
 }: ModelRouteRowProps) {
@@ -114,10 +114,20 @@ export function ModelRouteRow({
     advancedChips.push(draft.reasoningEffort);
   }
 
+  const chipsNode = !isExpanded && advancedChips.length > 0 ? (
+    <>
+      {advancedChips.map((chip) => (
+        <span key={chip} className="rounded bg-muted/60 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+          {chip}
+        </span>
+      ))}
+    </>
+  ) : null;
+
   return (
-    <div className="bg-card space-y-3 rounded-lg border border-border/60 p-4 transition-colors">
+    <div className="bg-card space-y-2.5 px-4 py-3.5 transition-colors">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="min-w-0 space-y-1 xl:w-64 xl:shrink-0">
+        <div className="min-w-0 space-y-0.5 xl:w-64 xl:shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <StatusDot state={connectivityState} />
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
@@ -134,7 +144,6 @@ export function ModelRouteRow({
           </div>
           <p className="text-xs leading-5 text-muted-foreground">
             {description}
-            <span className="ml-1.5 opacity-70">{taskType}</span>
           </p>
         </div>
 
@@ -205,16 +214,6 @@ export function ModelRouteRow({
           </Button>
         </div>
       </div>
-
-      {!isExpanded && advancedChips.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          {advancedChips.map((chip) => (
-            <span key={chip} className="rounded bg-muted/60 px-2 py-0.5 tabular-nums">
-              {chip}
-            </span>
-          ))}
-        </div>
-      ) : null}
 
       {connectivityState === "failed" || canUseRecommendation ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
@@ -389,16 +388,19 @@ export function ModelRouteRow({
           </div>
 
           <div className="space-y-1 border-t border-border/50 pt-2.5 text-xs text-muted-foreground">
-            <div>
-              {isDirty
-                ? uiI18n.t("formChangesTakeEffectAfterSaving", { ns: "settingsPages" })
-                : isUsingDefaultRoute && draft.provider.trim() && draft.model.trim()
-                  ? uiI18n.t("modelManagement.routePreflight.usingDefaultHint", {
-                    ns: "settingsPages",
-                    provider: uiTextValue(providerName, "template"),
-                    model: uiTextValue(draft.model.trim(), "template"),
-                  })
-                  : uiI18n.t("taskProvider", { ns: "settingsPages", providerName: uiTextValue(providerName, "template") })}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {isDirty
+                  ? uiI18n.t("formChangesTakeEffectAfterSaving", { ns: "settingsPages" })
+                  : isUsingDefaultRoute && draft.provider.trim() && draft.model.trim()
+                    ? uiI18n.t("modelManagement.routePreflight.usingDefaultHint", {
+                      ns: "settingsPages",
+                      provider: uiTextValue(providerName, "template"),
+                      model: uiTextValue(draft.model.trim(), "template"),
+                    })
+                    : uiI18n.t("taskProvider", { ns: "settingsPages", providerName: uiTextValue(providerName, "template") })}
+              </span>
+              <span className="font-mono text-[11px] opacity-70">{taskType}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <StatusDot state={connectivityState} />
@@ -429,7 +431,7 @@ export function ModelRouteRow({
         </div>
       ) : null}
 
-      <div>{preflightSlot}</div>
+      <div>{renderPreflight(chipsNode)}</div>
     </div>
   );
 }

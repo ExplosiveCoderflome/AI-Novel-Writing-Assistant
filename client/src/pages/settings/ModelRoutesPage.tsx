@@ -694,7 +694,7 @@ export default function ModelRoutesPage() {
                   </p>
                 </div>
 
-                <div className="space-y-2.5">
+                <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70">
                   {group.taskTypes.map((taskType) => {
                     const draft = getRouteDraft(taskType);
                     const label = MODEL_ROUTE_LABELS[taskType];
@@ -750,7 +750,7 @@ export default function ModelRoutesPage() {
                             });
                           }
                         }}
-                        preflightSlot={(
+                        renderPreflight={(leadingSlot) => (
                           <ModelRoutePreflightBadge
                             taskType={taskType}
                             draft={draft}
@@ -758,6 +758,8 @@ export default function ModelRoutesPage() {
                             providerConfig={providerConfig}
                             providerName={providerName}
                             effectiveRoute={effectiveRoute}
+                            compact
+                            leadingSlot={leadingSlot}
                           />
                         )}
                       />

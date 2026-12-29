@@ -129,7 +129,7 @@ return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(def
     const run=(name,body)=>t.test(name,async()=>{try{await body();assert.ok(h.unchanged());}finally{if(h){await h.cleanup();h=null;}}});
     await run("manual route drafts and protocol adjustments survive locale changes and save unchanged payloads",async()=>{
       h=await mount("routes");const planner=card(h.label("planner"));await expandRow(planner);const input=planner.querySelector("input"),inputs=planner.querySelectorAll("input"),protocol=planner.querySelectorAll("select")[2];
-      assert.equal(button(h.copy("saveAllChanges",{value1:""})).disabled,true);
+      assert.equal([...document.querySelectorAll("button")].some(node=>node.textContent.includes(h.copy("saveAllChanges",{value1:""}))),false);
       await type(planner.querySelectorAll("input")[1],"9");assert.ok(planner.textContent.includes("请输入 0 到 2 之间的数字。"));
       await click(button(h.copy("saveRoute"),planner));assert.equal(h.calls.length,0);assert.ok(text().includes("请先改正无效的温度或输出上限，再保存。"));
       await type(planner.querySelectorAll("input")[1],"0.7");
@@ -144,9 +144,9 @@ return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(def
     await run("bulk and fallback settings retain their scopes, null limits and retry clamps",async()=>{
       h=await mount("routes");const planner=card(h.label("planner"));await expandRow(planner);await click(button(h.copy("routesUseRecommendation"),planner));
       assert.equal(planner.querySelectorAll("select")[2].value,"openai_compatible");assert.equal(planner.querySelectorAll("select")[3].value,"json_schema");
-      const bulk=card(h.copy("applyAModelToMultipleTasks"));await click(bulk.querySelector('[role="switch"]'));await type(bulk.querySelector("input"),"用户中文批量模型");await click(button(h.copy("applyToAllTasks"),bulk));
+      const bulk=card(h.copy("applyAModelToMultipleTasks"));await click(bulk.querySelector('[role="switch"]'));await select(bulk.querySelectorAll("select")[1],"model-other");await click(button(h.copy("quickSwitch.fillDraftsButton",{count:2}),bulk));
       await h.locale("en");assert.equal(h.calls.length,0);assert.ok(text().includes("Model settings filled in for 2 tasks. Save to apply them."));
-      await click(button(h.copy("saveAllChanges",{value1:" (2)"}),bulk));const batch=h.calls.find(call=>call.method==="put"&&call.url==="/llm/model-routes/batch");assert.deepEqual(batch.body.routes.map(route=>[route.taskType,route.model,route.maxTokens,route.requestProtocol,route.structuredResponseFormat,route.reasoningEffort]),[["planner","用户中文批量模型",undefined,"auto","auto",null],["writer","用户中文批量模型",undefined,"auto","auto",null]]);
+      await click(button(h.copy("saveAllChanges",{value1:" (2)"}),bulk));const batch=h.calls.find(call=>call.method==="put"&&call.url==="/llm/model-routes/batch");assert.deepEqual(batch.body.routes.map(route=>[route.taskType,route.model,route.maxTokens,route.requestProtocol,route.structuredResponseFormat,route.reasoningEffort]),[["planner","model-other",undefined,"auto","auto",null],["writer","model-other",undefined,"auto","auto",null]]);
       await openResilienceTab();
       const fallback=card(h.copy("structuredRequestRecovery")),retry=fallback.querySelector('input[type="number"]');
       assert.equal(fallback.querySelectorAll("select")[2].value,"openai_responses");assert.equal(fallback.querySelectorAll("select")[3].value,"json_schema");assert.equal(fallback.querySelectorAll("select")[4].value,"high");

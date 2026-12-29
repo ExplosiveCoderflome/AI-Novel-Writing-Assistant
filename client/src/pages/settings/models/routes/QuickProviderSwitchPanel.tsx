@@ -135,7 +135,7 @@ export function QuickProviderSwitchPanel({
   };
 
   return (
-    <Card>
+    <Card className="border border-border/70">
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
@@ -212,13 +212,6 @@ export function QuickProviderSwitchPanel({
               allowCustomValue
               customValueLabel={(val) => uiI18n.t("quickSwitch.useCustomModel", { ns: "settingsPages", model: val })}
             />
-            <Input
-              value={routeBulkDraft.model}
-              aria-label={uiI18n.t("routesEnterAModelNameManually", { ns: "settingsPages" })}
-              placeholder={uiI18n.t("routesYouCanAlsoEnterAModelName", { ns: "settingsPages" })}
-              className="h-8 text-xs"
-              onChange={(event) => onPatchBulkDraft({ model: event.target.value })}
-            />
           </div>
 
           <div className="space-y-1.5">
@@ -241,7 +234,7 @@ export function QuickProviderSwitchPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-lg bg-muted/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-t border-border/50 pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-muted-foreground">
               {uiI18n.t("quickSwitch.scopeLabel", { ns: "settingsPages" })}
@@ -346,7 +339,7 @@ export function QuickProviderSwitchPanel({
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -364,31 +357,31 @@ export function QuickProviderSwitchPanel({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!routeBulkDraft.provider.trim() || !routeBulkDraft.model.trim() || taskTypes.length === 0}
+              disabled={!routeBulkDraft.provider.trim() || !routeBulkDraft.model.trim() || targetTaskTypes.length === 0}
               onClick={() => submit(false, scope === "all" ? [...taskTypes] : targetTaskTypes)}
             >
               <CopyCheck className="h-4 w-4" />
-              {scope === "all"
-                ? uiI18n.t("applyToAllTasks", { ns: "settingsPages" })
-                : uiI18n.t("quickSwitch.fillDraftsButton", { ns: "settingsPages", count: targetTaskTypes.length })}
+              {uiI18n.t("quickSwitch.fillDraftsButton", { ns: "settingsPages", count: targetTaskTypes.length })}
             </Button>
           </div>
 
-          <Button
-            type="button"
-            size="sm"
-            variant={dirtyTaskTypes.length > 0 ? "default" : "outline"}
-            onClick={onSaveAllDirty}
-            disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
-          >
-            <Save className="h-4 w-4" />
-            {isSavingRoutes
-              ? uiI18n.t("savingEllipsis", { ns: "settingsPages" })
-              : uiI18n.t("saveAllChanges", {
-                ns: "settingsPages",
-                value1: uiTextValue(dirtyTaskTypes.length > 0 ? ` (${dirtyTaskTypes.length})` : "", "template"),
-              })}
-          </Button>
+          {dirtyTaskTypes.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={onSaveAllDirty}
+              disabled={isSavingRoutes}
+            >
+              <Save className="h-4 w-4" />
+              {isSavingRoutes
+                ? uiI18n.t("savingEllipsis", { ns: "settingsPages" })
+                : uiI18n.t("saveAllChanges", {
+                  ns: "settingsPages",
+                  value1: uiTextValue(` (${dirtyTaskTypes.length})`, "template"),
+                })}
+            </Button>
+          ) : null}
         </div>
       </CardContent>
     </Card>
