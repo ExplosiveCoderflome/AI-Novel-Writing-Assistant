@@ -3,8 +3,9 @@
 use crate::ipc::{write_json, ControlState};
 use crate::secretless_proxy::{bind_secret_placeholder, proxy_status_json};
 use crate::security_ops::{
-    build_security_status, eval_atomic_probe, handle_security_action, run_full_security_scan,
-    scan_single_file,
+    build_security_status, eval_atomic_probe, handle_security_action,
+    read_supply_chain_and_rsi_status, run_full_security_scan, run_security_rsi_script,
+    run_supply_chain_guard_script, scan_single_file,
 };
 use crate::security_sandbox::{run_sandboxed, SandboxRunRequest};
 use serde_json::{json, Value};
@@ -62,6 +63,19 @@ pub fn try_handle_security(
                 Ok((code, out)) => Some(write_json(stream, code, out)),
                 Err(err) => Some(write_json(stream, 400, json!({"error": err}))),
             }
+        }
+        ("GET", "/security/supply-chain/status") => {
+            Some(write_json(stream, 200, read_supply_chain_and_rsi_status(&state.data_dir)))
+        }
+        ("POST", "/security/supply-chain/scan") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let offline = val.get("offline").and_then(|v| v.as_bool()).unwrap_or(false);
+            Some(write_json(stream, 200, run_supply_chain_guard_script(state, offline)))
+        }
+        ("POST", "/security/rsi/run") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let dry_run = val.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+            Some(write_json(stream, 200, run_security_rsi_script(state, dry_run)))
         }
         _ => None,
     }

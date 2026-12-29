@@ -160,6 +160,28 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("daily-supply-chain-guard") {
+        store
+            .upsert_autonomy_target(
+                "daily-supply-chain-guard",
+                "supply_chain_guard",
+                &json!({"script": "scripts/ga_supply_chain_guard.py"}).to_string(),
+                true,
+                86_400,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    if !has_id("weekly-security-rsi") {
+        store
+            .upsert_autonomy_target(
+                "weekly-security-rsi",
+                "security_rsi",
+                &json!({"script": "scripts/ga_security_rsi.py"}).to_string(),
+                true,
+                604_800,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -547,6 +569,18 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                     let _ = rec.append(target_id, "knowledge_rsi_completed", "autonomy", parsed.clone());
                 }
             }
+            parsed
+        }
+        "supply_chain_guard" => {
+            let parsed = crate::security_ops::run_supply_chain_guard_script(state, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
+            parsed
+        }
+        "security_rsi" => {
+            let parsed = crate::security_ops::run_security_rsi_script(state, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
             parsed
         }
         other => {

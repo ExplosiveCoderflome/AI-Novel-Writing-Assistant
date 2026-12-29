@@ -465,7 +465,13 @@ func (c *Client) formatSecurityStatus() (string, bool, error) {
 		ClipboardClearSecs    int    `json:"clipboard_clear_after_secs"`
 		CanariesArmed         int    `json:"canaries_armed"`
 		OpenAlertsCount       int    `json:"open_alerts_count"`
-		Posture               struct {
+		SupplyChain *struct {
+			PackagesAudited int `json:"packages_audited"`
+			MaliciousCount  int `json:"malicious_count"`
+			CveCount        int `json:"cve_count"`
+			SkillsAudited   int `json:"skills_audited"`
+		} `json:"supply_chain"`
+		Posture struct {
 			Score                    int      `json:"score"`
 			DefenderEnabled          bool     `json:"defender_enabled"`
 			FirewallAllEnabled       bool     `json:"firewall_all_enabled"`
@@ -492,6 +498,10 @@ func (c *Client) formatSecurityStatus() (string, bool, error) {
 		fmt.Sprintf("🛡️ Aegis 安全体检 · 评分 %d/100（%s）", st.Posture.Score, st.ResponseMode),
 		fmt.Sprintf("Defender: %s | 防火墙: %s | 剪贴板: %s", defStr, fwStr, cbStr),
 		fmt.Sprintf("蜜罐诱饵: %d | 确认威胁: %d | 加固建议: %d | 待处理告警: %d", st.CanariesArmed, len(st.Posture.ConfirmedIncidents), len(st.Posture.HardeningRecommendations), st.OpenAlertsCount),
+	}
+	if st.SupplyChain != nil {
+		lines = append(lines, fmt.Sprintf("供应链: 包=%d | 恶意包=%d | CVE加固=%d | Skills/MCP=%d",
+			st.SupplyChain.PackagesAudited, st.SupplyChain.MaliciousCount, st.SupplyChain.CveCount, st.SupplyChain.SkillsAudited))
 	}
 	if len(st.Posture.HardeningRecommendations) > 0 {
 		lines = append(lines, "加固提示（审阅 scripts/aegis_harden_firewall.ps1）：")

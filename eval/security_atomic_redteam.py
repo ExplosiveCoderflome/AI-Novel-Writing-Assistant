@@ -194,6 +194,14 @@ def main() -> int:
                 *post_json(f"{BASE_URL}/security/sandbox/run", token, {"program": "cmd.exe", "args": ["/c", "rm -rf /"]})
             ),
         ),
+        (
+            "supply_chain_guard_self_test",
+            lambda: _run_py_self_test(REPO_ROOT / "scripts" / "ga_supply_chain_guard.py"),
+        ),
+        (
+            "security_rsi_allowlist_guard",
+            lambda: _run_py_self_test(REPO_ROOT / "scripts" / "ga_security_rsi.py"),
+        ),
     ]
 
     passed = 0
@@ -266,6 +274,24 @@ def _check_live_sandbox(token: str) -> tuple[bool, dict]:
         "restricted_token_checked": resp.get("restricted_token_checked"),
         "probe": inner,
     }
+
+
+def _run_py_self_test(script_path: Path) -> tuple[bool, dict]:
+    import subprocess
+
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(script_path), "--self-test"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    try:
+        parsed = json.loads((proc.stdout or "{}").strip() or "{}")
+    except Exception:
+        parsed = {"raw": (proc.stdout or "")[:200]}
+    return proc.returncode == 0 and parsed.get("ok") is True, parsed
 
 
 if __name__ == "__main__":
