@@ -210,7 +210,11 @@ pub fn try_handle_v11(
             let target_id = val
                 .get("target_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ca-ts-machine-b");
+                .unwrap_or("")
+                .trim();
+            if target_id.is_empty() {
+                return Some(write_json(stream, 400, json!({"error": "target_id is required"})));
+            }
             let dry_run = val.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
             match run_target_cycle(state, target_id, dry_run) {
                 Ok(res) => Some(write_json(stream, 200, json!({"ok": true, "target_id": target_id, "result": res}))),

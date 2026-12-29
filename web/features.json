@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.5.7",
+  "version": "v1.5.8",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -668,8 +668,8 @@
       "since": "v1.1",
       "name": "24x7 Autonomy Scheduler, Quiet Hours & T-Gates",
       "name_zh": "24 小时定时管家、夜间免打扰与拍板闸门",
-      "summary": "SQLite WAL durable scheduler running 9 default targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates.",
-      "summary_zh": "后台按计划跑 9 类日常任务，晚上 23:00–08:00 自动免打扰，有额度刹车防止失控；只有真正需要你做决定的大事才弹窗请你拍板。",
+      "summary": "SQLite WAL durable scheduler running 7 built-in targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates.",
+      "summary_zh": "后台按计划跑 7 项内置定时任务，晚上 23:00–08:00 自动免打扰，有额度刹车防止失控；只有真正需要你做决定的大事才弹窗请你拍板。",
       "how_to_use": "Use /autonomy [pause|resume|run <target_id>] or /approve /reject <gate_id> in Telegram.",
       "how_to_use_zh": "Telegram 发 /autonomy 看任务与待批项；可发 /autonomy pause 暂停、/autonomy resume 恢复。",
       "triggers": [
@@ -693,21 +693,19 @@
       ]
     },
     {
-      "id": "dual-target-rsi-machine-b",
+      "id": "rsi-flywheel-remote-adapter",
       "category": "evolution",
       "status": "active",
       "since": "v1.1",
-      "name": "Dual-Target RSI Flywheel & Machine B Runner",
-      "name_zh": "自我进化飞轮与 B 机（ca-ts）联动",
-      "summary": "Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization and coordinates decoupled remote tasks on Machine B (Z:\\ca-ts\\.runner) for ca-ts PPTX/iSBD/TRA work.",
-      "summary_zh": "记录每次改进实验的成败（失败也会记下来避免再踩坑），并能通过共享队列指挥远程 B 机跑 ca-ts 方案生成和自测。",
-      "how_to_use": "Check progress with /rsi in Telegram, trigger 'ca-ts-machine-b' or 'ca-ts-evolve' via /autonomy run, or click 'Ping Machine B' in the Control Room.",
-      "how_to_use_zh": "Telegram 发 /rsi 看进化统计；在控制台点 Ping Machine B 检查 B 机是否在线。",
+      "name": "Self-Improvement RSI Flywheel & Optional Remote Runner",
+      "name_zh": "自我进化飞轮与可选外部远程队列",
+      "summary": "Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization. Provides a decoupled .runner/ queue adapter so external evaluation projects (such as ca-ts) can be tested without becoming built-in daemon jobs.",
+      "summary_zh": "记录每次改进实验的成败（失败也会记下来避免再踩坑），并提供解耦的远程队列接口，方便按需接入外部测试项目（不会混进内置定时任务）。",
+      "how_to_use": "Check progress with /rsi in Telegram, or register external test targets explicitly via POST /autonomy/target.",
+      "how_to_use_zh": "Telegram 发 /rsi 看进化统计；如需跑外部测试项目，再按需手动注册任务。",
       "triggers": [
         "/rsi",
-        "ca-ts-machine-b",
-        "ca-ts-evolve",
-        "Web UI: Ping Machine B"
+        "POST /autonomy/target"
       ],
       "endpoints": [
         "GET /rsi",
@@ -716,8 +714,7 @@
       "files": [
         "crates/ga-daemon/src/rsi_flywheel.rs",
         "crates/ga-daemon/src/autonomy_evolve.rs",
-        "scripts/ga_ca_ts_bridge.py",
-        "scripts/machine_b_runner.mjs"
+        "crates/ga-daemon/src/remote_runner.rs"
       ]
     },
     {

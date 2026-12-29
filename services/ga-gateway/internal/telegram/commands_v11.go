@@ -336,10 +336,10 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 			}
 			return "自主调度已恢复运行。", true, nil
 		case "run":
-			target := "ca-ts-machine-b"
-			if len(fields) >= 3 {
-				target = fields[2]
+			if len(fields) < 3 || strings.TrimSpace(fields[2]) == "" {
+				return "用法：/autonomy run <target_id>（发「定时任务」查看可用 ID）", true, nil
 			}
+			target := strings.TrimSpace(fields[2])
 			if _, err := c.daemonPost("/autonomy/trigger", map[string]any{"target_id": target}, 25*time.Second); err != nil {
 				return envelope.FormatPyramid("Trigger failed", err.Error(), "Check target id"), true, err
 			}
