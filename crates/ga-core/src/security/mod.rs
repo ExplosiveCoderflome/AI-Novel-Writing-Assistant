@@ -1,6 +1,12 @@
 //! Deterministic Aegis host and AI security primitives, policy, and data types.
 
+pub mod proxy_rules;
 pub mod rules;
+
+pub use proxy_rules::{
+    apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_proxy_destination,
+    is_ssrf_blocked_ip, scrub_secret_echo, ProxyBinding, ProxyPolicy, PLACEHOLDER_PREFIX,
+};
 
 pub use rules::{
     detect_invisible_prompt_injection, evaluate_canary_change, evaluate_clipboard_text,

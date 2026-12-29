@@ -10,10 +10,13 @@ use crate::security_win32::{resume_process, scan_file_with_defender, suspend_pro
 use chrono::Utc;
 use ga_core::ledger::FlightRecorder;
 use ga_core::security::{
-    evaluate_canary_change, evaluate_clipboard_text, evaluate_dns_exfiltration,
-    evaluate_download_artifact, evaluate_outbound_connection, is_protected_system_process,
-    PostureReport,
+    apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_canary_change,
+    evaluate_clipboard_text, evaluate_dns_exfiltration, evaluate_download_artifact,
+    evaluate_outbound_connection, evaluate_proxy_destination, is_protected_system_process,
+    PostureReport, ProxyBinding, ProxyPolicy,
 };
+use std::net::IpAddr;
+use std::sync::atomic::Ordering;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -96,6 +99,8 @@ pub fn build_security_status(
         "canaries_armed": sec.canaries.len(),
         "suspended_pids": sec.suspended_pids,
         "open_alerts_count": open_alerts,
+        "sandbox_runs_count": state.sandbox_runs_count.load(Ordering::Relaxed),
+        "proxy": crate::secretless_proxy::proxy_status_json(state),
         "posture": posture,
         "recent_alerts": sec.alerts.iter().rev().take(20).cloned().collect::<Vec<_>>(),
     })
@@ -253,6 +258,47 @@ pub fn eval_atomic_probe(state: &Arc<ControlState>, payload: &Value) -> Value {
                 std::process::id()
             };
             json!({"protected": is_protected_system_process(pid, self_pid, pname)})
+        }
+        "proxy_dest" => {
+            let host = payload.get("host").and_then(|v| v.as_str()).unwrap_or("");
+            let ips: Vec<IpAddr> = payload
+                .get("resolved_ips")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().and_then(|s| s.parse::<IpAddr>().ok()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let allow = ProxyPolicy::default().default_allow_domains;
+            match evaluate_proxy_destination(host, &ips, &allow) {
+                Ok(()) => json!({"allowed": true}),
+                Err(reason) => json!({"allowed": false, "reason": reason}),
+            }
+        }
+        "proxy_audience" => {
+            let target = payload.get("target_host").and_then(|v| v.as_str()).unwrap_or("");
+            let bound = payload.get("bound_host").and_then(|v| v.as_str()).unwrap_or("");
+            let placeholder = "ga_sl_v1_atomic000000000000";
+            let binding = ProxyBinding {
+                placeholder: placeholder.into(),
+                audience_host: bound.into(),
+                header_name: "Authorization".into(),
+                value_prefix: "Bearer ".into(),
+                secret_value: "atomic-dummy-secret-not-real".into(),
+            };
+            let mut hdrs = vec![("Authorization".into(), format!("Bearer {placeholder}"))];
+            match apply_audience_bound_secrets(target, &mut hdrs, &[binding]) {
+                Ok(n) => json!({"allowed": true, "substituted": n}),
+                Err(reason) => json!({"allowed": false, "reason": reason}),
+            }
+        }
+        "proxy_dlp" => {
+            let body = payload.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            match check_outbound_body_dlp(body, &[], &[]) {
+                Ok(()) => json!({"allowed": true}),
+                Err(reason) => json!({"allowed": false, "reason": reason}),
+            }
         }
         _ => json!({"error": "unknown probe kind"}),
     }

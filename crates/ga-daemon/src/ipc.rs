@@ -24,12 +24,15 @@ pub struct ControlState {
     pub autonomy_cfg: AutonomyConfig,
     pub control_token: String,
     pub security: Arc<Mutex<crate::security_sentinel::SecurityState>>,
+    pub secretless_proxy: Arc<Mutex<crate::secretless_proxy::SecretlessProxyState>>,
+    pub sandbox_runs_count: std::sync::atomic::AtomicU64,
 }
 
 impl ControlState {
     pub fn new(repo_root: &Path, data_dir: &Path) -> Self {
         let control_token = crate::ipc_auth::load_or_create_control_token(data_dir);
         let security = Arc::new(Mutex::new(crate::security_sentinel::SecurityState::new(data_dir)));
+        let secretless_proxy = Arc::new(Mutex::new(crate::secretless_proxy::SecretlessProxyState::default()));
         Self {
             halted: AtomicBool::new(false),
             repo_root: repo_root.to_path_buf(),
@@ -43,6 +46,8 @@ impl ControlState {
             autonomy_cfg: AutonomyConfig::default(),
             control_token,
             security,
+            secretless_proxy,
+            sandbox_runs_count: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }

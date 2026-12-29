@@ -203,7 +203,9 @@ async function refreshAll() {
     document.getElementById('secSummary').textContent =
       `Mode: ${sec.response_mode} | Defender: ${p.defender_enabled ? 'ON' : 'OFF'} | Firewall: ${p.firewall_all_enabled ? 'ON' : 'OFF'} | ` +
       `Canaries: ${sec.canaries_armed || 0} | Clipboard: ${sec.clipboard_active_now ? ('ON ' + (sec.clipboard_clear_after_secs || 60) + 's') : 'PAUSED'} ` +
-      `(cleared ${sec.clipboard_clears_count || 0}) | Open alerts: ${sec.open_alerts_count || 0}`;
+      `(cleared ${sec.clipboard_clears_count || 0}) | Open alerts: ${sec.open_alerts_count || 0}` +
+      (sec.proxy ? ` | Proxy(${sec.proxy.listen_addr}): bind=${sec.proxy.active_bindings_count} ok=${sec.proxy.allowed_count} blk=${sec.proxy.blocked_count}` : '') +
+      ` | Sandbox runs: ${sec.sandbox_runs_count || 0}`;
     const recs = p.hardening_recommendations || [];
     document.getElementById('secRecs').innerHTML = recs.length
       ? recs.map(r => `<div class="row"><span>${esc(r)}</span></div>`).join('') +
