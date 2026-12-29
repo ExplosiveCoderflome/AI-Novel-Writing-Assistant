@@ -416,5 +416,36 @@ pub fn run_security_rsi_script(state: &ControlState, dry_run: bool) -> Value {
             let _ = rec.append("security-rsi", "security_rsi_completed", "aegis_phase3", parsed.clone());
         }
     }
+    let _ = reload_ioc_feed_into_memory(state);
     parsed
+}
+
+/// Hot-reload Security-RSI `.ga-data/security_ioc_feed.json` into Sentinel & Secretless Proxy.
+pub fn reload_ioc_feed_into_memory(state: &ControlState) -> usize {
+    let Some(feed) = read_json_file(&state.data_dir.join("security_ioc_feed.json")) else {
+        return 0;
+    };
+    let domains: Vec<String> = feed
+        .get("blocked_domains")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = domains.len();
+    if let Ok(mut sec) = state.security.lock() {
+        for d in &domains {
+            sec.policy.known_bad_domains.insert(d.clone());
+        }
+    }
+    if let Ok(mut px) = state.secretless_proxy.lock() {
+        for d in &domains {
+            px.allow_domains.remove(d);
+            px.blocked_domains.insert(d.clone());
+        }
+    }
+    count
 }

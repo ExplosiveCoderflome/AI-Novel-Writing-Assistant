@@ -99,6 +99,15 @@ fn host_matches_allowlist(host: &str, allow_domains: &BTreeSet<String>) -> bool 
     false
 }
 
+/// Fail-closed check matching exact host or any subdomain against the Security-RSI IOC denylist.
+pub fn is_domain_blocked(host: &str, blocked_domains: &BTreeSet<String>) -> bool {
+    let clean = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if clean.is_empty() {
+        return false;
+    }
+    host_matches_allowlist(&clean, blocked_domains)
+}
+
 /// Fail-closed destination check: rejects malformed/IP literals, DNS-exfil names,
 /// non-allowlisted domains, empty DNS results, and any SSRF-blocked resolved IP.
 pub fn evaluate_proxy_destination(
@@ -294,5 +303,13 @@ mod tests {
         assert!(check_outbound_body_dlp("leak=sk-proj-1234567890abcdefghijklmnop", &hdrs, &[b.clone()]).is_err());
         assert!(check_outbound_body_dlp(&b.secret_value, &hdrs, &[b.clone()]).is_err());
         assert_eq!(scrub_secret_echo(&b.secret_value, &[b.clone()]), b.placeholder);
+    }
+
+    #[test]
+    fn ioc_denylist_blocks_exact_and_subdomains() {
+        let blocked: BTreeSet<String> = ["evil-dropper.xyz".to_string()].into_iter().collect();
+        assert!(is_domain_blocked("evil-dropper.xyz", &blocked));
+        assert!(is_domain_blocked("sub.evil-dropper.xyz", &blocked));
+        assert!(!is_domain_blocked("api.openai.com", &blocked));
     }
 }
