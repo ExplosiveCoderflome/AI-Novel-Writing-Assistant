@@ -334,6 +334,8 @@ export async function readCreativeIntent(
       source: "creative_intent",
       text,
       scope: "book" as const,
+      authority: "author_confirmed" as const,
+      confirmed: true,
     })),
     ...activeStageRedLines.map((text, idx) => ({
       id: `hard_stage_redline_${idx + 1}`,
@@ -341,6 +343,8 @@ export async function readCreativeIntent(
       source: "book_contract_stage",
       text,
       scope: "chapter" as const,
+      authority: "author_confirmed" as const,
+      confirmed: true,
     })),
     ...activeSteeringTexts.map((text, idx) => ({
       id: `hard_steering_${idx + 1}`,
@@ -348,6 +352,8 @@ export async function readCreativeIntent(
       source: "book_steering_directive",
       text,
       scope: "book" as const,
+      authority: "author_confirmed" as const,
+      confirmed: true,
     })),
     ...(endingDirection ? [{
       id: "mission_ending_direction",
@@ -355,6 +361,8 @@ export async function readCreativeIntent(
       source: endingDirectionSource,
       text: `全书终局方向：${endingDirection}`,
       scope: "book" as const,
+      authority: (endingDirectionSource === "book_goal" ? "author_confirmed" : "planned") as "author_confirmed" | "planned",
+      confirmed: endingDirectionSource === "book_goal",
     }] : []),
     ...volumeScopedRules.map((text, idx) => ({
       id: `mission_volume_${query.volumeOrder}_${idx + 1}`,
@@ -362,6 +370,8 @@ export async function readCreativeIntent(
       source: "volume_plan",
       text,
       scope: "volume" as const,
+      authority: "planned" as const,
+      confirmed: true,
     })),
     ...(novel.styleTone?.trim() ? [{
       id: "optional_style_tone",
@@ -369,6 +379,8 @@ export async function readCreativeIntent(
       source: "novel_style_tone",
       text: novel.styleTone.trim(),
       scope: "book" as const,
+      authority: "default_template" as const,
+      confirmed: false,
     }] : []),
   ];
 

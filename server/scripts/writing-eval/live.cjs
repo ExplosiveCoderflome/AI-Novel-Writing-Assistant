@@ -30,7 +30,7 @@ const {
 
 function printUsage() {
   const lines = [
-    "AI 小说写作助手 — 真实模型评测入口（支持 A / B / B0 / B1 / C / D / E 五路径与代表样本配对）",
+    "AI 小说写作助手 — 真实模型评测入口（支持 A / B / B0 / B1 / B2 / B3 / C / D / E 路径与代表样本配对）",
     "",
     "用法：",
     "  node scripts/writing-eval/live.cjs plan  [选项]   # 默认仅预演（0 外部调用）",
@@ -39,7 +39,7 @@ function printUsage() {
     "",
     "核心选项：",
     `  --case <E14|...>               样本编号（推荐代表样本：${REPRESENTATIVE_CODES.join(" / ")}，默认 E14）`,
-    "  --arms <A,B|B0,B1|B,C|B,D|B,E> 运行组别（可选 A/B/B0/B1/C/D/E，共享同一份总预算）",
+    "  --arms <A,B|B0,B1|B1,B2|B2,B3|B,C|B,D|B,E> 运行组别（可选 A/B/B0/B1/B2/B3/C/D/E，共享同一份总预算）",
     `  --ending-variant <variant>     结尾要求（可选：${Object.keys(ENDING_VARIANTS).join(" | ")}）`,
     "  --prose-budget <N>             D 组原文优先回读 Token 预算（默认 1800）",
     "  --e-selection <spec>           E 组作者择修模式（pending | keep_original | accept_all | indices:0,1，默认 pending）",
@@ -208,11 +208,11 @@ async function executeLiveCommand(config, deps = {}) {
       },
     };
 
-    // Order arms so upstream B/B1/B0 always executes before E when E is requested.
+    // Order arms so upstream B/B1/B2/B3/B0 always executes before E when E is requested.
     const orderedArms = config.arms.slice();
     if (orderedArms.includes("E")) {
       const idxE = orderedArms.indexOf("E");
-      const upstreamIdx = orderedArms.findIndex((a) => a === "B" || a === "B1" || a === "B0");
+      const upstreamIdx = orderedArms.findIndex((a) => ["B", "B1", "B2", "B3", "B0"].includes(a));
       if (upstreamIdx > idxE) {
         orderedArms.splice(idxE, 1);
         orderedArms.push("E");
@@ -252,7 +252,12 @@ async function executeLiveCommand(config, deps = {}) {
           localTransport: deps.localTransport,
         });
       } else if (arm === "E") {
-        const upstreamBResult = resultsByArm.get("B") || resultsByArm.get("B1") || resultsByArm.get("B0") || null;
+        const upstreamBResult = resultsByArm.get("B")
+          || resultsByArm.get("B1")
+          || resultsByArm.get("B2")
+          || resultsByArm.get("B3")
+          || resultsByArm.get("B0")
+          || null;
         result = await runArmEReaderRevision({
           db,
           fixture,
@@ -321,6 +326,7 @@ async function executeLiveCommand(config, deps = {}) {
       budgetSummary,
       arms: armResults.map((a) => ({
         arm: a.arm,
+        literaryConstraintProfile: a.literaryConstraintProfile || null,
         status: a.status,
         outcomeStatus: a.outcomeStatus,
         outcomeReason: a.outcomeReason,

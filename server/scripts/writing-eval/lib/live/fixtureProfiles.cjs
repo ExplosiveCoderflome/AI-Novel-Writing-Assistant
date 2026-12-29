@@ -2,7 +2,7 @@
 
 const { runCaseBusinessAssertions } = require("../caseAssertions.cjs");
 
-const REPRESENTATIVE_CODES = ["E01", "E10", "E12", "E13", "E14", "E15"];
+const REPRESENTATIVE_CODES = ["E01", "E05", "E10", "E12", "E13", "E14", "E15"];
 
 function getDefaultEndingVariantForCase(evalCode) {
   switch (evalCode) {
@@ -30,6 +30,21 @@ function buildRepresentativeCharacters(fixture) {
         development: "第2章已把生锈铜钥匙扔进护城河深处，不再幻想钥匙还在身边。",
         currentGoal: fixture.targetChapter.objective,
         currentState: "站在梅雨中的老屋门前，口袋里没有那把铜钥匙，准备记下门牌号明早去居委会查档案。",
+      },
+    ];
+  }
+
+  if (code === "E05") {
+    return [
+      {
+        id: `${fixture.novel.id}-char-shenyan`,
+        name: "沈砚",
+        role: "主角",
+        personality: "干练冷静、重效率、不做多余试探",
+        background: "在现代悬疑调查中负责核验与移交档案清单的关键经办人。",
+        development: "前两章已连续在深夜敲门收尾，本章改以白天咖啡馆清晰交接收束。",
+        currentGoal: fixture.targetChapter.objective,
+        currentState: "下午两点坐在咖啡馆靠窗木桌旁，手里拿着三份整理好的回执单。",
       },
     ];
   }
@@ -173,6 +188,14 @@ function getFixtureSceneMetadata(fixture, variant) {
       readerValue: "现实生活悬疑的克制质感与细节一致。",
     };
   }
+  if (code === "E05") {
+    return {
+      resistance: "白昼公开场合下需稳妥完成三份回执单核对签收，避免引来额外注目。",
+      turn: "对方逐页签收后约定下周二档案中心核对最后清单，以干净行动收束。",
+      emotionalShift: "从谨慎防备转为干脆利落的阶段落定。",
+      readerValue: "克制干净的叙事收束，不重复前两章深夜敲门套路。",
+    };
+  }
   if (code === "E10") {
     return {
       resistance: "母女刚争执完拉不下脸当面和解，谁也不肯先开口说软话。",
@@ -226,6 +249,7 @@ function getFixtureDistantQueries(fixture) {
   }
   if (fixture.evalCode === "E14") queries.push("修补受潮画册", "旧书店");
   if (fixture.evalCode === "E01") queries.push("铜钥匙", "护城河");
+  if (fixture.evalCode === "E05") queries.push("深夜敲门", "白天交接", "回执单");
   if (fixture.evalCode === "E10") queries.push("凉透的白饭", "不欢而散");
   if (fixture.evalCode === "E12") queries.push("假诏", "真诏", "东门", "西关");
   if (fixture.evalCode === "E13") queries.push("炼气七层", "破阵", "脱力");

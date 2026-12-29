@@ -17,7 +17,10 @@ export interface TieredCreativeConstraint {
   tier: CreativeConstraintTier;
   source: string;
   text: string;
-  scope?: "book" | "volume" | "chapter" | "scene";
+  scope?: "book" | "volume" | "chapter" | "scene" | "character";
+  authority?: "author_confirmed" | "prose_occurred" | "planned" | "default_template" | "model_inferred";
+  confirmed?: boolean;
+  expiresAtChapter?: number | null;
 }
 
 export interface NovelContextSourceRef {
