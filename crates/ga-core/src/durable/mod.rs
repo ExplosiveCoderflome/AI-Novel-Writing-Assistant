@@ -7,7 +7,9 @@
 //! No physical `DELETE` methods exist by constitutional design (Constitution 1).
 
 pub mod gates;
+pub mod job_runs;
 pub use gates::{AutonomyTarget, DecisionGate, InboxEvent, TaskStateCard};
+pub use job_runs::JobRunRecord;
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -172,6 +174,7 @@ impl DurableStore {
         )?;
         self.init_v11_gates_schema()?;
         self.init_v13_runtime_schema()?;
+        self.init_v157_job_runs_schema()?;
         Ok(())
     }
 

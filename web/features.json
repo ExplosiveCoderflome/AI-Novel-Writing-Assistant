@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.5.6",
+  "version": "v1.5.7",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -563,6 +563,34 @@
         "web/features.json",
         "docs/wiki/features.md",
         "scripts/sync_feature_catalog.py"
+      ]
+    },
+    {
+      "id": "periodic-jobs-inspector",
+      "category": "control",
+      "status": "active",
+      "since": "v1.5.7",
+      "name": "Periodic Tasks Directory & Execution History",
+      "name_zh": "定时任务与后台循环清单（可查内容和结果）",
+      "summary": "Lists every scheduled autonomy job and continuous background loop separately, backed by append-only SQLite job_runs history (with Flight Recorder/artifact fallback) so you can inspect what each task runs and its recent outputs.",
+      "summary_zh": "单独列出所有定时任务和后台常驻循环，并把每次运行的内容、耗时、状态和详细结果永久记下来，随时查看最近跑了什么、结果好不好。",
+      "how_to_use": "Send /jobs or '定时任务' or '查任务 <keyword/id>' in Telegram, click '⏱️ 定时任务' in the Control Room, or run ga-cli jobs [id].",
+      "how_to_use_zh": "Telegram 发「定时任务」看总览，或发「查任务 备份」看具体跑什么和最近结果；也可以在网页控制台点「⏱️ 定时任务」或「立即跑一次」。",
+      "triggers": [
+        "/jobs",
+        "定时任务",
+        "查任务 <词或ID>",
+        "ga-cli jobs",
+        "Web UI: 定时任务"
+      ],
+      "endpoints": [
+        "GET /jobs",
+        "GET /jobs/detail"
+      ],
+      "files": [
+        "crates/ga-core/src/durable/job_runs.rs",
+        "crates/ga-daemon/src/jobs_view.rs",
+        "services/ga-gateway/internal/telegram/commands_jobs.go"
       ]
     },
     {
