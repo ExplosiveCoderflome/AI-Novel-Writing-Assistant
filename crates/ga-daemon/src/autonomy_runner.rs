@@ -374,6 +374,54 @@ pub fn run_target_cycle_with_source(
             let _ = store.mark_target_run(&target.id, now, &run_status, None);
             parsed
         }
+        "z_cache_sync" => {
+            let script = state.repo_root.join(
+                cfg_val
+                    .get("script")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/sync_z_cache.ps1"),
+            );
+            let mut ps_args = vec![
+                "-ExecutionPolicy".into(),
+                "Bypass".into(),
+                "-File".into(),
+                script.to_string_lossy().to_string(),
+            ];
+            if dry_run {
+                ps_args.push("-DryRun".into());
+            }
+            let parsed: Value = match std::process::Command::new("powershell")
+                .args(&ps_args)
+                .current_dir(&state.repo_root)
+                .output()
+            {
+                Ok(out) => {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                        json!({"ok": out.status.success(), "exit_code": out.status.code()})
+                    })
+                }
+                Err(e) => json!({"ok": false, "error": e.to_string()}),
+            };
+            let z_online = parsed.get("z_online").and_then(|v| v.as_bool()).unwrap_or(false);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if !z_online {
+                "offline_skipped"
+            } else if ok {
+                "ok"
+            } else {
+                "error"
+            }
+            .into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(target_id, "z_cache_sync_completed", "autonomy", parsed.clone());
+                }
+            }
+            parsed
+        }
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
             let err_msg = format!("unsupported target kind: {other}");

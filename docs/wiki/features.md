@@ -8,7 +8,7 @@
 - **Catalog Version**: `v1.7.0`
 - **Last Updated**: `2026-12-29`
 - **Categories**: `8`
-- **Features**: `30` total (`29` active, `1` standby)
+- **Features**: `31` total (`30` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -137,6 +137,7 @@
 | **Three Fail-Closed Constitutional Walls** | Active | `v1.0` | Deterministic Rust guards enforced outside LLMs: (1) Zero Deletion (append-only + archive/supersede), (2) Zero Payment/Finance Isolation, (3) Read-Only Social Observer & Email Drafter. Any error or ambiguity fails closed. | Always enforced automatically on autonomous targets, shell guards, and outbound relays. | `crates/ga-core/src/constitution/mod.rs`, `crates/ga-core/src/scope_guard/mod.rs` |
 | **SHA-256 Hash-Chained Flight Recorder** | Active | `v1.0` | Records every control action, gate decision, relay, and security event in an append-only SHA-256 hash-chained JSONL ledger so tampering breaks verification immediately. | Inspect recent entries in the Web Control Room or run ga-cli trace / ga-cli verify-log .ga-data/flight_recorder.jsonl. | `GET /trace`, `crates/ga-core/src/ledger/mod.rs` |
 | **Encrypted Google Drive Cold Backup & Recovery** | Active | `v1.1` | Compresses (zstd) and encrypts (AES-256-GCM) databases and logs into .gabak archives on Google Drive while strictly excluding secrets (control.token, backup.key, approval_hmac.key, vault_map*). Includes offline key export and restore CLI. | Runs daily (daily-cold-backup). Trigger now with /backup in Telegram or 'Run Backup Now' in Web UI. Recover using ga-daemon backup-export-key / backup-restore. | `GET /backup/status`, `POST /backup/run`, `crates/ga-daemon/src/backup.rs` |
+| **Z-Drive Offline Local Cache & QA M5 Sync** | Active | `v1.7.2` | Non-destructively caches all 22 Z:\ SMB share directories into C:\Users\lilin\z-cache\repos\ and keeps C:\Users\lilin\qa synced to QA M5 (rebuilding local relman.exe and testagent.exe). Automatically runs every 4 hours with a 2-second offline skip. | Automatic every 4 hours (z-drive-cache-sync). Run scripts/sync_z_cache.ps1 -Status to inspect cache state or -RebuildQA to rebuild local relman/testagent binaries. | `GET /jobs/detail?id=z-drive-cache-sync`, `scripts/sync_z_cache.ps1`, `crates/ga-daemon/src/odco_client.rs` |
 
 ### 7. Autonomous Evolution & Remote Node
 

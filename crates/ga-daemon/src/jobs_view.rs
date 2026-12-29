@@ -119,6 +119,13 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             what_it_runs: "Runs my-agent-brain `brain.py dream` for daily AutoDream consolidation across genes and skills.",
             script_or_module: "scripts/ga_brain_bridge.py dream".into(),
         },
+        "z_cache_sync" => KindDescriptor {
+            title_zh: "Z 盘项目与工具本机缓存同步",
+            title: "Z-Drive Local Cache Sync",
+            what_it_runs_zh: "检测到 Windows 笔记本共享盘 Z:\\ 在线时（离线 2 秒快速跳过），非破坏增量同步全部仓库与 QA 工具到 C:\\Users\\lilin\\z-cache 和 C:\\Users\\lilin\\qa（绝不删除旧文件）。",
+            what_it_runs: "Non-destructively syncs all Z:\\ repos and QA tooling to C:\\Users\\lilin\\z-cache and C:\\Users\\lilin\\qa when online (<2s offline skip; zero deletion).",
+            script_or_module: script_from_cfg("scripts/sync_z_cache.ps1"),
+        },
         other => KindDescriptor {
             title_zh: "自定义定时任务",
             title: "Custom Scheduled Job",
@@ -240,6 +247,16 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
             let ver = outcome.get("manifest_version").and_then(|v| v.as_u64()).unwrap_or(0);
             let pend = outcome.get("pending_proposals").and_then(|v| v.as_u64()).unwrap_or(0);
             format!("大脑每日 Dream 整合完成（v{ver}），待审提案 {pend} 条。")
+        }
+        "z_cache_sync" => {
+            if !outcome.get("z_online").and_then(|v| v.as_bool()).unwrap_or(true) {
+                "Z 盘当前离线，已快速跳过（继续使用本机缓存）。".into()
+            } else {
+                let synced = outcome.get("repos_synced").and_then(|v| v.as_u64()).unwrap_or(0);
+                let failed = outcome.get("repos_failed").and_then(|v| v.as_u64()).unwrap_or(0);
+                let qa_m5 = outcome.get("qa_m5_ready").and_then(|v| v.as_bool()).unwrap_or(false);
+                format!("已同步 Z 盘目录 {synced} 个（失败 {failed}），本机 QA M5={qa_m5}。")
+            }
         }
         _ => format!("执行完成（状态：{status}）。"),
     }

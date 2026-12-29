@@ -205,6 +205,21 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
                 .map_err(|e| e.to_string())?;
         }
     }
+    if !has_id("z-drive-cache-sync") {
+        store
+            .upsert_autonomy_target(
+                "z-drive-cache-sync",
+                "z_cache_sync",
+                &json!({
+                    "script": "scripts/sync_z_cache.ps1",
+                    "cache_root": r"C:\Users\lilin\z-cache"
+                })
+                .to_string(),
+                true,
+                14_400,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
