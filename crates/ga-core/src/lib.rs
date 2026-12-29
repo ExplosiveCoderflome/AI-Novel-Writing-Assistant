@@ -17,6 +17,7 @@ pub mod privacy;
 pub mod rsi;
 pub mod sandbox;
 pub mod scope_guard;
+pub mod security;
 
 pub use constitution::{
     ActionRequest, ActionVerdict, ApprovalToken, ConstitutionGate, ConstitutionalRule,
