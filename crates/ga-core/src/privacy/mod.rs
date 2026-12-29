@@ -223,8 +223,55 @@ impl VaultMap {
         }
         out.push_str(&text[cursor..]);
 
+        // Pass 2: Global vault consistency sweep so duplicate/case-variant occurrences of any
+        // entity already captured in Pass 1 (e.g. repeated across L2 context and user message)
+        // are replaced with the same placeholder before Egress DLP runs.
+        let mut sweep_pairs: Vec<(String, String)> = self
+            .token_to_plain
+            .iter()
+            .filter_map(|(tok, plain)| {
+                let trimmed = plain.trim();
+                if trimmed.len() >= 3 && !trimmed.contains("«ENT_") {
+                    Some((trimmed.to_string(), tok.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        sweep_pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.1.cmp(&b.1)));
+        let mut extra_replacements = 0usize;
+        if !sweep_pairs.is_empty() {
+            let patterns: Vec<&str> = sweep_pairs.iter().map(|(p, _)| p.as_str()).collect();
+            let tokens: Vec<&str> = sweep_pairs.iter().map(|(_, t)| t.as_str()).collect();
+            if let Ok(ac) = AhoCorasickBuilder::new()
+                .ascii_case_insensitive(true)
+                .match_kind(MatchKind::LeftmostLongest)
+                .build(&patterns)
+            {
+                let placeholder_ranges = find_placeholder_ranges(&out);
+                let mut swept = String::with_capacity(out.len());
+                let mut sc = 0usize;
+                for m in ac.find_iter(&out) {
+                    let overlaps_placeholder = placeholder_ranges
+                        .iter()
+                        .any(|&(ps, pe)| m.start() < pe && m.end() > ps);
+                    if overlaps_placeholder {
+                        continue;
+                    }
+                    swept.push_str(&out[sc..m.start()]);
+                    swept.push_str(tokens[m.pattern().as_usize()]);
+                    sc = m.end();
+                    extra_replacements += 1;
+                }
+                if extra_replacements > 0 {
+                    swept.push_str(&out[sc..]);
+                    out = swept;
+                }
+            }
+        }
+
         let report = RedactionReport {
-            total_replacements: selected.len(),
+            total_replacements: selected.len() + extra_replacements,
             unique_entities: self.len(),
             exempt_preserved,
             ac_hits,
@@ -315,6 +362,41 @@ impl VaultMap {
     }
 }
 
+/// Locate all `«ENT_...»` placeholder byte ranges inside `text`.
+fn find_placeholder_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut offset = 0usize;
+    while let Some(rel_start) = text[offset..].find("«ENT_") {
+        let start = offset + rel_start;
+        if let Some(rel_end) = text[start..].find('»') {
+            let end = start + rel_end + '»'.len_utf8();
+            ranges.push((start, end));
+            offset = end;
+        } else {
+            break;
+        }
+    }
+    ranges
+}
+
+/// Strip `«ENT_...»` placeholder tokens so vaulted short words (e.g. `"ent"`) never
+/// false-match the placeholder syntax itself during Egress DLP checks.
+fn strip_placeholder_tokens(text: &str) -> String {
+    let ranges = find_placeholder_ranges(text);
+    if ranges.is_empty() {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (s, e) in ranges {
+        out.push_str(&text[cursor..s]);
+        out.push(' ');
+        cursor = e;
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
 /// Fail-Closed Egress DLP gate scanning outbound text before it may reach any online model.
 pub fn egress_dlp_check(
     outbound_text: &str,
@@ -323,10 +405,11 @@ pub fn egress_dlp_check(
 ) -> Result<(), Vec<DlpViolation>> {
     let mut violations = Vec::new();
     let lower = outbound_text.to_ascii_lowercase();
+    let scrubbed_for_vault_check = strip_placeholder_tokens(outbound_text).to_ascii_lowercase();
 
     for plain in vault.plaintexts() {
         let p_trim = plain.trim();
-        if p_trim.len() >= 3 && lower.contains(&p_trim.to_ascii_lowercase()) {
+        if p_trim.len() >= 3 && scrubbed_for_vault_check.contains(&p_trim.to_ascii_lowercase()) {
             violations.push(DlpViolation {
                 kind: "vault_plaintext_leak".into(),
                 detail: format!("redacted entity length={} leaked outbound", p_trim.len()),
@@ -553,5 +636,29 @@ mod tests {
         assert!(!redacted.contains("Z:\\ca-ts\\secret.pptx"));
         assert!(!redacted.contains("Z:/tra/out.xlsx"));
         assert!(egress_dlp_check(&redacted, &vault, &[]).is_ok());
+    }
+
+    #[test]
+    fn redact_with_spans_sweeps_duplicate_occurrences_for_egress_dlp() {
+        let mut vault = VaultMap::new();
+        let text = "Project AlphaSecret in L2 context ... Analyze alphasecret and Z:/ca-ts/secret.pptx";
+        let start = text.find("AlphaSecret").unwrap();
+        let span = ExternalSpan {
+            start: text[..start].chars().count(),
+            end: text[..start].chars().count() + "AlphaSecret".chars().count(),
+            entity_type: "CUSTOM".into(),
+            score: 0.95,
+            text: "AlphaSecret".into(),
+        };
+        let (redacted, rep) = vault.redact_with_spans(text, &[span], &[]);
+        assert!(!redacted.to_ascii_lowercase().contains("alphasecret"));
+        assert!(!redacted.contains("Z:/ca-ts/secret.pptx"));
+        assert!(rep.total_replacements >= 3);
+        assert!(egress_dlp_check(&redacted, &vault, &[]).is_ok());
+
+        let restored = vault.restore_tokens(&redacted);
+        assert!(restored.restored_text.contains("AlphaSecret"));
+        assert!(restored.restored_text.contains("Z:/ca-ts/secret.pptx"));
+        assert!(restored.unresolved_tokens.is_empty());
     }
 }

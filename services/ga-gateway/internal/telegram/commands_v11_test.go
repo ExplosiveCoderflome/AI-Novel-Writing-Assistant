@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -33,7 +35,17 @@ func TestV11CommandsAndOwnerOnlyFlow(t *testing.T) {
 	}))
 	defer mockDaemon.Close()
 
+	const obsToken = "tg-test-local-token"
+	var obsGotToken string
 	mockObs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		obsGotToken = r.Header.Get("X-GA-Token")
+		mu.Unlock()
+		if obsGotToken != obsToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"missing token"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"digest":"Brief: 1 item"}`))
 	}))
 	defer mockObs.Close()
@@ -50,13 +62,18 @@ func TestV11CommandsAndOwnerOnlyFlow(t *testing.T) {
 	}))
 	defer mockTG.Close()
 
+	dataDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dataDir, "control.token"), []byte(obsToken), 0o600); err != nil {
+		t.Fatalf("write control.token: %v", err)
+	}
+
 	cli := NewClient(Config{
 		BotToken:     "tok",
 		OwnerChatID:  42,
 		APIBaseURL:   mockTG.URL,
 		DaemonAddr:   mockDaemon.URL,
 		ObserverAddr: mockObs.URL,
-		DataDir:      t.TempDir(),
+		DataDir:      dataDir,
 	})
 
 	for _, text := range []string{
@@ -76,6 +93,9 @@ func TestV11CommandsAndOwnerOnlyFlow(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
+	if obsGotToken != obsToken {
+		t.Fatalf("expected observer GET /brief to carry X-GA-Token %q, got %q", obsToken, obsGotToken)
+	}
 	joined := strings.Join(sent, "\n---\n")
 	for _, expect := range []string{"Harness Notes", "gate-abc -> approved", "VaultExcluded=true", "Brief: 1 item"} {
 		if !strings.Contains(joined, expect) {
