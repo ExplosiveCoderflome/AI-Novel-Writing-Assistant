@@ -173,6 +173,35 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if crate::brain_bridge::brain_repo_exists(None) {
+        if !has_id("brain-sync-distill") {
+            store
+                .upsert_autonomy_target(
+                    "brain-sync-distill",
+                    "brain_sync",
+                    &json!({
+                        "brain_root": crate::brain_bridge::DEFAULT_BRAIN_ROOT,
+                        "quiet_start_hour": 23,
+                        "quiet_end_hour": 8
+                    })
+                    .to_string(),
+                    true,
+                    14_400,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        if !has_id("brain-daily-dream") {
+            store
+                .upsert_autonomy_target(
+                    "brain-daily-dream",
+                    "brain_dream",
+                    &json!({"brain_root": crate::brain_bridge::DEFAULT_BRAIN_ROOT}).to_string(),
+                    true,
+                    86_400,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+    }
     Ok(())
 }
 
@@ -292,7 +321,9 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
                 && (t.kind == "cold_backup"
                     || t.kind == "daily_brief"
                     || t.kind == "web_kb_curator"
-                    || t.kind == "knowledge_rsi")
+                    || t.kind == "knowledge_rsi"
+                    || t.kind == "brain_sync"
+                    || t.kind == "brain_dream")
             {
                 let _ = store.mark_target_run(&t.id, now, "scheduled", None);
                 continue;
@@ -483,6 +514,14 @@ pub fn run_target_cycle_with_source(
             } else {
                 None
             };
+            let brain_core_dir = Path::new(crate::brain_bridge::DEFAULT_BRAIN_ROOT).join("core");
+            let brain_kb_stats = if !dry_run && brain_core_dir.is_dir() {
+                ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                    .and_then(|idx| idx.sync_markdown_root_with_prefix(&brain_core_dir, "brain/"))
+                    .ok()
+            } else {
+                None
+            };
             let compacted_vaults = if dry_run {
                 0
             } else {
@@ -493,6 +532,7 @@ pub fn run_target_cycle_with_source(
                 "consolidated_lessons": consolidated,
                 "compacted_vault_maps": compacted_vaults,
                 "kb_sync": kb_stats,
+                "brain_kb_sync": brain_kb_stats,
             });
             let _ = store.mark_target_run(&target.id, now, "ok", None);
             let _lg = state.ledger_lock.lock();
@@ -652,6 +692,20 @@ pub fn run_target_cycle_with_source(
         }
         "security_rsi" => {
             let parsed = crate::security_ops::run_security_rsi_script(state, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        "brain_sync" => {
+            let parsed = crate::brain_bridge::run_brain_sync_job(state, &cfg_val, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        "brain_dream" => {
+            let parsed = crate::brain_bridge::run_brain_dream_job(state, &cfg_val, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
             let _ = store.mark_target_run(&target.id, now, &run_status, None);

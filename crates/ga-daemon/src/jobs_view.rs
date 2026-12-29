@@ -105,6 +105,20 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             what_it_runs: "Refreshes public hostile C2 IP feeds, gates promotion with the 20/20 atomic red-team suite, hot-reloads Sentinel/Proxy IOCs, and emits a weekly digest.",
             script_or_module: script_from_cfg("scripts/ga_security_rsi.py"),
         },
+        "brain_sync" => KindDescriptor {
+            title_zh: "跨机大脑（my-agent-brain）同步与提炼",
+            title: "my-agent-brain Sync & Distill",
+            what_it_runs_zh: "调用 C:\\Users\\lilin\\my-agent-brain 的 brain.py sync，跨 3 台机器做 P2P 同步、会话增量提炼 Skills/规则并检测冲突，有新提案或节点告警时推到 Telegram 一键审批。",
+            what_it_runs: "Runs my-agent-brain `brain.py sync` for P2P sync, incremental cross-agent session distillation, and conflict detection, surfacing new proposals and peer alerts to Telegram.",
+            script_or_module: "scripts/ga_brain_bridge.py sync".into(),
+        },
+        "brain_dream" => KindDescriptor {
+            title_zh: "跨机大脑每日 Dream 整合复盘",
+            title: "my-agent-brain Daily Dream",
+            what_it_runs_zh: "调用 brain.py dream 执行每日整合巩固，把分散的规则与技能经验压缩沉淀到 genes/causal_state。",
+            what_it_runs: "Runs my-agent-brain `brain.py dream` for daily AutoDream consolidation across genes and skills.",
+            script_or_module: "scripts/ga_brain_bridge.py dream".into(),
+        },
         other => KindDescriptor {
             title_zh: "自定义定时任务",
             title: "Custom Scheduled Job",
@@ -169,7 +183,15 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
             let decayed = outcome.get("decayed_issues").and_then(|v| v.as_u64()).unwrap_or(0);
             let cons = outcome.get("consolidated_lessons").and_then(|v| v.as_u64()).unwrap_or(0);
             let vaults = outcome.get("compacted_vault_maps").and_then(|v| v.as_u64()).unwrap_or(0);
-            format!("衰减过期项 {decayed} 个，合并重复经验 {cons} 条，归档旧映射表 {vaults} 个。")
+            let brain_idx = outcome
+                .get("brain_kb_sync")
+                .and_then(|b| b.get("indexed_this_run"))
+                .and_then(|v| v.as_u64());
+            if let Some(bi) = brain_idx {
+                format!("衰减 {decayed} 个，合并经验 {cons} 条，归档旧映射表 {vaults} 个，新增索引大脑规则/技能 {bi} 篇。")
+            } else {
+                format!("衰减过期项 {decayed} 个，合并重复经验 {cons} 条，归档旧映射表 {vaults} 个。")
+            }
         }
         "daily_brief" => {
             let sent = outcome.get("sent").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -207,6 +229,17 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
         "knowledge_rsi" => {
             let ok = outcome.get("ok").and_then(|v| v.as_bool()).unwrap_or(status == "ok");
             format!("知识库周度复盘完成（状态：{}）。", if ok { "正常" } else { status })
+        }
+        "brain_sync" => {
+            let ver = outcome.get("manifest_version").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pend = outcome.get("pending_proposals").and_then(|v| v.as_u64()).unwrap_or(0);
+            let alerts = outcome.get("peer_alerts").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+            format!("大脑同步完成（v{ver}）：待审提案 {pend} 条，节点提醒 {alerts} 条。")
+        }
+        "brain_dream" => {
+            let ver = outcome.get("manifest_version").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pend = outcome.get("pending_proposals").and_then(|v| v.as_u64()).unwrap_or(0);
+            format!("大脑每日 Dream 整合完成（v{ver}），待审提案 {pend} 条。")
         }
         _ => format!("执行完成（状态：{status}）。"),
     }

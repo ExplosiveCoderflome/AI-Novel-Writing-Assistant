@@ -3,6 +3,7 @@
 mod autonomy;
 mod autonomy_evolve;
 mod backup;
+mod brain_bridge;
 mod cage;
 mod capability_bus;
 mod context_manager;

@@ -351,6 +351,25 @@ pub fn try_handle_v11(
             200,
             crate::jobs_view::build_jobs_overview(state, query),
         )),
+        ("GET", "/brain/status") => Some(write_json(
+            stream,
+            200,
+            crate::brain_bridge::get_brain_status(state),
+        )),
+        ("POST", "/brain/review") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match crate::brain_bridge::handle_brain_review(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err(e) => Some(write_json(stream, 400, json!({"error": e}))),
+            }
+        }
+        ("POST", "/brain/export-lesson") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match crate::brain_bridge::handle_brain_export_lesson(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err(e) => Some(write_json(stream, 400, json!({"error": e}))),
+            }
+        }
         ("GET", "/jobs/detail") => {
             let id = query_param(query, "id").unwrap_or_default();
             if id.trim().is_empty() {
