@@ -1,4 +1,9 @@
 import { classifyProviderChange } from "../services/settings/ProviderChange";
+import {
+  providerBaseUrlKeyRequiredError,
+  providerGuardFallbackBaseUrl,
+  sameProviderBaseUrl,
+} from "../services/settings/ProviderBaseUrlGuard";
 import { registerInvocationHistoryRoutes } from "./settings/invocationHistoryRoutes";
 import { registerModelCompatibilityRoutes } from "../llm/compatibility/http";
 import { probeIfEnabled } from "../llm/compatibility/probing";
@@ -701,6 +706,14 @@ router.put(
       }
 
       const nextKey = normalizeOptionalText(body.key) ?? normalizeOptionalText(existingRecord?.key);
+      if (
+        normalizeOptionalText(existingRecord?.key)
+        && body.baseURL !== undefined
+        && normalizeOptionalText(body.key) === undefined
+        && !sameProviderBaseUrl(existingRecord?.baseURL, body.baseURL, providerGuardFallbackBaseUrl(provider))
+      ) {
+        throw providerBaseUrlKeyRequiredError();
+      }
       const envKey = getProviderEnvApiKey(provider);
       const effectiveKey = nextKey ?? envKey;
       const nextModel = normalizeOptionalText(body.model) ?? normalizeOptionalText(existingRecord?.model);

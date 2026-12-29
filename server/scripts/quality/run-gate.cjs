@@ -62,6 +62,7 @@ const tests = [
   "tests/structuredInvoke.test.js",
   "tests/onboardingServices.test.js",
   "tests/providerLifecycle.test.js",
+  "tests/providerBaseUrlKeyGuard.test.js",
   "tests/settingsImageGeneration.test.js",
   "tests/novelThemeWorldGeneration.test.js",
   "tests/production/application/livePromptRunnerMetadata.test.js",

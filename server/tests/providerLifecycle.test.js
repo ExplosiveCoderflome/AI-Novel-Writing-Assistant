@@ -197,7 +197,7 @@ test('#612 local changes and removal do not refresh; remote errors keep save suc
     assert.deepEqual((await put(body)).warnings, []);
   }
   assert.equal(refresh.mock.callCount(), 0);
-  for (const body of [{ key: 'changed' }, { baseURL: 'https://new.invalid/v1' }, { refreshModels: true }]) {
+  for (const body of [{ key: 'changed' }, { baseURL: 'https://new.invalid/v1', key: 'changed-2' }, { refreshModels: true }]) {
     const result = await put(body);
     assert.match(result.uiMessage.key, /:modelManagement.saved$/);
     assert.equal(result.warnings.length, 1);

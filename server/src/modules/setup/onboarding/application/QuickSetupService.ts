@@ -33,6 +33,11 @@ import {
   saveLLMSelectionSettings,
 } from "../../../../services/settings/LLMSelectionSettingsService";
 import { saveProviderRequestProtocol } from "../../../../services/settings/ProviderProtocolSettingsService";
+import {
+  normalizeOptionalProviderText,
+  providerBaseUrlKeyRequiredError,
+  sameProviderBaseUrl,
+} from "../../../../services/settings/ProviderBaseUrlGuard";
 import { secretStore } from "../../../../services/settings/secretStore";
 
 const ROUTE_TEMPERATURES: Record<ModelRouteTaskType, number> = {
@@ -235,6 +240,18 @@ export async function completeQuickSetup(
   const baseURL = normalizeOptionalText(input.baseURL)
     ?? resolvedInput.existingBaseURL
     ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined);
+  if (
+    resolvedInput.existingKey
+    && normalizeOptionalProviderText(input.baseURL)
+    && normalizeOptionalProviderText(input.apiKey) === undefined
+    && !sameProviderBaseUrl(
+      resolvedInput.existingBaseURL,
+      input.baseURL,
+      isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined,
+    )
+  ) {
+    throw providerBaseUrlKeyRequiredError();
+  }
   if (!model) {
     throw new AppError("请选择或填写一个文本模型。", 400, { uiMessage: { key: "serviceErrors:chooseOrEnterATextModel" } });
   }

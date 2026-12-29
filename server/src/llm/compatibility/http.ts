@@ -5,6 +5,13 @@ import { resolveLLMClientOptions } from "../factory";
 import { capabilityProfileSchema } from "./profile";
 import { clearCapabilityOverride, loadCapability, saveCapability } from "./store";
 import { autoProbeEnabled, setAutoProbe, probeStatus, startProbe } from "./probe";
+import {
+  loadProviderBaseUrlGuardRecord,
+  providerBaseUrlKeyRequiredError,
+  providerGuardEffectiveKey,
+  providerGuardFallbackBaseUrl,
+  sameProviderBaseUrl,
+} from "../../services/settings/ProviderBaseUrlGuard";
 import { validate } from "../../middleware/validate";
 
 const params = z.object({ provider: llmProviderSchema });
@@ -22,6 +29,16 @@ export function registerModelCompatibilityRoutes(router: Router): void {
     try {
       const provider = params.parse(req.params).provider;
       const input = body.parse(req.body);
+      if (input.baseURL !== undefined) {
+        const guardRecord = await loadProviderBaseUrlGuardRecord(provider);
+        const existingKey = providerGuardEffectiveKey(provider, guardRecord?.key);
+        if (
+          existingKey
+          && !sameProviderBaseUrl(guardRecord?.baseURL, input.baseURL, providerGuardFallbackBaseUrl(provider))
+        ) {
+          throw providerBaseUrlKeyRequiredError();
+        }
+      }
       const resolved = await resolveLLMClientOptions(provider, { model: input.model, baseURL: input.baseURL });
       await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL }, input.allowNetwork);
       res.status(202).json({ success: true, data: { state: "running" } });
