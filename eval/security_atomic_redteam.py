@@ -221,6 +221,32 @@ def main() -> int:
                 }),
             ),
         ),
+        (
+            "outbound_windowsapps_and_webview_no_fp",
+            lambda: (lambda wa, wv, unk: (wa[1].get("flagged") is False and wv[1].get("flagged") is False and unk[1].get("flagged") is True, {"wa": wa[1], "wv": wv[1], "unk": unk[1]}))(
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "WhatsApp.Root.exe",
+                    "exe_path": r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop\WhatsApp.Root.exe",
+                    "cmdline": "WhatsApp.Root.exe",
+                    "remote_ip": "57.144.151.32", "remote_port": 443, "is_first_seen": True,
+                }),
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "msedgewebview2.exe",
+                    "exe_path": r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe",
+                    "cmdline": "msedgewebview2.exe",
+                    "remote_ip": "157.240.15.60", "remote_port": 443, "is_first_seen": True,
+                }),
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "outbound",
+                    "proc_name": "drop.exe",
+                    "exe_path": r"C:\Users\lilin\AppData\Roaming\mystery\drop.exe",
+                    "cmdline": "drop.exe",
+                    "remote_ip": "203.0.113.99", "remote_port": 443, "is_first_seen": True,
+                }),
+            ),
+        ),
     ]
 
     passed = 0

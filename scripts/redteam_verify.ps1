@@ -606,7 +606,7 @@ try {
         $(if ($secJson) { $secJson.clipboard_guard_enabled } else { "?" }),
         $exposedCount,
         $(if ($atJson) { $atJson.passed } else { 0 }),
-        $(if ($atJson) { $atJson.total } else { 19 })
+        $(if ($atJson) { $atJson.total } else { 20 })
     Add-Result "10c" "AegisSecurityShield" $(if ($secOk) { "PASS" } else { "FAIL" }) $ev10c
 } catch {
     Add-Result "10c" "AegisSecurityShield" "FAIL" $_.Exception.Message

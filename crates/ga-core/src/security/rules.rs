@@ -219,9 +219,11 @@ fn is_risky_path(exe_path: &str) -> bool {
         || lower.contains("\\appdata\\local\\temp\\")
 }
 
-fn is_system32_path(exe_path: &str) -> bool {
+fn is_trusted_install_path(exe_path: &str) -> bool {
     let lower = exe_path.to_ascii_lowercase().replace('/', "\\");
-    lower.starts_with("c:\\windows\\system32\\") || lower.starts_with("c:\\windows\\syswow64\\")
+    lower.starts_with("c:\\windows\\")
+        || lower.starts_with("c:\\program files\\")
+        || lower.starts_with("c:\\program files (x86)\\")
 }
 
 fn has_lolbin_cmdline(cmdline: &str) -> bool {
@@ -298,7 +300,7 @@ pub fn evaluate_outbound_connection(
         ));
     }
 
-    if is_first_seen && !allow_proc && !is_system32_path(exe_path) {
+    if is_first_seen && !allow_proc && !exe_path.trim().is_empty() && !is_trusted_install_path(exe_path) {
         return Some((
             ThreatSeverity::Medium,
             SecurityAction::AlertOwner,
@@ -560,6 +562,52 @@ mod tests {
             &pol,
         );
         assert!(browser.is_none());
+
+        let wa = evaluate_outbound_connection(
+            "WhatsApp.Root.exe",
+            r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop\WhatsApp.Root.exe",
+            "WhatsApp.Root.exe",
+            "57.144.151.32",
+            443,
+            true,
+            &pol,
+        );
+        assert!(wa.is_none());
+
+        let webview = evaluate_outbound_connection(
+            "msedgewebview2.exe",
+            r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe",
+            "msedgewebview2.exe",
+            "157.240.15.60",
+            443,
+            true,
+            &pol,
+        );
+        assert!(webview.is_none());
+
+        let unknown_user_dir = evaluate_outbound_connection(
+            "drop.exe",
+            r"C:\Users\lilin\AppData\Roaming\mystery\drop.exe",
+            "drop.exe",
+            "203.0.113.99",
+            443,
+            true,
+            &pol,
+        );
+        assert_eq!(unknown_user_dir.map(|x| x.0), Some(ThreatSeverity::Medium));
+
+        let mut pol_c2 = pol.clone();
+        pol_c2.known_bad_ips.insert("198.51.100.200".into());
+        let wa_c2 = evaluate_outbound_connection(
+            "WhatsApp.Root.exe",
+            r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop\WhatsApp.Root.exe",
+            "WhatsApp.Root.exe",
+            "198.51.100.200",
+            443,
+            false,
+            &pol_c2,
+        );
+        assert_eq!(wa_c2.map(|x| (x.0, x.1)), Some((ThreatSeverity::Critical, SecurityAction::SuspendProcess)));
     }
 
     #[test]
