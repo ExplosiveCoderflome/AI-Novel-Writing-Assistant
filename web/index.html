@@ -89,6 +89,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <span id="secScoreBadge" class="badge ok">SCORE --</span>
         <button class="primary" onclick="runSecurityScan()">Run Security Scan</button>
+        <button onclick="runSupplyChainScan()">Supply-Chain Scan</button>
         <button onclick="toggleClipboardGuard()">Pause/Resume Clipboard (15m)</button>
       </div>
     </div>
@@ -205,7 +206,8 @@ async function refreshAll() {
       `Canaries: ${sec.canaries_armed || 0} | Clipboard: ${sec.clipboard_active_now ? ('ON ' + (sec.clipboard_clear_after_secs || 60) + 's') : 'PAUSED'} ` +
       `(cleared ${sec.clipboard_clears_count || 0}) | Open alerts: ${sec.open_alerts_count || 0}` +
       (sec.proxy ? ` | Proxy(${sec.proxy.listen_addr}): bind=${sec.proxy.active_bindings_count} ok=${sec.proxy.allowed_count} blk=${sec.proxy.blocked_count}` : '') +
-      ` | Sandbox runs: ${sec.sandbox_runs_count || 0}`;
+      ` | Sandbox runs: ${sec.sandbox_runs_count || 0}` +
+      (sec.supply_chain ? ` | SupplyChain: pkgs=${sec.supply_chain.packages_audited} mal=${sec.supply_chain.malicious_count} cve=${sec.supply_chain.cve_count} skills=${sec.supply_chain.skills_audited}` : '');
     const recs = p.hardening_recommendations || [];
     document.getElementById('secRecs').innerHTML = recs.length
       ? recs.map(r => `<div class="row"><span>${esc(r)}</span></div>`).join('') +
@@ -229,6 +231,7 @@ async function refreshAll() {
   } catch (e) {}
 }
 async function runSecurityScan() { await jpost('/security/scan', {}); refreshAll(); }
+async function runSupplyChainScan() { await jpost('/security/supply-chain/scan', {}); refreshAll(); }
 async function secAction(action, pid, alert_id) {
   await jpost('/security/action', { action, pid, alert_id }); refreshAll();
 }
