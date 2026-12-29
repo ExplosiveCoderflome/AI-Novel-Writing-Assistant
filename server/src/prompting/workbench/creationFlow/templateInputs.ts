@@ -62,13 +62,6 @@ export const creationTemplateInputs = {
   "novel.volume.chapter_task_sheet_quality": { mode: "full_book_autopilot", candidate: {
     title: chapter.chapterTitle, purpose: "〈本章目标〉", taskSheet: "〈任务单〉", sceneCards: "〈场景安排〉" } },
   "novel.chapter.writer": { ...chapter, mode: "draft", minWordCount: 2600, maxWordCount: 3400 },
-  "novel.chapter.direct_baseline_writer": {
-    ...chapter,
-    genre: "〈题材〉",
-    objective: "〈本章写作目标〉",
-    hardConstraints: ["〈硬底线约束〉"],
-    precedingProse: "〈前文片段〉",
-  },
   "novel.chapter.acceptance_assessment": review,
   "novel.review.patch": { ...chapter, chapterContent: review.content, issuesJson: "〈本章待修问题〉", styleProtection: "〈写法保护要求〉" },
   "verify-repair": { ...review, content: "〈修订稿〉",
