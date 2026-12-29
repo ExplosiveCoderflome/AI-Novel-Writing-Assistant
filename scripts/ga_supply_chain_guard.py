@@ -50,7 +50,7 @@ SECRET_PREFIX_RE = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{18,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{24,}|xox[bp]-[A-Za-z0-9-]{18,})"
 )
 URL_RE = re.compile(r"http://([^\s\"'/:#]+)")
-LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"}
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
 
 def utc_now() -> str:
@@ -318,14 +318,14 @@ def scan_skill_and_mcp_file(path: Path) -> list[dict[str, Any]]:
         # Ignore our own security scanner/eval files that literally store signature regexes.
         if fname in ("ga_supply_chain_guard.py", "ga_security_rsi.py", "security_atomic_redteam.py"):
             return findings
-        m = RISKY_SCRIPT_RE.search(raw)
-        if m:
+        risk_match = RISKY_SCRIPT_RE.search(raw)
+        if risk_match:
             findings.append({
                 "kind": "hardening_recommendation",
                 "severity": "medium",
                 "type": "risky_script_pattern",
                 "file": str(path),
-                "detail": f"matched pattern '{m.group(0)[:48]}'",
+                "detail": f"matched pattern '{risk_match.group(0)[:48]}'",
             })
     return findings
 

@@ -2,6 +2,8 @@
 
 mod autonomy;
 mod autonomy_evolve;
+mod autonomy_gates;
+mod autonomy_runner;
 mod backup;
 mod brain_bridge;
 mod cage;
@@ -31,6 +33,7 @@ mod security_sandbox;
 mod security_sentinel;
 mod security_win32;
 mod seed_loop;
+mod seed_loop_ops;
 mod web_research;
 
 use ga_core::ledger::FlightRecorder;

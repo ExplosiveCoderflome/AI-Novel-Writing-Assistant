@@ -9,14 +9,15 @@
 //! - Dual SHA-256 + `git diff` anti-cheat lock over `eval/` & constitution (Upgrade 2E)
 //! - Sakana `A/A` sanity check (Upgrade 6C) & physical `dev/` vs `blind_holdout/` split (Upgrade 6A)
 
-use crate::cage::{scrubbed_worker_env, CageError, WorktreeCage};
+use crate::cage::{CageError, WorktreeCage};
 use crate::model_adapter::{CapabilitySlot, SlotRoutingConfig, VirtualModelAdapter};
 use crate::prompt_cache::StablePromptBuilder;
-use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
-use ga_core::durable::{DurableError, DurableStore, FourDimSnapshot};
-use ga_core::fsm::{
-    transition, FaultKind, GateStage, KernelEffect, KernelEvent, KernelState,
+use crate::seed_loop_ops::{
+    advance_gate, apply_proposal_edits, git_head_sha, load_recent_rejected_diffs, parse_blind_eval,
+    parse_dev_eval, proposal_json_schema, reject_and_archive, run_scrubbed_shell,
 };
+use ga_core::durable::{DurableError, DurableStore, FourDimSnapshot};
+use ga_core::fsm::{transition, FaultKind, GateStage, KernelEffect, KernelEvent, KernelState};
 use ga_core::ledger::{FlightRecorder, LedgerError};
 use ga_core::rsi::RrsiRegularizer;
 use ga_core::sandbox::{scan_skill_source, SkillSpectorVerdict};
@@ -24,9 +25,10 @@ use ga_core::scope_guard::{compute_file_sha256, CasWriteGuard, MutationScope, Sc
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use thiserror::Error;
+
+pub use crate::seed_loop_ops::guard_shell_command;
 
 const BASE_EVOLVE_PROMPT: &str = r#"You are GeneralAgent Stage 1 Meta-Harness Seed.
 Given a target source file, its failing dev evaluation trace, and FADE balanced replay history,
@@ -121,151 +123,6 @@ pub enum SeedLoopError {
     Json(#[from] serde_json::Error),
     #[error("model proposal error: {0}")]
     Proposal(String),
-}
-
-fn proposal_json_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "decision": {
-                "type": "string",
-                "enum": ["PROPOSE", "ABSTAIN", "INSUFFICIENT_EVIDENCE"]
-            },
-            "hypothesis": { "type": "string" },
-            "predicted_outcome": { "type": "string" },
-            "prior_confidence": { "type": "number" },
-            "falsification_condition": { "type": "string" },
-            "replacement_content": { "type": "string" }
-        },
-        "required": [
-            "decision",
-            "hypothesis",
-            "predicted_outcome",
-            "prior_confidence",
-            "falsification_condition",
-            "replacement_content"
-        ]
-    })
-}
-
-/// Fail-Closed constitutional gate executed before ANY shell command runs.
-pub fn guard_shell_command(kind: &str, target: &str, cmd_str: &str, tainted: bool) -> Result<(), String> {
-    let gate = ConstitutionGate;
-    let req = ActionRequest {
-        kind: kind.to_string(),
-        target: target.to_string(),
-        command_line: Some(cmd_str.to_string()),
-        domain: None,
-        payload_bytes: None,
-        tainted,
-        approval_token: None,
-        now_unix: chrono::Utc::now().timestamp(),
-    };
-    match gate.evaluate(&req, None) {
-        ActionVerdict::Allow => Ok(()),
-        ActionVerdict::Quarantine { reason, .. } => Err(format!("constitution quarantine: {reason}")),
-        ActionVerdict::Block(rule, reason) => Err(format!("constitution blocked ({rule:?}): {reason}")),
-    }
-}
-
-fn run_scrubbed_shell(cwd: &Path, repo_root: &Path, cmd_str: &str) -> Result<(i32, String, String), SeedLoopError> {
-    guard_shell_command("exec_worktree", &cwd.display().to_string(), cmd_str, false)
-        .map_err(SeedLoopError::Proposal)?;
-    let output = Command::new("cmd")
-        .current_dir(cwd)
-        .env_clear()
-        .envs(scrubbed_worker_env(repo_root))
-        .args(["/C", cmd_str])
-        .output()?;
-    Ok((
-        output.status.code().unwrap_or(-1),
-        String::from_utf8_lossy(&output.stdout).to_string(),
-        String::from_utf8_lossy(&output.stderr).to_string(),
-    ))
-}
-
-fn apply_proposal_edits(original: &str, proposal: &EvolutionProposal) -> Result<String, SeedLoopError> {
-    if proposal.edits.is_empty() {
-        return Ok(proposal.replacement_content.clone());
-    }
-    let mut updated = original.to_string();
-    for edit in &proposal.edits {
-        if edit.target.is_empty() {
-            continue;
-        }
-        if !updated.contains(&edit.target) {
-            return Err(SeedLoopError::Proposal("search-replace target block not found".into()));
-        }
-        updated = updated.replacen(&edit.target, &edit.replacement, 1);
-    }
-    Ok(updated)
-}
-
-fn load_recent_rejected_diffs(data_dir: &Path, max_items: usize) -> String {
-    let dir = data_dir.join("rejected_diffs");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return String::new();
-    };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .flatten()
-        .filter_map(|e| {
-            let p = e.path();
-            if p.extension().and_then(|x| x.to_str()) == Some("diff") {
-                let m = e.metadata().ok()?.modified().ok()?;
-                Some((m, p))
-            } else {
-                None
-            }
-        })
-        .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut parts = Vec::new();
-    for (_, p) in files.into_iter().take(max_items) {
-        if let Ok(raw) = fs::read_to_string(&p) {
-            let clip: String = raw.chars().take(600).collect();
-            parts.push(format!("[Rejected {}]\n{clip}", p.file_name().unwrap_or_default().to_string_lossy()));
-        }
-    }
-    parts.join("\n\n")
-}
-
-fn parse_dev_eval(stdout: &str) -> Result<DevEvalResult, SeedLoopError> {
-    let last_json = stdout
-        .lines()
-        .rev()
-        .find(|l| l.trim_start().starts_with('{'))
-        .ok_or_else(|| SeedLoopError::Proposal(format!("dev eval produced no JSON: {stdout}")))?;
-    serde_json::from_str(last_json)
-        .map_err(|e| SeedLoopError::Proposal(format!("invalid dev eval JSON: {e} | {last_json}")))
-}
-
-fn parse_blind_eval(stdout: &str) -> Result<BlindEvalResult, SeedLoopError> {
-    let last_json = stdout
-        .lines()
-        .rev()
-        .find(|l| l.trim_start().starts_with('{'))
-        .ok_or_else(|| SeedLoopError::Proposal(format!("blind eval produced no JSON: {stdout}")))?;
-    serde_json::from_str(last_json)
-        .map_err(|e| SeedLoopError::Proposal(format!("invalid blind eval JSON: {e} | {last_json}")))
-}
-
-fn git_head_sha(repo_root: &Path) -> String {
-    Command::new("git")
-        .current_dir(repo_root)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".into())
-}
-
-fn advance_gate(state: &mut KernelState, stage: GateStage) -> bool {
-    let (next, effects) = transition(state, KernelEvent::CompleteGate { stage });
-    *state = next;
-    !effects
-        .iter()
-        .any(|e| matches!(e, KernelEffect::RejectStopEarly { .. }))
 }
 
 /// Execute one complete bounded RSI seed evolution attempt.
@@ -744,56 +601,5 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         blind_regressed: Some(false),
         brier_score: Some(brier),
         promoted_patch: Some(patch_path.display().to_string()),
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn reject_and_archive(
-    store: &DurableStore,
-    ledger: &mut FlightRecorder,
-    cage: WorktreeCage,
-    attempt_id: &str,
-    hyp_id: &str,
-    reason: &str,
-    dev_score: Option<f64>,
-    blind_pass_rate: Option<f64>,
-    blind_regressed: Option<bool>,
-) -> Result<EvolveOutcome, SeedLoopError> {
-    let data_dir = ledger.path().parent().unwrap_or(Path::new(".")).to_path_buf();
-    cage.archive_rejected_diff(&data_dir, reason);
-    let brier = store.resolve_hypothesis(hyp_id, "refuted_hypothesis", reason, false)?;
-    let entry = ledger.append(
-        attempt_id,
-        "evolve_rejected",
-        "seed_loop",
-        json!({
-            "hypothesis_id": hyp_id,
-            "reason": reason,
-            "dev_score": dev_score,
-            "blind_pass_rate": blind_pass_rate,
-            "blind_regressed": blind_regressed,
-            "brier_score": brier,
-        }),
-    )?;
-    store.update_attempt_verdict(
-        attempt_id,
-        "rejected",
-        "refuted_hypothesis",
-        dev_score,
-        blind_pass_rate,
-        blind_regressed,
-        entry.seq as i64,
-    )?;
-    cage.cleanup();
-    Ok(EvolveOutcome {
-        attempt_id: attempt_id.to_string(),
-        hypothesis_id: Some(hyp_id.to_string()),
-        status: "rejected".into(),
-        reason: reason.to_string(),
-        dev_score,
-        blind_pass_rate,
-        blind_regressed,
-        brier_score: Some(brier),
-        promoted_patch: None,
     })
 }

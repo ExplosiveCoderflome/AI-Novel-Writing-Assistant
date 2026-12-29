@@ -15,7 +15,6 @@ use ga_core::context::{
 use ga_core::durable::DurableStore;
 use ga_core::memory::{LocalKbIndex, MemoryStore};
 use ga_core::privacy::Sensitivity;
-use std::fs;
 use std::path::Path;
 
 pub const DEFAULT_MIN_KB_RELEVANCE: f32 = 0.50;
@@ -58,40 +57,13 @@ pub fn compute_lexical_relevance(query: &str, title: &str, snippet: &str) -> f32
 }
 
 /// Build a `<= 3 KB` L0 metadata catalog from `skills/*/SKILL.md` (or `README.md` fallback).
+/// Delegates to `SkillLoader::load_l0_catalog` as the single source of truth.
 pub fn load_skill_l0_index(repo_root: &Path) -> String {
-    let skills_dir = repo_root.join("skills");
-    let Ok(entries) = fs::read_dir(&skills_dir) else {
-        return String::new();
-    };
-    let mut dirs: Vec<_> = entries
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .collect();
-    dirs.sort_by_key(|e| e.file_name());
-
     let mut lines = Vec::new();
     let mut used_bytes = 0usize;
-    for entry in dirs {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let skill_md = entry.path().join("SKILL.md");
-        let readme_md = entry.path().join("README.md");
-        let doc_path = if skill_md.is_file() {
-            skill_md
-        } else if readme_md.is_file() {
-            readme_md
-        } else {
-            continue;
-        };
-        let summary = fs::read_to_string(&doc_path)
-            .ok()
-            .and_then(|s| {
-                s.lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty() && !l.starts_with("---") && !l.starts_with("name:"))
-                    .map(|l| l.trim_start_matches('#').trim().chars().take(90).collect::<String>())
-            })
-            .unwrap_or_else(|| "local skill".into());
-        let line = format!("- {name}: {summary}");
+    for desc in crate::capability_bus::SkillLoader::load_l0_catalog(repo_root) {
+        let summary: String = desc.summary.chars().take(90).collect();
+        let line = format!("- {}: {}", desc.name, summary);
         if used_bytes + line.len() + 1 > SKILL_L0_MAX_BYTES {
             break;
         }
@@ -289,6 +261,7 @@ pub fn assemble_relay_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn lexical_relevance_gates_unrelated_docs() {
