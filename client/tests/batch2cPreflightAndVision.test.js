@@ -398,6 +398,7 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
           });
         }
         if (config.url === "/llm/model-routes/connectivity") return reply(null);
+        if (config.url === "/llm/model-routes/presets") return reply([]);
         if (config.url === "/llm/structured-fallback") {
           return reply({
             enabled: false,
@@ -469,6 +470,7 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
 
       const plannerTitle = runtime.i18n.t("routesStoryPlanning", { ns: "settingsPages" });
       const plannerCard = card(plannerTitle);
+      await click(button(runtime.i18n.t("quickSwitch.advancedParamsButton", { ns: "settingsPages" }), plannerCard));
       const inputs = plannerCard.querySelectorAll("input");
       assert.equal(inputs[0].value, "deepseek-flash", "default model must be prefilled");
       assert.equal(inputs[1].value, "0.3", "default planner temperature must match server DEFAULT_ROUTES");

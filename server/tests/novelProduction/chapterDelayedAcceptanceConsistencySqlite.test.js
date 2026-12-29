@@ -50,6 +50,7 @@ function createServices(assessOutputFactory, options = {}) {
   let assessCalls = 0;
   let buildReplanCalls = 0;
   const acceptanceService = new ChapterAcceptanceAssessmentService();
+  acceptanceService.prepareExecution = undefined;
   acceptanceService.getCacheIdentity = async () => options.cacheIdentity ?? null;
   acceptanceService.invokeAssessment = async (input) => {
     assessCalls += 1;
@@ -491,5 +492,61 @@ test("B01/B02/B03: delayed acceptance persistence returns real DB report/issue I
   });
   assert.equal(eval5c.runtimePackage.styleReview.autoRewritten, false);
   assert.deepEqual(eval5c.runtimePackage.styleReview.rewriteGuard, failedGuard, "B05c: failed rewriteGuard must be preserved after commit");
+  `);
+});
+
+test("B06: returning to an earlier draft restores its report and conflict without repeating assessment", () => {
+  runScenario("cache-aba", String.raw`
+  const chapter = await prisma.chapter.create({ data: {
+    id: "aba", novelId: "novel-1", order: 1, title: "回到旧稿", content: "正文 A",
+  } });
+  const services = createServices(input => createStubAssessmentOutput({ summary: input.content }), { cacheIdentity: "same" });
+  const check = async content => {
+    await prisma.chapter.update({ where: { id: chapter.id }, data: { content } });
+    const result = await services.qualityGateService.runAcceptanceGate({
+      novelId: chapter.novelId, chapterId: chapter.id, request: {}, content, contextPackage: createContextPackage(chapter),
+    });
+    const report = result.auditReports[0];
+    const issueId = report.issues[0].id;
+    assert.equal(await prisma.auditReport.count({ where: { id: report.id, summary: content } }), 1);
+    assert.equal(await prisma.openConflict.count({ where: { chapterId: chapter.id, status: "open", sourceIssueId: issueId } }), 1);
+    return issueId;
+  };
+  await check("正文 A");
+  await check("正文 B");
+  const restored = await check("正文 A");
+  assert.equal(await check("正文 A"), restored);
+  assert.equal(services.getAssessCalls(), 2);
+  `);
+});
+
+test("B07: an author save during manual repair review prevents stale reports, conflicts and approval", () => {
+  runScenario("stale-repair", String.raw`
+  const { ManualChapterStore } = require("./dist/services/novel/chapterEditor/persistence/ManualChapterStore");
+  const { ChapterRepairStreamRuntime } = require("./dist/services/novel/runtime/repair/ChapterRepairStreamRuntime");
+  const { hashChapterContent } = require("./dist/services/novel/runtime/lifecycle");
+  const editor = new ManualChapterStore();
+  const ch = await prisma.chapter.create({ data: {
+    id: "repair", novelId: "novel-1", order: 1, title: "人工更新", content: "初稿",
+  } });
+  const services = createServices(async () => {
+    await editor.updateChapter(ch.novelId, ch.id, { expectedContent: "修订稿 A", content: "作者稿 B" });
+    await prisma.auditReport.create({ data: { id: "fresh", novelId: ch.novelId, chapterId: ch.id,
+      auditType: "continuity", summary: "作者稿 B" } });
+    return createStubAssessmentOutput({ summary: "修订稿 A" });
+  });
+  const runtime = new ChapterRepairStreamRuntime({
+    lifecycleService: new ChapterLifecycleService(), contentFinalizationService: services.finalizer,
+    artifactSyncService: { syncChapterArtifacts: async () => assert.fail("must not sync stale artifacts") },
+  });
+  await assert.rejects(runtime.finalizeRepairResult({
+    novelId: ch.novelId, chapterId: ch.id, options: {}, content: "修订稿 A",
+    expectedContentHash: hashChapterContent(ch.content), contextPackage: createContextPackage(ch), helpers: { writeFrame() {} },
+  }), { name: "ChapterContentVersionConflictError" });
+  const row = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+  assert.equal(row.content, "作者稿 B");
+  assert.equal(row.chapterStatus, "pending_review");
+  assert.deepEqual((await prisma.auditReport.findMany({ where: { chapterId: ch.id } })).map(r => r.id), ["fresh"]);
+  assert.equal(await prisma.openConflict.count({ where: { chapterId: ch.id } }), 0);
   `);
 });

@@ -27,6 +27,7 @@ export function isExecutionOwnershipError(error: unknown): boolean {
 interface ChapterAttemptState {
   highestActivatedSeq: number;
   activeSeq: number | null;
+  lastDraft?: { sequence: number; hash: string };
   activeAbortController: AbortController | null;
   pendingSeqs: Set<number>;
   writeTail: Promise<void>;
@@ -43,6 +44,8 @@ export interface ChapterGenerationAttemptHandle {
   readonly sequence: number;
   readonly supersededSignal: AbortSignal;
   activate(signal?: AbortSignal): void;
+  recordSavedDraft(hash: string): void;
+  matchesEarlierDraft(hash: string): boolean;
   isCurrent(): boolean;
   isSuperseded(): boolean;
   assertOwnership(signal?: AbortSignal): Promise<void>;
@@ -180,6 +183,12 @@ export class ChapterGenerationAttemptGuard {
       sequence,
       supersededSignal: supersededController.signal,
       activate,
+      recordSavedDraft(hash) {
+        if (isCurrent()) state.lastDraft = { sequence, hash };
+      },
+      matchesEarlierDraft(hash) {
+        return state.lastDraft?.hash === hash && state.lastDraft.sequence < sequence;
+      },
       isCurrent,
       isSuperseded,
       assertOwnership,

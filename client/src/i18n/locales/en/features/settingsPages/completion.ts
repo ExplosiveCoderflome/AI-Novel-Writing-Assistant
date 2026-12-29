@@ -43,7 +43,7 @@ export default {
   "canStart": "You can start writing or test your connections in model routing first.",
   "modelsDescription": "Add model providers, choose models, and manage connections.",
   "routesDescription": "Choose models for writing tasks and check their connections.",
-  "directorDescription": "Choose how the director handles issues, asks for confirmation, and sends reminders.",
+  "directorDescription": "Configure per-chapter token budget, pause notifications, and how the director handles issues.",
   "knowledgeDescription": "Use reference material and style preferences as you write.",
   "maintenanceDescription": "View updates and data maintenance options for this device.",
   "modelNotSelected": "No model selected",
@@ -56,5 +56,5 @@ export default {
   "retrievalOptional": "Optional. You can start writing without retrieval.",
   "desktopMaintenance": "Check for desktop updates and review older local data.",
   "webMaintenance": "The web app needs no desktop maintenance.",
-  "directorSummary": "Set confirmation preferences, issue handling, and notifications.",
+  "directorSummary": "Set per-chapter budget, pause notifications, and issue handling rules.",
 } as const;

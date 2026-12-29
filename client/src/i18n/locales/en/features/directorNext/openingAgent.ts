@@ -162,4 +162,13 @@ export default {
   "bookOpeningEndingCompareSelectedCta": "Currently selected",
   "bookOpeningEndingCompareFooterHint": "Picking or tweaking an AI option keeps it as an editable suggestion; writing your own ending from scratch locks it.",
   "bookOpeningEndingCompareClose": "Close",
+  "bookOpeningIdeaInspireCta": "Suggest a few ideas",
+  "bookOpeningIdeaInspireRefresh": "Try another set",
+  "bookOpeningIdeaInspireLoading": "Brainstorming 5 story ideas…",
+  "bookOpeningIdeaInspireHeading": "5 AI story ideas — click any card to start chatting:",
+  "bookOpeningIdeaInspireFillDraft": "Edit first",
+  "bookOpeningIdeaInspireSendDirect": "Start chat",
+  "bookOpeningIdeaInspireFailed": "Could not generate story ideas. Check model settings and retry.",
+  "bookOpeningIdeaInspireRetry": "Retry",
+  "bookOpeningIdeaInspireContextBadge": "Using your preferences: {{summary}}",
 } as const;

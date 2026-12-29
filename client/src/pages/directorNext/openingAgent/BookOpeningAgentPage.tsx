@@ -8,8 +8,10 @@ import type {
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { BookEndingOption, SuggestBookEndingOptionsInput } from "@ai-novel/shared/types/director/bookGoal";
+import type { DirectorIdeaInspiration } from "@ai-novel/shared/types/novelDirector";
 import { getAssistantVisionCapability } from "@/api/assistantSessions";
 import { listBookAnalyses } from "@/api/bookAnalysis";
+import { generateDirectorIdeaInspirations } from "@/api/novelDirector";
 import { queryKeys } from "@/api/queryKeys";
 import {
   adoptBookOpeningTrialScene,
@@ -42,6 +44,7 @@ import { useLLMStore } from "@/store/llmStore";
 import { replaceSearchParamsKeepingHash } from "@/lib/oneShotUrlParams";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { BookOpeningBriefPanel } from "./BookOpeningBriefPanel";
+import { BookOpeningIdeaInspirationSection } from "./BookOpeningIdeaInspirationSection";
 import { BookOpeningTrialDialog } from "./BookOpeningTrialDialog";
 
 const REASONING_STORAGE_KEY = "director-book-opening-reasoning-enabled";
@@ -73,7 +76,8 @@ export default function BookOpeningAgentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [fallbackSessionId] = useState(() => randomId("open"));
   const sessionIdFromUrl = searchParams.get("sessionId")?.trim() || "";
-  const shouldRestore = !sessionIdFromUrl && !searchParams.get("referenceBookAnalysisId")?.trim();
+  const wantsInspire = searchParams.get("inspire") === "1";
+  const shouldRestore = !sessionIdFromUrl && !searchParams.get("referenceBookAnalysisId")?.trim() && !wantsInspire;
   const sessionsQuery = useQuery({
     queryKey: ["director-book-opening-sessions"],
     queryFn: async () => {
@@ -107,15 +111,28 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { requireCreationSetup } = useCreationSetup();
+  const { loading: creationSetupLoading, readyForCreation: creationSetupReady, requireCreationSetup } = useCreationSetup();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const refAnalysisIdFromUrl = searchParams.get("referenceBookAnalysisId")?.trim() || "";
   const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
     ? "structure_only"
     : "same_genre_skeleton";
-  const [initialWritingLanguage] = useState<WritingLanguage>(() => getLocale() === "en" ? "en" : "zh-CN");
+  const [initialInspirationContext] = useState(() => ({
+    autoInspire: searchParams.get("inspire") === "1",
+    genreLabel: searchParams.get("genreLabel")?.trim() || "",
+    storyModeLabel: searchParams.get("storyModeLabel")?.trim() || "",
+    marketBriefId: searchParams.get("marketBriefId")?.trim() || "",
+    currentIdea: searchParams.get("currentIdea")?.trim() || "",
+  }));
+  const [initialWritingLanguage] = useState<WritingLanguage>(() => {
+    const fromUrl = searchParams.get("writingLanguage")?.trim();
+    if (fromUrl === "en" || fromUrl === "zh-CN") return fromUrl;
+    return getLocale() === "en" ? "en" : "zh-CN";
+  });
   const [draft, setDraft] = useState("");
+  const [ideaInspirations, setIdeaInspirations] = useState<DirectorIdeaInspiration[]>([]);
+  const [ideaInspirationsError, setIdeaInspirationsError] = useState<string | null>(null);
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [referenceOverride, setReferenceOverride] = useState<{
     analysisId: string;
@@ -133,6 +150,8 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const [contextPanelOpen, setContextPanelOpen] = useState(false);
   const attachmentState = useAssistantAttachments();
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const autoInspiredRef = useRef(false);
   const followBottomRef = useRef(true);
   const mountedRef = useRef(true);
   const latestLocationRef = useRef(location);
@@ -449,8 +468,74 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     },
   });
 
+  const ideaInspirationMutation = useMutation({
+    mutationFn: async () => {
+      const response = await generateDirectorIdeaInspirations({
+        writingLanguage: state?.brief?.writingLanguage ?? initialWritingLanguage,
+        ...(selectedModelSelection ?? {}),
+        currentIdea: draft.trim() || initialInspirationContext.currentIdea || undefined,
+        genreLabel: initialInspirationContext.genreLabel || undefined,
+        primaryStoryModeLabel: initialInspirationContext.storyModeLabel || undefined,
+        marketBriefId: initialInspirationContext.marketBriefId || undefined,
+        description: activeReferenceTitle || undefined,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("bookOpeningIdeaInspireFailed", { ns: "directorNext" }));
+      }
+      return response.data.ideas ?? [];
+    },
+    onSuccess: ideas => {
+      setIdeaInspirations(ideas);
+      setIdeaInspirationsError(null);
+    },
+    onError: error => {
+      setIdeaInspirationsError(
+        error instanceof Error ? error.message : uiI18n.t("bookOpeningIdeaInspireFailed", { ns: "directorNext" }),
+      );
+    },
+  });
+
+  useEffect(() => {
+    const waitingForCreationSetup = creationSetupLoading && !creationSetupReady;
+    if (
+      !initialInspirationContext.autoInspire
+      || autoInspiredRef.current
+      || waitingForCreationSetup
+      || sessionQuery.isPending
+      || turns.length > 0
+    ) return;
+    autoInspiredRef.current = true;
+    if (searchParams.get("inspire")) {
+      setSearchParams(previous => {
+        const next = new URLSearchParams(previous);
+        next.delete("inspire");
+        return next;
+      }, { replace: true });
+    }
+    if (!requireCreationSetup()) return;
+    setIdeaInspirationsError(null);
+    ideaInspirationMutation.mutate();
+  }, [initialInspirationContext.autoInspire, creationSetupLoading, creationSetupReady, sessionQuery.isPending, turns.length]);
+
   const isBusy = sessionQuery.isPending || Boolean(runningTurn) || sendMutation.isPending
     || Boolean(submittedTurnId && !submittedTurn);
+
+  const handleGenerateInspirations = () => {
+    if (ideaInspirationMutation.isPending || Boolean(runningTurn) || sendMutation.isPending) return;
+    if (!requireCreationSetup()) return;
+    setIdeaInspirationsError(null);
+    ideaInspirationMutation.mutate();
+  };
+
+  const handleFillInspirationDraft = (text: string) => {
+    setDraft(text);
+    composerRef.current?.focus();
+  };
+
+  const inspirationContextSummary = [
+    initialInspirationContext.genreLabel,
+    initialInspirationContext.storyModeLabel,
+  ].filter(Boolean).join(" · ");
 
   const handleSend = (text?: string) => {
     const content = (text ?? draft).trim();
@@ -608,24 +693,17 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-muted-foreground">
-                    {uiI18n.t("bookOpeningSparkHeading", { ns: "directorNext" })}
-                  </div>
-                  <div className="grid gap-2">
-                    {starterSparks.map(spark => (
-                      <button
-                        key={spark}
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleSend(spark)}
-                        className="rounded-lg bg-muted/45 px-4 py-3 text-left text-sm leading-6 text-foreground transition hover:bg-muted/80 disabled:opacity-50"
-                      >
-                        {spark}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <BookOpeningIdeaInspirationSection
+                  starterSparks={starterSparks}
+                  ideas={ideaInspirations}
+                  isGenerating={ideaInspirationMutation.isPending}
+                  error={ideaInspirationsError}
+                  contextSummary={inspirationContextSummary || undefined}
+                  disabled={isBusy}
+                  onGenerate={handleGenerateInspirations}
+                  onSelectAndSend={text => handleSend(text)}
+                  onFillDraft={handleFillInspirationDraft}
+                />
               </div>
             ) : (
               <div className="mx-auto max-w-2xl space-y-6">
@@ -794,6 +872,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
               <div className="flex items-end gap-2 rounded-xl border border-input bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-primary/25">
                 <textarea
+                  ref={composerRef}
                   rows={2}
                   value={draft}
                   disabled={Boolean(state?.launchedNovelId)}

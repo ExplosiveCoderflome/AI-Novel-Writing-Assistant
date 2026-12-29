@@ -13,7 +13,8 @@
 ## Current Rule
 
 - **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`。`listSessions` 先通过前缀 `groupBy` 按最近活跃时间选取最近 30 个会话（`BOOK_OPENING_LIST_SESSIONS_LIMIT = 30`，自 v0.9.11 的 15 个上限扩展以适配多会话管理），再完整统计这批会话的轮次，避免长会话挤掉近期会话或轮次计数偏小。
-- **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
+- **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书与灵感直达（`?inspire=1`）必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
+- **开场 AI 灵感接入**：新会话空态区保留 3 条零等待静态示例，同时复用 `/novels/director/idea-inspirations`（`novel.director.idea_inspiration@v3`）提供 5 角度 AI 灵感生成与换一批，支持单点直接发给开书助手或先填入输入框微调；开书首页「直接给我几个想法」改为携带 `inspire=1`、`writingLanguage` 与已选题材/推进方式/参考书跳转至新会话并自动触发生成（触发后从 URL 移除 `inspire` 避免刷新重复调用）。
 - **流结束与持久化顺序**：方案合并与轮次提交在 `agentReplyLive.during` 的完整回调内完成，`AgentConversationStore.startReply` 等待回调或失败状态保存后才发送终帧。`during` 自身只负责流内容采集与订阅清理，并不发送 `done`。终帧触发的读取必须能看到已提交方案或已保存失败状态；不能把模型停止输出当作业务提交完成。用延迟提交与提交失败场景验证这个合同。
 - **短篇与长篇边界**：AI 通过结构化 `narrativeForm` 判断作品形态，不使用关键词兜底。短篇方案没有长篇章数、每章目标字数和前 30 章承诺，由右侧入口携带故事方向、作者约束、创作语言与参考拆书转到短篇创作，服务端拒绝将其立项为 V2 长篇。长篇的方案、确认输入和最终请求统一使用至少 12 章；读取旧的 10/11 章会话时只规范章数，保留对话与方案。
 - **书级每章目标字数约束（#425）**：长篇开书对话与右侧方案面板支持设置 `defaultChapterLength`（500–10000 字），立项时写入 `Novel.defaultChapterLength` 并随 `open_run` 的 `launchInput` 透传（在导演台「更多写作设置 → 作品设置」也可随时修改并在 `beforeOpen` 事务内持久化）。章节边界与执行合同生成时，以「单章已手改的 `targetWordCount` > 书级 `defaultChapterLength`」为锚点，通过 `constrainChapterTargetWordCount` 将模型产出的章节字数收束在 ±15% 区间并按比例缩放 `sceneCards`；写作上下文装配（`GenerationContextAssembler`）在单章无目标字数时同样回退到 `novel.defaultChapterLength`，保证后续规划、写作与验收共用同一篇幅口径而不覆盖作者单独定制的单章字数。

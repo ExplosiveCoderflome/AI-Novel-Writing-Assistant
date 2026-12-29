@@ -22,6 +22,8 @@ interface SearchableSelectProps {
   className?: string;
   triggerClassName?: string;
   contentClassName?: string;
+  allowCustomValue?: boolean;
+  customValueLabel?: (value: string) => string;
 }
 
 function normalizeText(value: string): string {
@@ -74,6 +76,8 @@ export default function SearchableSelect({
   className,
   triggerClassName,
   contentClassName,
+  allowCustomValue = false,
+  customValueLabel,
 }: SearchableSelectProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -162,6 +166,13 @@ export default function SearchableSelect({
     };
   }, [open, updateMenuPosition]);
 
+  const trimmedQuery = query.trim();
+  const hasExactMatch = useMemo(
+    () => Boolean(trimmedQuery) && options.some((option) => option.value === trimmedQuery),
+    [options, trimmedQuery],
+  );
+  const canUseCustomValue = allowCustomValue && Boolean(trimmedQuery) && !hasExactMatch;
+
   const displayLabel = selectedOption?.label ?? selectedOption?.value ?? value ?? "";
 
   const menuContent = open && menuPosition ? (
@@ -190,6 +201,9 @@ export default function SearchableSelect({
                 if (firstAvailable) {
                   onValueChange(firstAvailable.value);
                   setOpen(false);
+                } else if (canUseCustomValue) {
+                  onValueChange(trimmedQuery);
+                  setOpen(false);
                 }
               }
             }}
@@ -198,6 +212,20 @@ export default function SearchableSelect({
       </div>
 
       <div className="min-h-0 max-h-64 overflow-y-auto overscroll-contain p-1.5">
+        {canUseCustomValue ? (
+          <button
+            type="button"
+            className="mb-1 flex w-full items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-left text-sm text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
+            onClick={() => {
+              onValueChange(trimmedQuery);
+              setOpen(false);
+            }}
+          >
+            <span className="min-w-0 flex-1 whitespace-normal break-words text-left leading-5 [overflow-wrap:anywhere]">
+              {customValueLabel ? customValueLabel(trimmedQuery) : trimmedQuery}
+            </span>
+          </button>
+        ) : null}
         {filteredOptions.length > 0 ? (
           filteredOptions.map((option) => {
             const isSelected = option.value === value;
@@ -229,9 +257,9 @@ export default function SearchableSelect({
               </button>
             );
           })
-        ) : (
+        ) : !canUseCustomValue ? (
           <div className="px-3 py-4 text-sm text-muted-foreground">{emptyText}</div>
-        )}
+        ) : null}
       </div>
     </div>
   ) : null;

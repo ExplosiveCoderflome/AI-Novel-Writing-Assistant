@@ -349,7 +349,7 @@ export default {
   "enterAWholeNumberOfMinutesFromTo": "Enter a whole number of minutes from {{minMinutes}} to {{maxMinutes}}.",
   "allowedMinutesTo": "Allowed minutes: {{minMinutes}} to {{maxMinutes}}.",
   "aiDirector": "AI Director",
-  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "Configure issue handling, automatic confirmation, and writing notifications. Each book retains the execution rules in effect when it starts.",
+  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "Configure per-chapter token budget, browser pause notifications, and issue handling rules. Each book retains the execution rules in effect when it starts.",
   "knowledgeAndStyles": "Knowledge and styles",
   "theseOptionalFeaturesHelpAiUnderstandYourReferenceMaterial": "These optional features help AI understand your reference material and writing style. You can start writing without them.",
   "knowledgeRetrieval": "Knowledge retrieval",
@@ -569,5 +569,91 @@ export default {
   "structuredOverridesMaxTokensModeSystemDefault": "Use system default when blank",
   "structuredOverridesMaxTokensModeCustom": "Custom limit",
   "structuredOverridesMaxTokensInheritHelp": "Leave blank to inherit the default structured recovery output limit above; switch Output limit mode to \"Use system default when blank\" to clear it to the system default.",
+  "tabs": {
+    "taskRoutes": "Task model assignment",
+    "resilience": "Fallback & resilience"
+  },
+  "routeGroups": {
+    "core": {
+      "title": "Core writing & planning",
+      "description": "Directly shapes story direction and prose quality. Use your strongest primary model here."
+    },
+    "review": {
+      "title": "Quality review & acceptance",
+      "description": "Checks continuity, pacing, and setting conflicts. Benefits from reliable reasoning and structured output."
+    },
+    "background": {
+      "title": "Background organization & assistant",
+      "description": "Handles summaries, fact extraction, state checks, and everyday chat. Great fit for faster, lower-cost models."
+    }
+  },
+  "routePresets": {
+    "title": "Route presets",
+    "description": "Save reusable provider and model combinations so you can try a new provider and switch back in one click without reconfiguring.",
+    "saveCurrentButton": "Save current as preset",
+    "nameLabel": "Preset name",
+    "namePlaceholder": "e.g., DeepSeek Budget / Claude Prose",
+    "noteLabel": "Note (optional)",
+    "notePlaceholder": "Optional note about when to use this preset",
+    "confirmSaveButton": "Save preset",
+    "cancelButton": "Cancel",
+    "loading": "Loading saved route presets…",
+    "loadFailed": "Failed to load route presets. Please try again.",
+    "emptyHint": "No presets saved yet. Save your current provider and model setup so you can switch back anytime with one click.",
+    "modelCountSummary": "{{count}} models",
+    "routeCountLabel": "{{count}} task routes",
+    "includesFallback": "Includes structured fallback",
+    "justAppliedBadge": "Applied",
+    "applyButton": "Switch to preset",
+    "overwriteButton": "Update",
+    "overwriteHint": "Update this preset with your current settings",
+    "deleteAria": "Delete preset {{name}}",
+    "savedToast": "Saved route preset \"{{name}}\".",
+    "saveFailed": "Failed to save route preset. Please try again.",
+    "appliedToast": "Switched to preset \"{{name}}\" ({{count}} tasks updated).",
+    "applyFailed": "Failed to switch route preset. Please try again.",
+    "deletedToast": "Deleted route preset \"{{name}}\".",
+    "deleteFailed": "Failed to delete route preset. Please try again.",
+    "nameRequired": "Preset name is required.",
+    "limitReached": "You can save up to {{max}} route presets. Delete an older preset first.",
+    "routesRequired": "A preset must include at least one valid task route.",
+    "notFound": "The requested route preset could not be found."
+  },
+  "quickSwitch": {
+    "description": "Assign a primary model and optional lightweight model in one step while keeping each task's existing temperature and output limits.",
+    "targetProviderLabel": "Target provider",
+    "providerNotReadyTag": "Not ready",
+    "primaryModelLabel": "Primary model (writing / planning / deep review)",
+    "lightweightModelLabel": "Lightweight model (optional: summary / extraction / quick check / chat)",
+    "lightweightModelPlaceholder": "Leave blank to use primary model for all",
+    "lightweightModelHint": "When set, background organization and quick review tasks automatically use this faster, lower-cost model.",
+    "useCustomModel": "Use custom model: {{model}}",
+    "scopeLabel": "Apply scope",
+    "scopeAll": "All tasks ({{count}})",
+    "scopeReplaceProvider": "Replace an existing provider",
+    "scopeFailed": "Tasks with issues only ({{count}})",
+    "scopeEmpty": "Empty routes only ({{count}})",
+    "sourceProviderLabel": "Provider to replace",
+    "preserveTuningLabel": "Keep existing temperature & output limits",
+    "syncFallbackLabel": "Also update structured fallback model",
+    "applyAndSaveButton": "Switch & save ({{count}})",
+    "fillDraftsButton": "Fill drafts only ({{count}})",
+    "advancedParamsButton": "Tuning / protocol",
+    "stickyBarAria": "Unsaved route changes",
+    "stickyUnsavedSummary": "{{count}} task route changes not yet saved",
+    "discardChangesButton": "Discard changes"
+  },
+  "resilience": {
+    "overviewTitle": "How these two recovery layers differ",
+    "overviewBody": "Task route fallback chains automatically switch to backup models on rate limits, timeouts, or temporary server errors. Structured request recovery specifically handles retries and fallback when JSON/structured output fails to parse.",
+    "toggleStructuredAdvanced": "Cooldown & per-task overrides (advanced)"
+  },
+  "issuePolicyV2": {
+    "activeSectionTitle": "Active in Director V2",
+    "activeSectionHint": "Director V2 follows the preset mode (Completion first / Quality first) and the chapter review retry policy below.",
+    "legacySummary": "Legacy Director (V1) per-rule settings (not used by V2)",
+    "legacyHint": "Automatic chapter retries and per-issue action rules below only apply to the legacy Director V1 pipeline. Director V2 uses only the mode preset and chapter review retry settings above, and this section can be removed once V1 is retired.",
+    "legacyBadge": "V1 only"
+  },
 
 } as const;
