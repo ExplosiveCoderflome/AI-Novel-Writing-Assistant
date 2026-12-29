@@ -63,7 +63,10 @@ function harness(options = {}) {
         const next = new URLSearchParams(searchParams);
         for (const key of removeKeys) next.delete(key);
         const search = next.toString();
-        navigate({ pathname: location.pathname, search: search ? `?${search}` : "", hash: location.hash }, { replace: true });
+        navigate(
+          { pathname: location.pathname, search: search ? `?${search}` : "", hash: location.hash },
+          location.state != null ? { replace: true, state: location.state } : { replace: true },
+        );
       },
     },
     "@tanstack/react-query": {

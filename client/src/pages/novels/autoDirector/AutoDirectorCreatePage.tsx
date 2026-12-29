@@ -191,7 +191,7 @@ function AutoDirectorCreatePage() {
     createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : normalizeWritingLanguage(getLocale())),
     initialDraft?.basicForm ?? {},
   ));
-  const [referenceStartOpen, setReferenceStartOpen] = useOneShotSearchParamFlag(searchParams, "start", "reference");
+  const [referenceStartOpen, setReferenceStartOpen] = useOneShotSearchParamFlag(searchParams, "start", "reference", { enabled: supportsReference });
   const [carryoverDialogOpen, setCarryoverDialogOpen] = useState(false);
   const [restoredWorkflowTask, setRestoredWorkflowTask] = useState<UnifiedTaskDetail | null>(null);
   const [activeStage, setActiveStage] = useState<AutoDirectorCreateStageKey>(
@@ -1033,10 +1033,10 @@ function AutoDirectorCreatePage() {
             ) : null}
             <Button type="button" size="sm" variant="ghost" asChild>
               <Link to={buildManualCreateHref({
-                bookAnalysisId: referenceBookAnalysisId,
-                sourceDocumentId: referenceDocumentId,
-                referenceMode,
-                referenceTitle,
+                bookAnalysisId: resolvedCarryoverAnalysisId,
+                sourceDocumentId: referenceDocumentId || basicForm.sourceKnowledgeDocumentId,
+                referenceMode: resolvedCarryoverMode,
+                referenceTitle: referenceTitle || activeCarryoverContract?.documentTitle || "",
               })}>{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
             </Button>
           </div>

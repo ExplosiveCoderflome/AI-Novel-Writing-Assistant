@@ -10,6 +10,7 @@ import type {
   MarketTrendReport,
 } from "@ai-novel/shared/types/marketRadar";
 import {
+  MARKET_INFLUENCE_MODES,
   resolveMarketRadarAnalysisAvailability,
   resolveMarketRadarPollingRunId,
   shouldResetMarketRadarSignalSelection,
@@ -79,9 +80,11 @@ export function resolveMarketBriefSignalSelection(
   if (!report || !brief || !requestedBriefId) return [];
   if (brief.id !== requestedBriefId || brief.reportId !== report.id) return [];
   const reportSignalIds = new Set(report.signals.map((signal) => signal.id));
-  return (brief.selectedSignals ?? [])
-    .map((signal) => signal.id)
-    .filter((id) => reportSignalIds.has(id));
+  return Array.from(new Set(
+    (brief.selectedSignals ?? [])
+      .map((signal) => signal.id)
+      .filter((id) => reportSignalIds.has(id)),
+  ));
 }
 
 export default function MarketRadarPage() {
@@ -142,6 +145,10 @@ export default function MarketRadarPage() {
   }, [availableReport?.id]);
 
   useEffect(() => {
+    if (!marketBriefId) {
+      appliedMarketBriefIdRef.current = "";
+      return;
+    }
     if (!availableReport || !marketBrief) return;
     if (appliedMarketBriefIdRef.current === marketBrief.id) return;
     const signalIds = resolveMarketBriefSignalSelection(availableReport, marketBrief, marketBriefId);
@@ -149,6 +156,9 @@ export default function MarketRadarPage() {
     appliedMarketBriefIdRef.current = marketBrief.id;
     selectedSignalReportIdRef.current = availableReport.id;
     setSelectedIds(signalIds);
+    if (MARKET_INFLUENCE_MODES.includes(marketBrief.influenceMode)) {
+      setInfluenceMode(marketBrief.influenceMode);
+    }
     setShowAnalysis(true);
     setViewTab("analysis");
   }, [availableReport?.id, marketBrief?.id, marketBriefId]);

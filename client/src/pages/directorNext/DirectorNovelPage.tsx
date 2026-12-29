@@ -97,7 +97,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const location=useLocation();
   const navigate = useNavigate();
   const preview = novelId === "preview";
-  const [finalReviewOpen, setFinalReviewOpen] = useOneShotSearchParamFlag(params, "delivery", "review");
+  const [finalReviewOpen, setFinalReviewOpen] = useOneShotSearchParamFlag(params, "delivery", "review", { enabled: !preview });
   const queryClient = useQueryClient();
   const [editingChapterId, setEditingChapterId] = useState<string|null>(null);
   const [editorRevisionFocus, setEditorRevisionFocus] = useState<DirectorEditorRevisionFocus | null>(null);
@@ -139,14 +139,25 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setEditorRevisionQueue([]);setEditorRevisionQueueIndex(0);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);setEditorImmersiveFullscreen(false);setActiveProseSelection(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
   useEffect(()=>{
+    if (!preview && params.get("delivery") === "review") {
+      return;
+    }
     const cleaned = stripLegacyTaskUrlParams(params);
     if (!preview && cleaned.toString() !== params.toString()) {
-      setParams(cleaned, { replace: true });
+      const nextSearch = cleaned.toString();
+      navigate(
+        {
+          pathname: location.pathname,
+          search: nextSearch ? `?${nextSearch}` : "",
+          hash: location.hash,
+        },
+        location.state != null ? { replace: true, state: location.state } : { replace: true },
+      );
       return;
     }
     const type=params.get("review");
     if (!preview && type && [...params.keys()].some(key=>key!=="review")) setParams({review:type},{replace:true});
-  },[params,preview,setParams]);
+  },[location.hash, location.pathname, location.state, navigate, params, preview, setParams]);
   const [directorOpen, setDirectorOpen] = useState(true);
   const [bookEditOpen, setBookEditOpen] = useState(false);
   const [bookEditPrefill, setBookEditPrefill] = useState<{ text: string; nonce: number } | null>(null);

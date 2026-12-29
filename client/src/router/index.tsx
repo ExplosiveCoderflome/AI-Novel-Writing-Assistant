@@ -58,7 +58,11 @@ export function buildPreservedRedirectTarget(
   location: { search?: string; hash?: string },
 ): string {
   const hashIndex = to.indexOf("#");
-  const hash = hashIndex >= 0 ? to.slice(hashIndex) : (location.hash ?? "");
+  const rawIncomingHash = location.hash ?? "";
+  const incomingHash = rawIncomingHash
+    ? (rawIncomingHash.startsWith("#") ? rawIncomingHash : `#${rawIncomingHash}`)
+    : "";
+  const hash = hashIndex >= 0 ? to.slice(hashIndex) : incomingHash;
   const withoutHash = hashIndex >= 0 ? to.slice(0, hashIndex) : to;
   const queryIndex = withoutHash.indexOf("?");
   const pathname = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
@@ -68,7 +72,8 @@ export function buildPreservedRedirectTarget(
   if (targetSearch && incomingSearch) {
     const merged = new URLSearchParams(targetSearch);
     for (const [key, value] of new URLSearchParams(incomingSearch)) merged.append(key, value);
-    search = `?${merged.toString()}`;
+    const serialized = merged.toString();
+    search = serialized ? `?${serialized}` : "";
   } else if (targetSearch) {
     search = `?${targetSearch}`;
   } else if (incomingSearch) {
@@ -79,7 +84,13 @@ export function buildPreservedRedirectTarget(
 
 function PreserveSearchRedirect({ to }: { to: string }) {
   const location = useLocation();
-  return <Navigate to={buildPreservedRedirectTarget(to, location)} replace />;
+  return (
+    <Navigate
+      to={buildPreservedRedirectTarget(to, location)}
+      replace
+      {...(location.state != null ? { state: location.state } : {})}
+    />
+  );
 }
 
 const routes: RouteObject[] = [

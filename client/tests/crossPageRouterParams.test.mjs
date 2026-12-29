@@ -5,8 +5,11 @@ import { createRequire } from "node:module";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 import * as marketRadarShared from "../../shared/dist/types/marketRadar.js";
+import * as bookAnalysisShared from "../../shared/dist/types/bookAnalysis.js";
+import * as novelShared from "../../shared/dist/types/novel.js";
 import { queryKeys } from "../src/api/queryKeys.ts";
 import { stripLegacyTaskUrlParams } from "../src/lib/legacyTaskUrlParams.ts";
+import * as novelBasicInfoShared from "../src/pages/novels/basicInfo/index.ts";
 
 const ts = createRequire(import.meta.url)("typescript-legacy");
 const clientRoot = new URL("../", import.meta.url);
@@ -180,6 +183,30 @@ test("buildPreservedRedirectTarget merges existing target query params and never
   const duplicates = build("/target?tag=a", { search: "?tag=b&tag=c", hash: "" });
   const parsed = new URL(duplicates, "http://local");
   assert.deepEqual(parsed.searchParams.getAll("tag"), ["a", "b", "c"]);
+
+  // Incoming hash without leading '#' is normalized, and empty merged query omits '?'
+  assert.equal(build("/target", { search: "", hash: "section" }), "/target#section");
+  assert.equal(build("/target?a=1", { search: "?b=2", hash: "section" }), "/target?a=1&b=2#section");
+  assert.equal(build("/target?", { search: "?", hash: "" }), "/target");
+});
+
+test("PreserveSearchRedirect forwards non-null location.state", () => {
+  const state = { from: "task-drawer", nonce: 42 };
+  const { routes } = captureRouter({ search: "?foo=1", hash: "#top", state });
+  const root = routes.find((route) => route.path === "/");
+  const route = root.children.find((child) => child.path === "chat");
+  const rendered = route.element.type(route.element.props);
+  assert.equal(rendered.type, "Navigate");
+  assert.equal(rendered.props.to, "/novels/opening-chat?foo=1#top");
+  assert.equal(rendered.props.replace, true);
+  assert.deepEqual(rendered.props.state, state);
+
+  const withoutState = captureRouter({ search: "?foo=1", hash: "", state: null });
+  const rootNoState = withoutState.routes.find((r) => r.path === "/");
+  const renderedNoState = rootNoState.children.find((c) => c.path === "chat").element.type(
+    rootNoState.children.find((c) => c.path === "chat").element.props,
+  );
+  assert.equal("state" in renderedNoState.props, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -189,8 +216,13 @@ test("buildPreservedRedirectTarget merges existing target query params and never
 function createOneShotHarness(url, options = {}) {
   const key = options.key ?? "delivery";
   const value = options.value ?? "review";
+  let enabled = options.enabled ?? true;
   let params = new URLSearchParams(url);
-  let location = { pathname: options.pathname ?? "/lab/director/n1", hash: options.hash ?? "" };
+  let location = {
+    pathname: options.pathname ?? "/lab/director/n1",
+    hash: options.hash ?? "",
+    state: options.state ?? null,
+  };
   const navigations = [];
   let frame = { values: [], deps: [] };
   let cursor = 0;
@@ -201,11 +233,12 @@ function createOneShotHarness(url, options = {}) {
     if (typeof to === "string") {
       const parsed = new URL(to, "http://local");
       params = new URLSearchParams(parsed.search);
-      location = { pathname: parsed.pathname, hash: parsed.hash };
+      location = { pathname: parsed.pathname, hash: parsed.hash, state: opts?.state ?? null };
     } else if (to && typeof to === "object") {
       if (to.pathname !== undefined) location = { ...location, pathname: to.pathname };
       if (to.hash !== undefined) location = { ...location, hash: to.hash };
       if (to.search !== undefined) params = new URLSearchParams(String(to.search).replace(/^\?/, ""));
+      location = { ...location, state: opts?.state ?? null };
     }
     changed = true;
   };
@@ -220,6 +253,11 @@ function createOneShotHarness(url, options = {}) {
           changed = true;
         }
       }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in frame.values)) frame.values[index] = { current: initial };
+      return frame.values[index];
     },
     useEffect(fn, deps) {
       const index = cursor++;
@@ -240,7 +278,7 @@ function createOneShotHarness(url, options = {}) {
   let result = null;
   function render() {
     cursor = 0;
-    result = mod.useOneShotSearchParamFlag(params, key, value);
+    result = mod.useOneShotSearchParamFlag(params, key, value, { enabled });
   }
   function settle({ strict = false } = {}) {
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -258,8 +296,16 @@ function createOneShotHarness(url, options = {}) {
   return {
     mod,
     settle,
+    setRoute({ pathname, search, hash, state, enabled: nextEnabled } = {}) {
+      if (pathname !== undefined) location = { ...location, pathname };
+      if (hash !== undefined) location = { ...location, hash };
+      if (state !== undefined) location = { ...location, state };
+      if (search !== undefined) params = new URLSearchParams(search);
+      if (nextEnabled !== undefined) enabled = nextEnabled;
+      settle();
+    },
     get open() { return result[0]; },
-    setOpen(value) { result[1](value); settle(); },
+    setOpen(nextOpen) { result[1](nextOpen); settle(); },
     get params() { return params; },
     get location() { return location; },
     navigations,
@@ -368,6 +414,53 @@ test("buildReplacedSearchTarget removes requested keys and preserves all other p
   );
 });
 
+test("useOneShotSearchParamFlag reopens on same-route navigation, resets on cross-route navigation, keeps state, and respects enabled", () => {
+  const h = createOneShotHarness("", {
+    key: "delivery",
+    value: "review",
+    pathname: "/lab/director/n1",
+    hash: "#top",
+  });
+  h.settle();
+  assert.equal(h.open, false);
+
+  // Same-route navigation carrying delivery=review opens dialog and consumes param while preserving state
+  const navState = { from: "export-task" };
+  h.setRoute({ search: "delivery=review&chapterId=c2", hash: "#review", state: navState });
+  assert.equal(h.open, true);
+  assert.equal(h.params.get("delivery"), null);
+  assert.equal(h.params.get("chapterId"), "c2");
+  assert.equal(h.location.hash, "#review");
+  assert.deepEqual(h.location.state, navState);
+  assert.deepEqual(plain(h.navigations.at(-1)), {
+    to: { pathname: "/lab/director/n1", search: "?chapterId=c2", hash: "#review" },
+    opts: { replace: true, state: navState },
+  });
+
+  // Cross-route navigation without param closes stale dialog
+  h.setRoute({ pathname: "/lab/director/n2", search: "chapterId=c9", hash: "", state: null });
+  assert.equal(h.open, false);
+
+  // Cross-route navigation with param opens dialog for the new book and consumes param
+  h.setRoute({ pathname: "/lab/director/n3", search: "delivery=review", hash: "#done" });
+  assert.equal(h.open, true);
+  assert.equal(h.params.get("delivery"), null);
+  assert.equal(h.location.pathname, "/lab/director/n3");
+  assert.equal(h.location.hash, "#done");
+
+  // Disabled hook neither opens nor strips URL params
+  const disabled = createOneShotHarness("delivery=review&chapterId=c1", {
+    key: "delivery",
+    value: "review",
+    pathname: "/lab/director/preview",
+    enabled: false,
+  });
+  disabled.settle({ strict: true });
+  assert.equal(disabled.open, false);
+  assert.equal(disabled.params.get("delivery"), "review");
+  assert.equal(disabled.navigations.length, 0);
+});
+
 // ---------------------------------------------------------------------------
 // Auto-director links keep reference context / marketBriefId and consume start=reference
 // ---------------------------------------------------------------------------
@@ -427,7 +520,7 @@ test("auto-director return-to-radar link keeps marketBriefId", () => {
 
 test("auto-director page wires the one-shot start flag and contextual links", () => {
   const source = readClient("src/pages/novels/autoDirector/AutoDirectorCreatePage.tsx");
-  assert.match(source, /useOneShotSearchParamFlag\(\s*searchParams,\s*"start",\s*"reference",?\s*\)/);
+  assert.match(source, /useOneShotSearchParamFlag\(\s*searchParams,\s*"start",\s*"reference",\s*\{\s*enabled:\s*supportsReference\s*\},?\s*\)/);
   assert.match(source, /const marketRadarHref = buildMarketRadarHref\(marketBriefId\);/);
   assert.match(source, /buildManualCreateHref\(\{/);
   assert.equal((source.match(/to=\{marketRadarHref\}/g) ?? []).length, 2);
@@ -694,6 +787,58 @@ test("resolveMarketBriefSignalSelection rejects mismatched brief ids and cross-r
   assert.deepEqual(Array.from(resolve(report, { ...brief, id: "mb_old" }, "mb_1")), []);
   assert.deepEqual(Array.from(resolve(report, { ...brief, reportId: "report-old" }, "mb_1")), []);
   assert.deepEqual(Array.from(resolve(report, null, "mb_1")), []);
+  // Duplicate signal IDs are deduplicated while keeping order
+  assert.deepEqual(
+    Array.from(resolve(report, { ...brief, selectedSignals: [{ id: "sig-2" }, { id: "sig-1" }, { id: "sig-2" }] }, "mb_1")),
+    ["sig-2", "sig-1"],
+  );
+});
+
+test("market radar restores influenceMode and re-applies the same marketBriefId after clearing it", () => {
+  const briefFollowHot = {
+    ...marketBriefFixture,
+    id: "mb_hot",
+    influenceMode: "follow_hot",
+    selectedSignals: [{ ...marketBriefFixture.selectedSignals[0], id: "sig-2", label: "信号二" }],
+  };
+  const h = createMarketRadarHarness({
+    url: "marketBriefId=mb_hot",
+    briefs: { mb_hot: briefFollowHot },
+  });
+  assert.equal(h.tabs().props.value, "analysis");
+  const selectNode = collectNodes((node) => node.type === "Select", h.tree())[0];
+  assert.ok(selectNode, "influence mode select is rendered");
+  assert.equal(selectNode.props.value, "follow_hot");
+
+  // Clear marketBriefId and switch back to rankings, then return with the same brief id
+  h.setUrl("");
+  h.tabs().props.onValueChange("rankings");
+  h.render();
+  assert.equal(h.tabs().props.value, "rankings");
+
+  h.setUrl("marketBriefId=mb_hot");
+  assert.equal(h.tabs().props.value, "analysis");
+  const restoredSelect = collectNodes((node) => node.type === "Select", h.tree())[0];
+  assert.equal(restoredSelect.props.value, "follow_hot");
+});
+
+test("getMarketCreativeBrief URL-encodes brief IDs to prevent path traversal", async () => {
+  const requested = [];
+  const api = loadTs("src/api/marketRadar.ts", {
+    "./client": {
+      apiClient: {
+        get: async (url) => { requested.push(url); return { data: { success: true, data: null } }; },
+        post: async (url) => { requested.push(url); return { data: { success: true, data: null } }; },
+        delete: async (url) => { requested.push(url); return { data: { success: true } }; },
+      },
+    },
+  });
+  await api.getMarketCreativeBrief("mb 1/2");
+  await api.getMarketCreativeBrief("../sources");
+  assert.deepEqual(requested, [
+    "/market-radar/briefs/mb%201%2F2",
+    "/market-radar/briefs/..%2Fsources",
+  ]);
 });
 
 // ---------------------------------------------------------------------------
@@ -758,13 +903,13 @@ function createDirectorHarness(options = {}) {
     react: runtime.React,
     "react-router-dom": {
       Link: "Link",
-      useParams: () => ({ novelId: "n1" }),
+      useParams: () => ({ novelId: options.previewOnly ? "preview" : "n1" }),
       useSearchParams: () => [params, setParams],
       useLocation: () => ({
         pathname: locationState.pathname,
         search: params.toString() ? `?${params.toString()}` : "",
         hash: locationState.hash,
-        state: null,
+        state: locationState.state ?? null,
       }),
       useNavigate: () => navigate,
     },
@@ -820,7 +965,7 @@ function createDirectorHarness(options = {}) {
     "@/components/directorNext/DirectorStart": { default: "DirectorStart" },
     "@/components/layout/resizableWorkspace": { ResizableWorkspace: "ResizableWorkspace" },
     "./preview": { previewStates: [], previewTimeline: [], previewView: () => ({}) },
-    "./workspace": { NovelWorkspace: "NovelWorkspace", previewBook: {}, resolveSavedReview: () => null },
+    "./workspace": { NovelWorkspace: "NovelWorkspace", previewBook: book, resolveSavedReview: () => null },
     "./workspace/assets/bookOverviewSummary": { formatBookHeaderSummary: () => "" },
     "./generation": {
       useGenerationFollow: () => ({ enabled: false, setEnabled: () => {}, snapshot: null, disconnected: false }),
@@ -864,7 +1009,7 @@ function createDirectorHarness(options = {}) {
     for (let attempt = 0; attempt < 12; attempt++) {
       runtime.resetChanged();
       runtime.setCursor(0);
-      tree = exports.default({});
+      tree = exports.default({ previewOnly: Boolean(options.previewOnly) });
       const queued = runtime.takeEffects();
       for (const fn of queued) {
         fn();
@@ -910,12 +1055,44 @@ test("director page consumes delivery=review once under StrictMode, keeps chapte
   assert.equal(h.params.get("chapterId"), "c1");
 
   const refreshed = createDirectorHarness({
-    url: `chapterId=c1&${h.params.toString()}`,
+    url: h.params.toString(),
     hash: "#final-review",
   });
   assert.equal(refreshed.params.get("delivery"), null);
   assert.equal(refreshed.params.get("chapterId"), "c1");
   assert.equal(refreshed.findByType("FinalReviewDialog"), null);
+});
+
+test("director page cleans delivery=review alongside legacy task params without losing chapterId or hash", () => {
+  const h = createDirectorHarness({
+    url: "delivery=review&directorTaskId=t1&chapterId=c1",
+    hash: "#final-review",
+    strict: true,
+  });
+  assert.equal(h.params.get("delivery"), null);
+  assert.equal(h.params.get("directorTaskId"), null);
+  assert.equal(h.params.get("chapterId"), "c1");
+  assert.ok(h.findByType("FinalReviewDialog"));
+  assert.ok(h.navigations.length >= 2);
+  const lastNav = h.navigations.at(-1);
+  assert.deepEqual(plain(lastNav.opts), { replace: true });
+  assert.deepEqual(plain(lastNav.to), {
+    pathname: "/lab/director/n1",
+    search: "?chapterId=c1",
+    hash: "#final-review",
+  });
+});
+
+test("director page preview mode ignores delivery=review and does not strip it", () => {
+  const h = createDirectorHarness({
+    url: "delivery=review&chapterId=c1",
+    hash: "#preview",
+    previewOnly: true,
+    strict: true,
+  });
+  assert.equal(h.params.get("delivery"), "review");
+  assert.equal(h.findByType("FinalReviewDialog"), null);
+  assert.equal(h.navigations.length, 0);
 });
 
 test("director page opens final review from the button without persisting delivery in the URL", () => {
@@ -948,9 +1125,11 @@ function createBookOpeningHarness(options = {}) {
   const locationState = { pathname: "/novels/opening-chat", hash: options.hash ?? "" };
   const navigations = [];
   const effects = [];
+  const cleanups = [];
   const mutations = [];
   const pending = [];
   const sent = [];
+  let deferredResolve = null;
   const frames = new Map();
   let activeSessionKey = null;
   let frame = { values: [], deps: [] };
@@ -1070,6 +1249,9 @@ function createBookOpeningHarness(options = {}) {
     "@/api/directorBookOpeningAgent": {
       sendBookOpeningMessage: async (id, input) => {
         sent.push({ id, input });
+        if (options.deferSend) {
+          return await new Promise((resolve) => { deferredResolve = resolve; });
+        }
         return options.sendFails
           ? { success: false, error: "send failed" }
           : { success: true, data: { turnId: "new-turn" } };
@@ -1120,13 +1302,19 @@ function createBookOpeningHarness(options = {}) {
       mutations.length = 0;
       const root = invoke(exports.default, {}, "root");
       if (activeSessionKey !== root.props.key) {
+        if (activeSessionKey !== null) {
+          while (cleanups.length) cleanups.pop()();
+        }
         frames.delete(`session:${activeSessionKey}`);
         activeSessionKey = root.props.key;
       }
       tree = typeof root.type === "function"
         ? invoke(root.type, root.props, `session:${root.props.key}`)
         : root;
-      while (effects.length) effects.shift()();
+      while (effects.length) {
+        const result = effects.shift()();
+        if (typeof result === "function") cleanups.push(result);
+      }
       if (!changed) return;
     }
     assert.fail("BookOpeningAgentPage effects did not settle");
@@ -1138,6 +1326,28 @@ function createBookOpeningHarness(options = {}) {
     sent,
     navigations,
     render,
+    unmount() {
+      while (cleanups.length) cleanups.pop()();
+    },
+    setLocation({ search, hash, pathname }) {
+      if (pathname !== undefined) locationState.pathname = pathname;
+      if (hash !== undefined) locationState.hash = hash;
+      if (search !== undefined) params = new URLSearchParams(search);
+      render();
+    },
+    startSend() {
+      const mutation = mutations[0];
+      assert.ok(mutation, "send mutation is registered");
+      const promise = mutation.mutationFn("Continue").then(
+        (data) => mutation.onSuccess?.(data),
+        (error) => mutation.onError?.(error),
+      ).finally(() => mutation.onSettled?.());
+      return promise;
+    },
+    resolveSend(payload = { success: true, data: { turnId: "new-turn" } }) {
+      assert.ok(deferredResolve, "deferred send is in flight");
+      deferredResolve(payload);
+    },
     async send() {
       const mutation = mutations[0];
       assert.ok(mutation, "send mutation is registered");
@@ -1192,8 +1402,242 @@ test("book opening keeps reference params when send fails and leaves unrelated p
   assert.equal(failed.params.get("sessionId"), "A");
   assert.equal(failed.navigations.length, 0);
 
-  const plain = createBookOpeningHarness({ url: "sessionId=A&foo=bar" });
-  await plain.send();
-  assert.equal(plain.params.get("foo"), "bar");
-  assert.equal(plain.params.get("sessionId"), "A");
+  const plainSend = createBookOpeningHarness({ url: "sessionId=A&foo=bar" });
+  await plainSend.send();
+  assert.equal(plainSend.params.get("foo"), "bar");
+  assert.equal(plainSend.params.get("sessionId"), "A");
+});
+
+test("book opening ignores stale onSuccess navigation after unmount or session switch and uses latest hash/params", async () => {
+  const unmounted = createBookOpeningHarness({
+    url: "sessionId=A&referenceBookAnalysisId=ref-B&closeness=structure_only",
+    hash: "#chat",
+    deferSend: true,
+  });
+  const unmountedPromise = unmounted.startSend();
+  unmounted.unmount();
+  unmounted.setLocation({ pathname: "/novels", search: "tab=all", hash: "#top" });
+  unmounted.resolveSend();
+  await unmountedPromise;
+  assert.equal(unmounted.navigations.length, 0);
+  assert.equal(unmounted.location.pathname, "/novels");
+
+  const switched = createBookOpeningHarness({
+    url: "sessionId=A&referenceBookAnalysisId=ref-B&closeness=structure_only",
+    hash: "#chat",
+    deferSend: true,
+  });
+  const switchedPromise = switched.startSend();
+  switched.setLocation({ search: "sessionId=B&referenceBookAnalysisId=ref-C", hash: "#other" });
+  switched.resolveSend();
+  await switchedPromise;
+  assert.equal(switched.navigations.length, 0);
+  assert.equal(switched.params.get("sessionId"), "B");
+  assert.equal(switched.params.get("referenceBookAnalysisId"), "ref-C");
+
+  const updated = createBookOpeningHarness({
+    url: "sessionId=A&referenceBookAnalysisId=ref-B&closeness=structure_only",
+    hash: "#chat",
+    deferSend: true,
+  });
+  const updatedPromise = updated.startSend();
+  updated.setLocation({
+    search: "sessionId=A&referenceBookAnalysisId=ref-B&closeness=structure_only&keep=1",
+    hash: "#latest",
+  });
+  updated.resolveSend();
+  await updatedPromise;
+  assert.equal(updated.navigations.length, 1);
+  assert.deepEqual(plain(updated.navigations[0]), {
+    to: { pathname: "/novels/opening-chat", search: "?sessionId=A&keep=1", hash: "#latest" },
+    opts: { replace: true },
+  });
+});
+
+// ---------------------------------------------------------------------------
+// NovelCreate consumes reference context params from auto-director manual-create link
+// ---------------------------------------------------------------------------
+
+function createNovelCreateHarness(options = {}) {
+  let params = new URLSearchParams(options.url ?? "");
+  let tree = null;
+  let capturedFormProps = null;
+  let analysesQueryState = options.analysesQueryState ?? {
+    isPending: false,
+    isLoading: false,
+    isFetching: false,
+    data: [],
+  };
+  const runtime = createHooksRuntime();
+  const React = runtime.React;
+  const locale = options.locale ?? "zh-CN";
+  const modules = {
+    react: React,
+    "react-router-dom": {
+      Link: "Link",
+      useNavigate: () => () => {},
+      useSearchParams: () => [params, (next) => {
+        const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
+        if (updated.toString() !== params.toString()) {
+          params = updated;
+          runtime.markChanged();
+        }
+      }],
+    },
+    "@tanstack/react-query": {
+      useQuery: ({ queryKey }) => {
+        if (queryKey[0] === "worlds") return { data: { data: [] }, isLoading: false, isFetching: false };
+        if (queryKey[0] === "genres") return { data: { data: [] }, isLoading: false, isFetching: false };
+        if (queryKey[0] === "storyModes") return { data: { data: [] }, isLoading: false, isFetching: false };
+        return { data: { data: [] }, isLoading: false, isFetching: false };
+      },
+      useMutation: (mutationOptions) => ({
+        isPending: false,
+        isError: false,
+        error: null,
+        reset: () => {},
+        mutate: () => mutationOptions.mutationFn(),
+      }),
+      useQueryClient: () => ({ invalidateQueries: async () => {} }),
+    },
+    "@ai-novel/shared/types/novel": novelShared,
+    "@ai-novel/shared/types/bookAnalysis": bookAnalysisShared,
+    "@/api/genre": { filterGenreTreeForLanguage: () => [], flattenGenreTreeOptions: () => [], getGenreTree: async () => ({ data: [] }) },
+    "@/api/novelWorkflow": { bootstrapNovelWorkflow: async () => ({ data: { id: "wf-1" } }) },
+    "@/api/novel": { createNovel: async () => ({ data: null }), getNovelDetail: async () => ({ data: null }) },
+    "@/api/queryKeys": { queryKeys },
+    "@/api/storyMode": { filterStoryModeTreeForLanguage: () => [], flattenStoryModeTreeOptions: () => [], getStoryModeTree: async () => ({ data: [] }) },
+    "@/api/world": { getWorldList: async () => ({ data: [] }) },
+    "@/lib/novelRoutes": {
+      getDirectorWorkspaceHref: () => null,
+      getNovelWorkspaceHref: () => "/novels",
+      buildCandidateTaskHref: (id) => `/novels/auto-director?taskId=${id}`,
+    },
+    "@/components/ui/button": { Button: "Button" },
+    "@/i18n": {
+      createUiMessageError: (msg) => new Error(msg.key),
+      getLocale: () => locale,
+      useTranslation: () => ({
+        t: (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
+      }),
+    },
+    "./components/NovelBasicInfoForm": { default: "NovelBasicInfoForm" },
+    "./components/NovelCreateResourceRecommendationCard": { default: "ResourceRecommendationCard" },
+    "./components/basicInfoForm/BookFramingQuickFillButton": { BookFramingQuickFillButton: "BookFramingQuickFillButton" },
+    "./components/titleWorkshop/NovelCreateTitleQuickFill": { default: "NovelCreateTitleQuickFill" },
+    "./hooks/useNovelContinuationSources": {
+      useNovelContinuationSources: () => ({
+        sourceBookAnalysesQuery: analysesQueryState,
+        sourceNovelOptions: [],
+        sourceKnowledgeOptions: [],
+        sourceNovelBookAnalysisOptions: Array.isArray(analysesQueryState.data) ? analysesQueryState.data : [],
+      }),
+    },
+    "@/store/llmStore": { useLLMStore: () => ({ provider: "p", model: "m", temperature: 0.7 }) },
+    "./novelBasicInfo.shared": novelBasicInfoShared,
+  };
+  const exports = loadTs("src/pages/novels/NovelCreate.tsx", modules);
+  function render() {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      runtime.resetChanged();
+      runtime.setCursor(0);
+      capturedFormProps = null;
+      tree = exports.default({});
+      const formNode = collectNodes((node) => node.type === "NovelBasicInfoForm", tree)[0];
+      if (formNode) capturedFormProps = formNode.props;
+      for (const fn of runtime.takeEffects()) fn();
+      if (!runtime.isChanged()) return;
+    }
+    assert.fail("NovelCreate effects did not settle");
+  }
+  render();
+  return {
+    exports,
+    render,
+    tree: () => tree,
+    form: () => capturedFormProps?.basicForm,
+    setAnalysesQueryState(next) {
+      analysesQueryState = next;
+      render();
+    },
+    clearButton: () => collectNodes(
+      (node) => node.type === "Button" && nodeText(node).includes("manualCreateReferenceClear"),
+      tree,
+    )[0] ?? null,
+  };
+}
+
+test("NovelCreate consumes adaptation reference params, carries them into submit payload, and allows clearing", () => {
+  const h = createNovelCreateHarness({
+    url: "bookAnalysisId=ba_1&sourceDocumentId=doc_1&referenceMode=adaptation&referenceTitle=%E6%B5%8B%E8%AF%95%E5%8F%82%E8%80%83%E4%BD%9C%E5%93%81",
+  });
+  const form = h.form();
+  assert.equal(form.writingMode, "original");
+  assert.equal(form.referenceBookAnalysisId, "ba_1");
+  assert.deepEqual(Array.from(form.referenceBookAnalysisSections), [
+    "plot_structure",
+    "themes",
+    "style_technique",
+    "market_highlights",
+  ]);
+  assert.ok(form.description.includes("manualCreateAdaptationDescription"));
+  assert.ok(form.description.includes("测试参考作品"));
+
+  const payload = novelBasicInfoShared.buildManualNovelCreatePayload(form, "manual-1", { provider: "p", model: "m" });
+  assert.equal(payload.referenceBookAnalysisId, "ba_1");
+  assert.deepEqual(Array.from(payload.referenceBookAnalysisSections), [
+    "plot_structure",
+    "themes",
+    "style_technique",
+    "market_highlights",
+  ]);
+
+  const clearBtn = h.clearButton();
+  assert.ok(clearBtn, "reference clear button is shown");
+  clearBtn.props.onClick();
+  h.render();
+  assert.equal(h.form().referenceBookAnalysisId, "");
+  assert.deepEqual(Array.from(h.form().referenceBookAnalysisSections), []);
+});
+
+test("NovelCreate consumes continuation reference params without clearing while analyses query is pending", () => {
+  const h = createNovelCreateHarness({
+    url: "bookAnalysisId=ba_2&sourceDocumentId=doc_2&referenceMode=continuation&referenceTitle=%E7%BB%AD%E5%86%99%E5%8E%9F%E4%BD%9C",
+    analysesQueryState: { isPending: true, isLoading: false, isFetching: false, data: undefined },
+  });
+  assert.equal(h.form().writingMode, "continuation");
+  assert.equal(h.form().continuationSourceType, "knowledge_document");
+  assert.equal(h.form().sourceKnowledgeDocumentId, "doc_2");
+  assert.equal(h.form().continuationBookAnalysisId, "ba_2");
+  assert.equal(h.form().continuationBookAnalysisSections.length, bookAnalysisShared.BOOK_ANALYSIS_SECTIONS.length);
+  assert.ok(h.form().description.includes("manualCreateContinuationDescription"));
+
+  // Once loaded with matching analysis, selection is preserved
+  h.setAnalysesQueryState({
+    isPending: false,
+    isLoading: false,
+    isFetching: false,
+    data: [{ id: "ba_2", title: "A", documentTitle: "续写原作", documentVersionNumber: 1 }],
+  });
+  assert.equal(h.form().continuationBookAnalysisId, "ba_2");
+  assert.equal(h.form().continuationBookAnalysisSections.length, bookAnalysisShared.BOOK_ANALYSIS_SECTIONS.length);
+
+  // If the server returns a list without ba_2, stale selection is cleared
+  h.setAnalysesQueryState({
+    isPending: false,
+    isLoading: false,
+    isFetching: false,
+    data: [{ id: "other", title: "Other", documentTitle: "Other", documentVersionNumber: 1 }],
+  });
+  assert.equal(h.form().continuationBookAnalysisId, "");
+  assert.deepEqual(Array.from(h.form().continuationBookAnalysisSections), []);
+});
+
+test("NovelCreate ignores URL reference params when restoring a workflowTaskId", () => {
+  const h = createNovelCreateHarness({
+    url: "workflowTaskId=wf-99&bookAnalysisId=ba_1&referenceMode=adaptation&referenceTitle=Ignored",
+  });
+  assert.equal(h.form().referenceBookAnalysisId, "");
+  assert.equal(h.form().description, "");
+  assert.equal(h.clearButton(), null);
 });

@@ -134,6 +134,17 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const attachmentState = useAssistantAttachments();
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
+  const mountedRef = useRef(true);
+  const latestLocationRef = useRef(location);
+  const latestSearchParamsRef = useRef(searchParams);
+  latestLocationRef.current = location;
+  latestSearchParamsRef.current = searchParams;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const selectedProvider = useLLMStore((state) => state.provider.trim());
   const selectedModel = useLLMStore((state) => state.model.trim());
@@ -277,12 +288,23 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
       return response.data;
     },
     onSuccess: data => {
+      if (!mountedRef.current) return;
       setSubmittedTurnId(data.turnId);
       setDraft("");
       attachmentState.clearAttachments();
       setErrorBanner(null);
-      if (searchParams.has("referenceBookAnalysisId") || searchParams.has("closeness")) {
-        replaceSearchParamsKeepingHash(navigate, location, searchParams, ["referenceBookAnalysisId", "closeness"]);
+      const currentSearchParams = latestSearchParamsRef.current;
+      const currentSessionId = currentSearchParams.get("sessionId")?.trim();
+      if (
+        (!currentSessionId || currentSessionId === sessionId)
+        && (currentSearchParams.has("referenceBookAnalysisId") || currentSearchParams.has("closeness"))
+      ) {
+        replaceSearchParamsKeepingHash(
+          navigate,
+          latestLocationRef.current,
+          currentSearchParams,
+          ["referenceBookAnalysisId", "closeness"],
+        );
       }
     },
     onError: error => {
