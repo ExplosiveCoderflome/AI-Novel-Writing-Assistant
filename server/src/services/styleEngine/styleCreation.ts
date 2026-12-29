@@ -3,6 +3,7 @@ import type {
   StyleExtractionFeature,
   StyleRuleSet,
 } from "@ai-novel/shared/types/styleEngine";
+import { ruleText } from "./ruleText";
 
 export interface StyleMetadataDraft {
   category?: string | null;
@@ -63,16 +64,14 @@ function renderRuleSection(sectionLabel: string, rules: Record<string, unknown> 
 
   return Object.entries(rules)
     .filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .slice(0, limit)
-    .map(([key, value]) => {
-      if (Array.isArray(value)) {
-        return `- ${sectionLabel}.${key}：${value.join("、")}`;
-      }
+    .flatMap(([key, value]) => {
       if (typeof value === "boolean") {
-        return `- ${sectionLabel}.${key}：${value ? "是" : "否"}`;
+        return [`- ${sectionLabel}.${key}：${value ? "是" : "否"}`];
       }
-      return `- ${sectionLabel}.${key}：${String(value)}`;
-    });
+      const text = ruleText(value);
+      return text ? [`- ${sectionLabel}.${key}：${text}`] : [];
+    })
+    .slice(0, limit);
 }
 
 export function normalizeStyleMetadataDraft(

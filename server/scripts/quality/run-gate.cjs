@@ -232,6 +232,7 @@ const tests = [
   "tests/characterWorldFocusHints.test.js",
   "tests/storyWorldSlice.test.js",
   "tests/creativeCarryoverContract.test.js",
+  "tests/styleNestedRules.test.js",
   "tests/novelProduction/resourceContinuity.test.js",
   "tests/novelProduction/resourceReview.test.js",
   "tests/chapterTitlePolish.test.js",

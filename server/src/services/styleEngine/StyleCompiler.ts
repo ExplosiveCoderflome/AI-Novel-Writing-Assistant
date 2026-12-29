@@ -12,6 +12,7 @@ import type {
 } from "@ai-novel/shared/types/styleEngine";
 import { isStyleCompatibilityField } from "@ai-novel/shared/types/styleEngine";
 import { clamp } from "./helpers";
+import { ruleText } from "./ruleText";
 
 type StyleSectionKey = keyof StyleRuleSet;
 
@@ -170,8 +171,8 @@ const FIELD_VALUE_LABELS: Record<string, Record<string, string>> = {
 const SPECIAL_LANGUAGE_KEYS = new Set(["voiceExemplars", "contrastPairs"]);
 
 function formatRuleValue(key: string, value: unknown): string {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item)).join("、");
+  if (value !== null && typeof value === "object") {
+    return ruleText(value);
   }
   if (typeof value === "boolean") {
     return value ? "允许/开启" : "禁止/关闭";
@@ -179,10 +180,17 @@ function formatRuleValue(key: string, value: unknown): string {
   if (typeof value === "number" && key === "roughness") {
     return `${Math.round(value * 100)}%（越高越口语粗粝）`;
   }
-  if (typeof value === "string") {
-    return FIELD_VALUE_LABELS[key]?.[value] ?? value;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
   }
-  return String(value);
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (!normalized) {
+      return "";
+    }
+    return FIELD_VALUE_LABELS[key]?.[normalized] ?? normalized;
+  }
+  return "";
 }
 
 function resolveDirective(weight: number): string {
@@ -259,6 +267,9 @@ function hasStructuredRuleContent(rules: Record<string, unknown>): boolean {
     if (value == null || value === "") {
       return false;
     }
+    if (typeof value === "string") {
+      return value.trim().length > 0;
+    }
     if (Array.isArray(value)) {
       return value.length > 0;
     }
@@ -275,24 +286,27 @@ function renderObjectRules(
   defaultWeight: number,
   sectionWeightMap?: Record<string, number>,
 ): string[] {
-  const entries = Object.entries(rules).filter(([key, value]) => (
-    !(sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key))
-    && value !== undefined
-    && value !== null
-    && value !== ""
-    && (!Array.isArray(value) || value.length > 0)
-  ));
+  const entries = Object.entries(rules)
+    .filter(([key, value]) => (
+      !(sectionKey === "languageRules" && SPECIAL_LANGUAGE_KEYS.has(key))
+      && value !== undefined
+      && value !== null
+      && value !== ""
+      && (!Array.isArray(value) || value.length > 0)
+    ))
+    .map(([key, value]) => ({ key, value, text: formatRuleValue(key, value) }))
+    .filter((entry) => entry.text !== "");
   if (entries.length === 0) {
     return [];
   }
 
-  return entries.map(([key, value], index) => {
+  return entries.map(({ key, text }, index) => {
     const rawWeight = clamp(sectionWeightMap?.[key] ?? defaultWeight, 0.3, 1);
     const compatibilityField = isStyleCompatibilityField(sectionKey, key);
     const weight = compatibilityField ? clamp(rawWeight - 0.2, 0.3, 1) : rawWeight;
     const label = FIELD_LABELS[sectionKey][key] ?? key;
     const prefix = compatibilityField ? "[参考结构] " : "";
-    return `${index + 1}. ${label}：${prefix}${resolveDirective(weight)}「${formatRuleValue(key, value)}」`;
+    return `${index + 1}. ${label}：${prefix}${resolveDirective(weight)}「${text}」`;
   });
 }
 

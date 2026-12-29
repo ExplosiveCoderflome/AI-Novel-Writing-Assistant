@@ -206,7 +206,7 @@ function formatBooleanValue(key: string, value: boolean): string {
   return value ? uiI18n.t("presentation.yes", {ns: "writingFormula"}) : uiI18n.t("presentation.no", {ns: "writingFormula"});
 }
 
-function formatArrayValue(value: unknown[]): string {
+function formatArrayValue(section: RuleSection, key: string, value: unknown[], depth: number, seen: WeakSet<object>): string {
   return value
     .map((item) => {
       if (typeof item === "string") {
@@ -218,7 +218,7 @@ function formatArrayValue(value: unknown[]): string {
         const preferred = typeof pair.preferred === "string" ? pair.preferred.trim() : "";
         return ai && preferred ? `避免「${ai}」→ 改用「${preferred}」` : "";
       }
-      return String(item);
+      return formatRuleFieldValue(section, key, item, depth + 1, seen);
     })
     .filter(Boolean)
     .join(" / ");
@@ -228,8 +228,14 @@ export function formatRuleFieldLabel(section: RuleSection, key: string): string 
   return FIELD_LABELS[section][key] ?? humanizeUnknownToken(key);
 }
 
-export function formatRuleFieldValue(section: RuleSection, key: string, value: unknown): string {
-  if (value === null || value === undefined) {
+export function formatRuleFieldValue(
+  section: RuleSection,
+  key: string,
+  value: unknown,
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet(),
+): string {
+  if (depth > 8 || value === null || value === undefined) {
     return "";
   }
 
@@ -245,7 +251,34 @@ export function formatRuleFieldValue(section: RuleSection, key: string, value: u
   }
 
   if (Array.isArray(value)) {
-    return formatArrayValue(value);
+    if (seen.has(value)) {
+      return "";
+    }
+    seen.add(value);
+    try {
+      return formatArrayValue(section, key, value, depth, seen);
+    } finally {
+      seen.delete(value);
+    }
+  }
+
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return "";
+    }
+    seen.add(value);
+    try {
+      return Object.entries(value).flatMap(([child, item]) => {
+        const text = formatRuleFieldValue(section, child, item, depth + 1, seen);
+        if (!text) {
+          return [];
+        }
+        const label = formatRuleFieldLabel(section, child);
+        return [label ? `${label}：${text}` : text];
+      }).join("\n");
+    } finally {
+      seen.delete(value);
+    }
   }
 
   if (typeof value === "string") {
@@ -292,6 +325,23 @@ export function buildReadableRuleSummary(
     return fallback;
   }
 
+  const record = rules as Record<string, unknown>;
+  const grouped = entries.some(({ key }) => {
+    const value = record[key];
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  });
+  if (grouped) {
+    return entries.slice(0, 3).map(({ key, label, value }) => {
+      const raw = record[key];
+      const group = raw !== null && typeof raw === "object" && !Array.isArray(raw)
+        ? raw as Record<string, unknown>
+        : null;
+      const preferred = group ? formatRuleFieldValue(section, "应该怎么写", group["应该怎么写"]) : "";
+      const line = (preferred || value).split("\n")[0];
+      const text = key === "summary" ? line : `${label}：${line}`;
+      return text.length > 46 ? `${text.slice(0, 45)}…` : text;
+    }).join("；");
+  }
   return entries
     .slice(0, 3)
     .map((entry) => (entry.key === "summary" ? entry.value : `${entry.label}：${entry.value}`))

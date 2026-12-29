@@ -13,11 +13,12 @@ import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import {
   styleProfileAntiAiSelectionPrompt,
   styleProfileExtractionPrompt,
-  styleProfileFromBookAnalysisPrompt,
   styleProfileFromBriefPrompt,
   styleProfileMetadataPrompt,
 } from "../../prompting/prompts/style/style.prompts";
+import { styleProfileFromBookAnalysisPrompt } from "../../prompting/prompts/styleEngine/bookAnalysisRules";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
+import { withRuleSummary } from "./ruleText";
 import {
   mapAntiAiRuleRow,
   mapStyleProfileRow,
@@ -135,7 +136,7 @@ function normalizeOptionalText(value: unknown): string | null {
 }
 
 function normalizeRuleRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
+  return isRecord(value) ? withRuleSummary(value) : {};
 }
 
 function countExtractionFeatures(value: unknown): number {
