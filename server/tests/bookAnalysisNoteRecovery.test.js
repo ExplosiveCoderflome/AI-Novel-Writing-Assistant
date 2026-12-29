@@ -328,6 +328,38 @@ test("note recovery: only output truncation errors are classified as recoverable
   assert.equal(isOutputTruncated(Object.assign(new Error("finish_reason=length"), { diagnostics: { response: { httpStatus: 502 } } })), false);
   assert.equal(isOutputTruncated(new DOMException("finish_reason=length", "AbortError")), false);
   assert.equal(isOutputTruncated(Object.assign(new Error("request timeout"), { code: "ETIMEDOUT" })), false);
+  assert.equal(isOutputTruncated({
+    category: "incomplete_json",
+    diagnostics: {
+      response: { failureReason: "incomplete_json" },
+      fallback_error: { errorCategory: "output_budget_exhausted", response: { failureReason: "output_budget_exhausted" } },
+    },
+  }), true);
+  assert.equal(isOutputTruncated({
+    category: "transport_error",
+    status: 502,
+    diagnostics: {
+      response: { httpStatus: 502 },
+      fallbackUsed: true,
+      fallbackErrors: [
+        { errorCategory: "network", response: { httpStatus: 502 } },
+        { errorCategory: "output_budget_exhausted", response: { failureReason: "output_budget_exhausted" } },
+      ],
+      fallback_error: { errorCategory: "output_budget_exhausted", response: { failureReason: "output_budget_exhausted" } },
+    },
+  }), true);
+  assert.equal(isOutputTruncated({
+    category: "incomplete_json",
+    diagnostics: {
+      fallback_error: {
+        errorCategory: "output_budget_exhausted",
+        response: { httpStatus: 500, failureReason: "output_budget_exhausted" },
+      },
+    },
+  }), false);
+  assert.equal(isOutputTruncated({
+    diagnostics: { response: { failureReason: "output_budget_exhausted" } },
+  }), true);
 });
 
 test("note recovery: splitNoteSource returns null for short, blank, whitespace-heavy and undersized stage inputs", () => {

@@ -17,6 +17,7 @@ import {
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
 import {
   applyProviderPreview,
+  isMissingCustomProviderBaseUrl,
   isProviderTestFailure,
   modelError,
   modelMessage,
@@ -518,13 +519,17 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     draftBaseURL: form.baseURL,
     draftKey: form.key,
   });
+  const missingCustomProviderBaseUrl = isMissingCustomProviderBaseUrl({
+    isCustom: isCustomDialog,
+    draftBaseURL: form.baseURL,
+  });
   const isSavingProvider = saveMutation.isPending || createCustomProviderMutation.isPending;
   const providerSubmitDisabled = isSavingProvider
     || previewCustomProviderModelsMutation.isPending
     || needsKeyForBaseUrlChange
     || (!isCreatingCustomProvider && !form.model.trim())
     || (isCustomDialog && !form.displayName.trim())
-    || (isCreatingCustomProvider && !form.baseURL.trim())
+    || missingCustomProviderBaseUrl
     || (!isCustomDialog && editingConfig?.requiresApiKey !== false && !form.key.trim() && !editingConfig?.isConfigured);
   const providerSubmitLabel = isSavingProvider ? t("savingEllipsis") : isCreatingCustomProvider ? t("modelManagement.createProvider") : t("saveButton");
 
@@ -614,6 +619,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         testFailed={isProviderTestFailure(dialogTestResult)}
         testAttempt={dialogTestAttempt}
         requiresNewKeyForBaseUrlChange={needsKeyForBaseUrlChange}
+        requiresCustomProviderBaseUrl={missingCustomProviderBaseUrl}
         saveError={presentUiFeedback(dialogSaveError)}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}

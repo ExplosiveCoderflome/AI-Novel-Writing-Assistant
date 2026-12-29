@@ -46,6 +46,14 @@ export function sameProviderBaseUrl(
     === normalizeProviderBaseUrlForComparison(right, fallback);
 }
 
+export function isMissingCustomProviderBaseUrl(input: {
+  isCustom?: boolean;
+  draftBaseURL?: string | null;
+}): boolean {
+  if (!input.isCustom) return false;
+  return !(typeof input.draftBaseURL === "string" && input.draftBaseURL.trim());
+}
+
 export function requiresApiKeyForBaseUrlChange(input: {
   isCreating?: boolean;
   hasApiKey?: boolean;
@@ -60,6 +68,9 @@ export function requiresApiKeyForBaseUrlChange(input: {
   if (typeof input.draftKey === "string" && input.draftKey.trim()) return false;
   const hasExistingKey = input.hasApiKey ?? (input.requiresApiKey !== false && input.isConfigured === true);
   if (!hasExistingKey) return false;
+  // Custom providers mirror currentBaseURL as defaultBaseURL, so a blank draft collapses
+  // to "unchanged" here. Callers must also use isMissingCustomProviderBaseUrl to block
+  // clearing a custom provider address before save.
   return !sameProviderBaseUrl(input.currentBaseURL, input.draftBaseURL, input.defaultBaseURL);
 }
 

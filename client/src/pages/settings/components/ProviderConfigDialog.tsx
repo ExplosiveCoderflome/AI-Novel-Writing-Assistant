@@ -47,6 +47,7 @@ interface ProviderConfigDialogProps {
   deleteDisabled: boolean;
   deleteLabel: string;
   requiresNewKeyForBaseUrlChange?: boolean;
+  requiresCustomProviderBaseUrl?: boolean;
   saveError?: string;
 }
 
@@ -75,6 +76,7 @@ export default function ProviderConfigDialog({
   deleteDisabled,
   deleteLabel,
   requiresNewKeyForBaseUrlChange = false,
+  requiresCustomProviderBaseUrl = false,
   saveError = "",
 }: ProviderConfigDialogProps) {
   const { t } = useUiTranslation("settingsPages");
@@ -199,10 +201,15 @@ export default function ProviderConfigDialog({
               }}
             />
             <div className="text-xs text-muted-foreground">
-              {isCreatingCustomProvider
+              {isCustomDialog
                 ? uiI18n.t("enterAnOpenaiCompatibleApiUrlUsuallyEndingIn", {ns: "settingsPages"})
                 : uiI18n.t("leaveBlankToUseTheDefaultUrlACommon", {ns: "settingsPages"})}
             </div>
+            {requiresCustomProviderBaseUrl ? (
+              <p role="alert" className="text-xs text-destructive">
+                {t("modelManagement.apiUrlRequired")}
+              </p>
+            ) : null}
           </div>
 
           {supportsProtocolSelection ? (

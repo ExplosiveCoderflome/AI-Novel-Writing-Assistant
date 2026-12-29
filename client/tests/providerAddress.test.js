@@ -142,14 +142,50 @@ test("provider address: requiresApiKeyForBaseUrlChange protects keyed providers 
     draftKey: "",
   }), true);
 
+  // Custom providers mirror currentBaseURL as defaultBaseURL; a blank draft collapses to
+  // "unchanged" for the key guard and must be blocked by the dedicated URL required check.
+  assert.equal(presentation.requiresApiKeyForBaseUrlChange({
+    hasApiKey: true,
+    isConfigured: true,
+    requiresApiKey: false,
+    currentBaseURL: "https://custom-old.example.com/v1",
+    defaultBaseURL: "https://custom-old.example.com/v1",
+    draftBaseURL: "",
+    draftKey: "",
+  }), false);
+  assert.equal(presentation.isMissingCustomProviderBaseUrl({
+    isCustom: true,
+    draftBaseURL: "",
+  }), true);
+  assert.equal(presentation.isMissingCustomProviderBaseUrl({
+    isCustom: true,
+    draftBaseURL: "   ",
+  }), true);
+  assert.equal(presentation.isMissingCustomProviderBaseUrl({
+    isCustom: true,
+    draftBaseURL: "https://custom.example.com/v1",
+  }), false);
+  assert.equal(presentation.isMissingCustomProviderBaseUrl({
+    isCustom: false,
+    draftBaseURL: "",
+  }), false);
+
   await setLocale("zh-CN");
   assert.match(
     presentApiError(400, { uiMessage: { key: "settingsPages:modelManagement.baseUrlChangeRequiresKey" } }).title,
     /必须重新输入 API Key/,
   );
+  assert.match(
+    presentApiError(400, { uiMessage: { key: "settingsPages:modelManagement.apiUrlRequired" } }).title,
+    /请先填写自定义厂商的 API URL/,
+  );
   await setLocale("en");
   assert.match(
     presentApiError(400, { uiMessage: { key: "settingsPages:modelManagement.baseUrlChangeRequiresKey" } }).title,
     /Re-enter the API key/i,
+  );
+  assert.match(
+    presentApiError(400, { uiMessage: { key: "settingsPages:modelManagement.apiUrlRequired" } }).title,
+    /Enter the custom provider/i,
   );
 });

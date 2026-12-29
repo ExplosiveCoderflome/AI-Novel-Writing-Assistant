@@ -30,6 +30,33 @@ function parseHttpStatus(value: unknown): number | null {
   return null;
 }
 
+type TruncationDiagnostics = {
+  response?: { httpStatus?: number | string; failureReason?: string | null };
+  fallback_error?: {
+    errorCategory?: string | null;
+    response?: { httpStatus?: number | string; failureReason?: string | null };
+  };
+  fallbackErrors?: Array<{
+    errorCategory?: string | null;
+    response?: { httpStatus?: number | string; failureReason?: string | null };
+  }>;
+};
+
+function hasHttpClientOrServerError(...values: Array<number | string | null | undefined>): boolean {
+  return values.some((raw) => {
+    const status = parseHttpStatus(raw);
+    return status !== null && status >= 400;
+  });
+}
+
+function isTruncationCategory(value: string | null | undefined): boolean {
+  return value === "output_budget_exhausted";
+}
+
+function isTruncationFailureReason(value: string | null | undefined): boolean {
+  return value === "output_budget_exhausted";
+}
+
 export function isOutputTruncated(error: unknown): boolean {
   if (isBookAnalysisRequestAborted(error) || isAnalysisAborted(error)) {
     return false;
@@ -38,22 +65,35 @@ export function isOutputTruncated(error: unknown): boolean {
     category?: string;
     status?: number | string;
     statusCode?: number | string;
-    diagnostics?: { response?: { httpStatus?: number | string } };
+    diagnostics?: TruncationDiagnostics;
     message?: string;
   } | null;
-  const statuses = [
+  const diagnostics = failure?.diagnostics;
+  const fallbackEntries = diagnostics?.fallbackErrors?.length
+    ? diagnostics.fallbackErrors
+    : diagnostics?.fallback_error
+      ? [diagnostics.fallback_error]
+      : [];
+  const lastFallback = fallbackEntries.at(-1);
+  if (
+    isTruncationCategory(lastFallback?.errorCategory)
+    || isTruncationFailureReason(lastFallback?.response?.failureReason)
+  ) {
+    return !hasHttpClientOrServerError(lastFallback?.response?.httpStatus);
+  }
+
+  if (hasHttpClientOrServerError(
     failure?.status,
     failure?.statusCode,
-    failure?.diagnostics?.response?.httpStatus,
-  ];
-  if (statuses.some((raw) => {
-    const status = parseHttpStatus(raw);
-    return status !== null && status >= 400;
-  })) {
+    diagnostics?.response?.httpStatus,
+  )) {
     return false;
   }
+  if (isTruncationCategory(failure?.category) || isTruncationFailureReason(diagnostics?.response?.failureReason)) {
+    return true;
+  }
   if (failure?.category) {
-    return failure.category === "output_budget_exhausted";
+    return false;
   }
   const message = typeof error === "string" ? error : failure?.message ?? "";
   return /(?:output_budget_exhausted|(?:finish|stop)_reason=(?:length|max_tokens))\b/i.test(message);
