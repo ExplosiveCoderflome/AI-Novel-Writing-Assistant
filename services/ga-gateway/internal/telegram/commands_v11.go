@@ -314,7 +314,12 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 
 	case "/social":
 		cli := &http.Client{Timeout: 30 * time.Second}
-		resp, err := cli.Post(c.observerBaseURL()+"/feeds/poll", "application/json", strings.NewReader("{}"))
+		req, _ := http.NewRequest(http.MethodPost, c.observerBaseURL()+"/feeds/poll", strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		if tok := c.controlToken(); tok != "" {
+			req.Header.Set("X-GA-Token", tok)
+		}
+		resp, err := cli.Do(req)
 		if err != nil {
 			return envelope.FormatPyramid("Social poll failed", err.Error(), "Check observer :18792"), true, err
 		}

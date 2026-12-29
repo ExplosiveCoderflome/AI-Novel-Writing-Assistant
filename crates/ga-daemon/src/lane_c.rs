@@ -192,7 +192,7 @@ fn extract_balanced_json(s: &str) -> Option<&str> {
 #[allow(dead_code)]
 fn remove_trailing_commas(s: &str) -> String {
     let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
+    let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b',' {
@@ -205,10 +205,10 @@ fn remove_trailing_commas(s: &str) -> String {
                 continue;
             }
         }
-        out.push(bytes[i] as char);
+        out.push(bytes[i]);
         i += 1;
     }
-    out
+    String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// Deterministic chunker for Map-Reduce passes over small local context windows.

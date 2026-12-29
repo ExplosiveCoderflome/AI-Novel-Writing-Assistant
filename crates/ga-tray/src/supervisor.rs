@@ -224,7 +224,14 @@ fn http_health_ok(addr: &str) -> bool {
     buf.contains("\"ok\":true") || buf.contains("\"ok\": true")
 }
 
-fn push_telemetry_mode(addr: &str, mode: TelemetryMode) {
+fn read_control_token_header(data_dir: &Path) -> String {
+    match fs::read_to_string(data_dir.join("control.token")) {
+        Ok(raw) if !raw.trim().is_empty() => format!("X-GA-Token: {}\r\n", raw.trim()),
+        _ => String::new(),
+    }
+}
+
+fn push_telemetry_mode(addr: &str, data_dir: &Path, mode: TelemetryMode) {
     let Ok(sock) = addr.parse::<SocketAddr>() else {
         return;
     };
@@ -234,9 +241,10 @@ fn push_telemetry_mode(addr: &str, mode: TelemetryMode) {
             TelemetryMode::Light => "Light",
             TelemetryMode::Stop => "Stop",
         };
+        let tok_hdr = read_control_token_header(data_dir);
         let body = format!("{{\"mode\":\"{mode_str}\"}}");
         let req = format!(
-            "POST /telemetry/mode HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST /telemetry/mode HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{tok_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let _ = s.write_all(req.as_bytes());
@@ -295,13 +303,14 @@ fn backoff_duration(attempt: u32) -> Duration {
     }
 }
 
-fn push_empty_post(addr: &str, path: &str) {
+fn push_empty_post(addr: &str, data_dir: &Path, path: &str) {
     let Ok(sock) = addr.parse::<SocketAddr>() else {
         return;
     };
     if let Ok(mut s) = TcpStream::connect_timeout(&sock, Duration::from_millis(500)) {
+        let tok_hdr = read_control_token_header(data_dir);
         let req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{tok_hdr}Content-Length: 2\r\nConnection: close\r\n\r\n{{}}"
         );
         let _ = s.write_all(req.as_bytes());
     }
@@ -403,7 +412,7 @@ pub fn run_full_stack_supervisor(cfg: StackConfig) {
                     TrayMenuAction::OpenControlRoom => open_control_room_url(&cfg.daemon_addr),
                     TrayMenuAction::RunBackup => {
                         append_watchdog_log(&log_path, "TRAY_MENU_BACKUP");
-                        push_empty_post(&cfg.daemon_addr, "/backup/run");
+                        push_empty_post(&cfg.daemon_addr, &cfg.data_dir, "/backup/run");
                     }
                     TrayMenuAction::EmergencyHalt => {
                         let elapsed = trigger_instant_halt(&cfg.daemon_addr, Some(&job));
@@ -590,7 +599,7 @@ pub fn run_full_stack_supervisor(cfg: StackConfig) {
             let snap = sample_foreground_telemetry();
             if snap.suggested_mode != last_mode {
                 last_mode = snap.suggested_mode;
-                push_telemetry_mode(&cfg.daemon_addr, last_mode);
+                push_telemetry_mode(&cfg.daemon_addr, &cfg.data_dir, last_mode);
             }
         }
 

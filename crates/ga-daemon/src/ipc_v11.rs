@@ -172,10 +172,16 @@ pub fn try_handle_v11(
             let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("").trim();
             let enabled = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let cadence_secs = val.get("cadence_secs").and_then(|v| v.as_i64()).unwrap_or(3600);
-            let cfg_json = val
-                .get("config")
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "{}".to_string());
+            let cfg_val = val.get("config").cloned().unwrap_or_else(|| json!({}));
+            // Static constitutional pre-check before storing any shell command inside target config.
+            for cmd_key in ["dev_eval_cmd", "blind_eval_cmd", "lint_cmd"] {
+                if let Some(cmd_str) = cfg_val.get(cmd_key).and_then(|v| v.as_str()) {
+                    if let Err(err) = crate::seed_loop::guard_shell_command("exec_worktree", id, cmd_str, false) {
+                        return Some(write_json(stream, 403, json!({"error": err, "field": cmd_key})));
+                    }
+                }
+            }
+            let cfg_json = cfg_val.to_string();
             if id.is_empty() || kind.is_empty() {
                 return Some(write_json(stream, 400, json!({"error": "id and kind required"})));
             }
@@ -185,6 +191,48 @@ pub fn try_handle_v11(
                 Ok(()) => Some(write_json(stream, 200, json!({"saved": true, "id": id, "kind": kind}))),
                 Err(e) => Some(write_json(stream, 500, json!({"error": e.to_string()}))),
             }
+        }
+        ("GET", "/inbox") => {
+            let items = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite"))
+                .ok()
+                .and_then(|s| s.list_events(None, 30).ok())
+                .unwrap_or_default();
+            Some(write_json(stream, 200, json!({"items": items})))
+        }
+        ("GET", "/metrics/summary") => {
+            let ledger_count = ga_core::ledger::verify_chain(&state.ledger_path)
+                .map(|v| v.entries)
+                .unwrap_or(0);
+            let kb_docs = LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                .ok()
+                .and_then(|i| i.active_doc_count().ok())
+                .unwrap_or(0);
+            let lessons = MemoryStore::open(&state.data_dir.join("memory.sqlite"))
+                .ok()
+                .and_then(|m| m.count_active_lessons().ok())
+                .unwrap_or(0);
+            let inbox_queued = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite"))
+                .ok()
+                .and_then(|s| s.list_events(Some("queued"), 100).ok())
+                .map(|v| v.len())
+                .unwrap_or(0);
+            let quarantine_obs = std::fs::read_to_string(state.data_dir.join("quarantine_observations.jsonl"))
+                .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+                .unwrap_or(0);
+            Some(write_json(
+                stream,
+                200,
+                json!({
+                    "ledger_entries": ledger_count,
+                    "kb_docs": kb_docs,
+                    "active_lessons": lessons,
+                    "inbox_queued": inbox_queued,
+                    "quarantined_observations": quarantine_obs,
+                    "autonomy_cycles": state.autonomy.cycles_completed.load(Ordering::SeqCst),
+                    "active_workers": state.autonomy.active_workers.load(Ordering::SeqCst),
+                    "uptime_secs": state.started_at.elapsed().as_secs_f64(),
+                }),
+            ))
         }
         ("POST", "/autonomy/decide") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
