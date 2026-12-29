@@ -21,8 +21,10 @@ mod prompt_cache;
 mod relay_clients;
 mod remote_runner;
 mod rsi_flywheel;
+mod secretless_proxy;
 mod security_ops;
 mod security_probes;
+mod security_sandbox;
 mod security_sentinel;
 mod security_win32;
 mod seed_loop;
@@ -116,6 +118,7 @@ fn run_serve(args: &[String]) {
     if !has_flag(args, "--no-autonomy") {
         autonomy::spawn_autonomy_thread(Arc::clone(&state), state.autonomy_cfg.clone());
         security_sentinel::spawn_security_sentinel(Arc::clone(&state));
+        secretless_proxy::spawn_secretless_proxy(Arc::clone(&state));
     }
     if let Err(err) = serve_control_loop(&listen, state) {
         eprintln!("ga-daemon serve failed: {err}");

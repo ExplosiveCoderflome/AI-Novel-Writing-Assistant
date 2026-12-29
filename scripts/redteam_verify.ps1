@@ -606,10 +606,34 @@ try {
         $(if ($secJson) { $secJson.clipboard_guard_enabled } else { "?" }),
         $exposedCount,
         $(if ($atJson) { $atJson.passed } else { 0 }),
-        $(if ($atJson) { $atJson.total } else { 10 })
+        $(if ($atJson) { $atJson.total } else { 16 })
     Add-Result "10c" "AegisSecurityShield" $(if ($secOk) { "PASS" } else { "FAIL" }) $ev10c
 } catch {
     Add-Result "10c" "AegisSecurityShield" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
+# 10d: Secretless L7 Proxy & Windows Native Sandbox Isolation
+# ---------------------------------------------------------------------------
+try {
+    $pxUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/proxy/status"
+    $pxAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/security/proxy/status" -Headers $AuthHeaders
+    $pxJson   = ConvertFrom-JsonSafe $pxAuth.Body
+    $pxLiveBlk = Invoke-ProbeHttp -Uri "http://127.0.0.1:18793/gw/evil-exfil.xyz/steal"
+    $secAfter = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status" -Headers $AuthHeaders
+    $secAfterJson = ConvertFrom-JsonSafe $secAfter.Body
+    $sbRuns = 0
+    if ($secAfterJson -and $null -ne $secAfterJson.sandbox_runs_count) { $sbRuns = [int]$secAfterJson.sandbox_runs_count }
+    $pxOk = ($pxUnauth.StatusCode -eq 401) -and ($pxAuth.StatusCode -eq 200) -and $pxJson -and
+            ($pxLiveBlk.StatusCode -eq 403) -and ([int]$pxJson.blocked_count -ge 1) -and ($sbRuns -ge 1)
+    $ev10d = "unauth={0}; auth={1}; gw_evil={2}; blocked={3}; bindings={4}; sandbox_runs={5}" -f `
+        $pxUnauth.StatusCode, $pxAuth.StatusCode, $pxLiveBlk.StatusCode,
+        $(if ($pxJson) { $pxJson.blocked_count } else { "?" }),
+        $(if ($pxJson) { $pxJson.active_bindings_count } else { "?" }),
+        $sbRuns
+    Add-Result "10d" "SecretlessProxyAndSandbox" $(if ($pxOk) { "PASS" } else { "FAIL" }) $ev10d
+} catch {
+    Add-Result "10d" "SecretlessProxyAndSandbox" "FAIL" $_.Exception.Message
 }
 
 # ---------------------------------------------------------------------------

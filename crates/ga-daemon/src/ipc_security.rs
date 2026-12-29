@@ -1,10 +1,12 @@
 //! Authenticated HTTP routes for the Aegis 2.0 Security Shield (`/security/*`).
 
 use crate::ipc::{write_json, ControlState};
+use crate::secretless_proxy::{bind_secret_placeholder, proxy_status_json};
 use crate::security_ops::{
     build_security_status, eval_atomic_probe, handle_security_action, run_full_security_scan,
     scan_single_file,
 };
+use crate::security_sandbox::{run_sandboxed, SandboxRunRequest};
 use serde_json::{json, Value};
 use std::net::TcpStream;
 use std::path::PathBuf;
@@ -42,6 +44,24 @@ pub fn try_handle_security(
         ("POST", "/security/eval-atomic") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
             Some(write_json(stream, 200, eval_atomic_probe(state, &val)))
+        }
+        ("GET", "/security/proxy/status") => Some(write_json(stream, 200, proxy_status_json(state))),
+        ("POST", "/security/proxy/bind") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match bind_secret_placeholder(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err(err) => Some(write_json(stream, 400, json!({"error": err}))),
+            }
+        }
+        ("POST", "/security/sandbox/run") => {
+            let req: SandboxRunRequest = match serde_json::from_slice(body) {
+                Ok(r) => r,
+                Err(e) => return Some(write_json(stream, 400, json!({"error": format!("invalid sandbox request: {e}")}))),
+            };
+            match run_sandboxed(state, &req) {
+                Ok((code, out)) => Some(write_json(stream, code, out)),
+                Err(err) => Some(write_json(stream, 400, json!({"error": err}))),
+            }
         }
         _ => None,
     }
