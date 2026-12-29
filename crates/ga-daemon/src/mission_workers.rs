@@ -84,7 +84,64 @@ fn safe_worker_env() -> Vec<(String, String)> {
         .collect();
     vars.push(("PYTHONUTF8".into(), "1".into()));
     vars.push(("PYTHONIOENCODING".into(), "utf-8".into()));
+    vars.push(("NO_COLOR".into(), "1".into()));
+    vars.push(("CLICOLOR".into(), "0".into()));
+    vars.push(("FORCE_COLOR".into(), "0".into()));
+    vars.push(("TERM".into(), "dumb".into()));
     vars
+}
+
+/// Deterministically strip ANSI CSI/OSC escape sequences and CR characters from worker output.
+pub fn strip_ansi(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == 0x1B {
+            i += 1;
+            if i >= bytes.len() {
+                break;
+            }
+            match bytes[i] {
+                b'[' => {
+                    // CSI sequence: skip until final byte in 0x40..=0x7E.
+                    i += 1;
+                    while i < bytes.len() {
+                        let c = bytes[i];
+                        i += 1;
+                        if (0x40..=0x7E).contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                b']' => {
+                    // OSC sequence: skip until BEL (0x07) or ST (ESC \).
+                    i += 1;
+                    while i < bytes.len() {
+                        if bytes[i] == 0x07 {
+                            i += 1;
+                            break;
+                        }
+                        if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                }
+                _ => {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if b != b'\r' {
+            out.push(b);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn run_monitored_process(
@@ -362,5 +419,13 @@ mod tests {
         let (ok2, body2) = parse_agy_stdout(r#"{"status":"ERROR","error":"boom"}"#);
         assert!(!ok2);
         assert_eq!(body2, "boom");
+    }
+
+    #[test]
+    fn strips_ansi_csi_and_osc_codes() {
+        let raw = "\x1b[2m│ \x1b[0m\x1b[38;2;255;255;255;48;2;19;87;20m+hermes_ok_v17 \x1b[0m\r\nhello_hermes.txt written.";
+        assert_eq!(strip_ansi(raw), "│ +hermes_ok_v17 \nhello_hermes.txt written.");
+        let osc = "\x1b]0;Window Title\x07\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\";
+        assert_eq!(strip_ansi(osc), "link");
     }
 }
