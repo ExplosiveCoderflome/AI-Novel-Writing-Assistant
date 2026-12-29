@@ -543,6 +543,7 @@ export default {
   "flowDraftRulesForMoreNaturalProse": "Draft rules for more natural prose",
   "flowRecommendSuitableWritingStyles": "Recommend suitable writing styles",
   "flowGenerateTheChapterProse": "Generate the chapter prose",
+  "flowGenerateDirectBaselineChapter": "Generate direct baseline chapter prose",
   "flowDiagnoseTheCurrentChapter": "Diagnose the current chapter",
   "flowInterpretRevisionRequirements": "Interpret revision requirements",
   "flowGenerateRewriteCandidates": "Generate rewrite candidates",

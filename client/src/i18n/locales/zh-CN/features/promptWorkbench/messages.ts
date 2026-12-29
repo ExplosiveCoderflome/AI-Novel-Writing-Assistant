@@ -543,6 +543,7 @@ export default {
   "flowDraftRulesForMoreNaturalProse": "起草去 AI 腔规则",
   "flowRecommendSuitableWritingStyles": "推荐适用写法",
   "flowGenerateTheChapterProse": "生成本章正文",
+  "flowGenerateDirectBaselineChapter": "直写基线章节",
   "flowDiagnoseTheCurrentChapter": "诊断当前章节",
   "flowInterpretRevisionRequirements": "理解改稿要求",
   "flowGenerateRewriteCandidates": "生成候选改写",

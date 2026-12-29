@@ -265,6 +265,7 @@ const promptKeys:Record<string,string>={
   "style.recommendation": "flowRecommendSuitableWritingStyles",
   "novel.author.preference_extract": "flowExtractAuthorWritingPreferences",
   "novel.chapter.writer": "flowGenerateTheChapterProse",
+  "novel.chapter.direct_baseline_writer": "flowGenerateDirectBaselineChapter",
   "novel.chapter_editor.workspace_diagnosis": "flowDiagnoseTheCurrentChapter",
   "novel.chapter_editor.user_intent": "flowInterpretRevisionRequirements",
   "novel.chapter_editor.rewrite_candidates": "flowGenerateRewriteCandidates",

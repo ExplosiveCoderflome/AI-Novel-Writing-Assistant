@@ -187,7 +187,8 @@ function createLiveBudgetController({
     const configuredMaxOut = typeof configuration?.maxTokens === "number" && Number.isFinite(configuration.maxTokens) && configuration.maxTokens > 0
       ? Math.floor(configuration.maxTokens)
       : config.maxOutputTokensPerCall;
-    const estMaxOutputTokens = Math.min(configuredMaxOut, config.maxOutputTokensPerCall);
+    // Never underestimate worst-case output when the caller's configured maxTokens exceeds config.maxOutputTokensPerCall.
+    const estMaxOutputTokens = Math.max(configuredMaxOut, config.maxOutputTokensPerCall);
     const estTotalTokens = estInputTokens + estMaxOutputTokens;
     const estCost = computeCost(estInputTokens, estMaxOutputTokens, config);
 

@@ -175,6 +175,31 @@ test("live budget guard: blocks model mismatch, retry cap, JSON repair overrun, 
     const ledgerText = fs.readFileSync(retryLedger, "utf8");
     assert.ok(!ledgerText.includes("secret_xyz_123") && !ledgerText.includes("sk-testsecret99999"), "ledger must redact secrets");
 
+    // 2b) High maxTokens request (e.g. repair verification 6144 > maxOutputTokensPerCall 4096) MUST NOT underestimate worst-case output
+    {
+      const highMaxGuard = createLiveBudgetController({
+        config: makeBaseConfig({ maxRequests: 4, maxTokens: 5000, maxCost: 10, maxOutputTokensPerCall: 4096 }),
+        ledgerPath: path.join(tmpDir, "high-maxtokens.jsonl"),
+        commit: "abc1234",
+        runId: "run-high-maxtokens",
+        getCurrentArm: () => "B1",
+        getRequestDescription: () => currentModelRequestDescription(),
+      });
+      await withModelRequestGuard(
+        () => highMaxGuard.beforePhysicalRequest(),
+        async () => {
+          await assert.rejects(
+            () => claimModelRequest({
+              configuration: { provider: "openai", model: "eval-double-model", maxTokens: 6144, taskType: "review" },
+              input: [{ role: "user", content: "repair verification request" }],
+            }),
+            (err) => err instanceof BudgetGuardError && err.code === "max_tokens_exceeded",
+          );
+        },
+      );
+      assert.equal(highMaxGuard.getSummary().requestsStarted, 0);
+    }
+
     // 3) Structured JSON repair exhausting remaining token budget -> blocked before repair dispatch
     const repairLedger = path.join(tmpDir, "repair-overrun.jsonl");
     const repairGuard = createLiveBudgetController({

@@ -285,14 +285,24 @@ async function evaluateArmValidityAndBusinessChecks({
 
   let businessChecks = [];
   if (capturedCalls.length > 0 && finalContent.trim().length > 0) {
-    const rawChecks = await runCaseBusinessAssertions(fixture, {
-      mode: armResult.arm,
-      capturedCalls,
-      draftText: armResult.draftContent || finalContent,
-      finalContent,
-    }, { skipSideEffects: true }).catch(() => []);
-    // Keep pure prompt/prose checks; skip DB side-effect probes (e07/e10 offline helpers) during live eval.
-    businessChecks = rawChecks.filter((c) => !c.name.startsWith("e07_") && !c.name.startsWith("e10_"));
+    try {
+      const rawChecks = await runCaseBusinessAssertions(fixture, {
+        mode: armResult.arm,
+        capturedCalls,
+        draftText: armResult.draftContent || finalContent,
+        finalContent,
+      }, { skipSideEffects: true });
+      // Keep pure prompt/prose checks; skip DB side-effect probes (e07/e10 offline helpers) during live eval.
+      businessChecks = rawChecks.filter((c) => !c.name.startsWith("e07_") && !c.name.startsWith("e10_"));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      businessChecks.push({
+        name: "business_assertions_runtime",
+        passed: false,
+        detail: msg,
+      });
+      invalidReasons.push(`business_assertions_error:${msg}`);
+    }
   }
 
   // Universal zero-tolerance future-chapter leak check across all prompts and final prose.

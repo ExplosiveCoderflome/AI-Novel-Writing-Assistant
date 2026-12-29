@@ -578,6 +578,7 @@ async function runArmViaNativeKernel({
   const prevRagEnabled = ragConfig.enabled;
   ragConfig.enabled = false;
 
+  try {
   setCurrentArm(arm);
   const runId = `live-eval-${fixture.evalCode.toLowerCase()}-${arm.toLowerCase()}-${crypto.randomBytes(4).toString("hex")}`;
 
@@ -710,10 +711,17 @@ async function runArmViaNativeKernel({
       contextWindow: effectiveContextWindow,
     }],
     resolveModel: async (provider, opts = {}) => {
-      return resolveLLMClientOptions(provider || config.provider, {
+      const resolved = await resolveLLMClientOptions(provider || config.provider, {
         ...opts,
         model: opts.model || config.model,
       });
+      const clampedMaxTokens = typeof resolved.maxTokens === "number" && Number.isFinite(resolved.maxTokens) && resolved.maxTokens > 0
+        ? Math.min(Math.floor(resolved.maxTokens), effectiveMaxOutput)
+        : effectiveMaxOutput;
+      return {
+        ...resolved,
+        maxTokens: clampedMaxTokens,
+      };
     },
   };
 
@@ -783,8 +791,6 @@ async function runArmViaNativeKernel({
   } catch (err) {
     budgetController.markInFlightFailure(err);
     errorMessage = redactSecrets(err instanceof Error ? err.message : String(err));
-  } finally {
-    ragConfig.enabled = prevRagEnabled;
   }
 
   const [unitRunRow, chapterRow] = await Promise.all([
@@ -823,6 +829,9 @@ async function runArmViaNativeKernel({
     selectedBranch: trace.selectedBranch,
     prompts: budgetController.getPromptsForArm(arm),
   };
+  } finally {
+    ragConfig.enabled = prevRagEnabled;
+  }
 }
 
 module.exports = {
