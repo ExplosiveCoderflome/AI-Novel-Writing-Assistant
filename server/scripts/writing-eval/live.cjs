@@ -17,10 +17,20 @@ const {
 const { createLiveBudgetController, BudgetGuardError } = require("./lib/live/budgetGuard.cjs");
 const { exportBlindAndAuditPackets } = require("./lib/live/blindExport.cjs");
 const { assertIsolatedTempDatabaseUrl, runArmViaNativeKernel } = require("./lib/live/nativeAdapter.cjs");
+const {
+  runArmADirectBaseline,
+  runArmCLightweight,
+  runArmDProseFirst,
+  runArmEReaderRevision,
+} = require("./lib/live/pathRunners.cjs");
+const {
+  REPRESENTATIVE_CODES,
+  evaluateArmValidityAndBusinessChecks,
+} = require("./lib/live/fixtureProfiles.cjs");
 
 function printUsage() {
   const lines = [
-    "AI 小说写作助手 — 真实模型评测入口（第一阶段：E14 B0 / B1 最小实跑与匿名导出）",
+    "AI 小说写作助手 — 真实模型评测入口（支持 A / B / B0 / B1 / C / D / E 五路径与代表样本配对）",
     "",
     "用法：",
     "  node scripts/writing-eval/live.cjs plan  [选项]   # 默认仅预演（0 外部调用）",
@@ -28,9 +38,11 @@ function printUsage() {
     "  node scripts/writing-eval/live.cjs export --run-dir <目录>   # 从已有运行记录重新导出盲读/审计双包",
     "",
     "核心选项：",
-    "  --case <E14|...>               样本编号（默认 E14）",
-    "  --arms <B0|B1|B0,B1>           运行组别（默认 B0,B1，共享同一份总预算）",
-    `  --ending-variant <variant>     结尾要求（可选：${Object.keys(ENDING_VARIANTS).join(" | ")}，默认 allow_calm）`,
+    `  --case <E14|...>               样本编号（推荐代表样本：${REPRESENTATIVE_CODES.join(" / ")}，默认 E14）`,
+    "  --arms <A,B|B0,B1|B,C|B,D|B,E> 运行组别（可选 A/B/B0/B1/C/D/E，共享同一份总预算）",
+    `  --ending-variant <variant>     结尾要求（可选：${Object.keys(ENDING_VARIANTS).join(" | ")}）`,
+    "  --prose-budget <N>             D 组原文优先回读 Token 预算（默认 1800）",
+    "  --e-selection <spec>           E 组作者择修模式（pending | keep_original | accept_all | indices:0,1，默认 pending）",
     "  --provider <provider>          模型厂商（如 deepseek / openai / anthropic / qwen）",
     "  --model <model>                固定模型名（关闭自动换模与自动续跑）",
     "  --base-url <url>               可选：自定义兼容接口地址",
@@ -51,9 +63,8 @@ function printUsage() {
     "  --keep-temp-db                 保留隔离临时 SQLite 库供排查",
     "",
     "示例（先预演，0 费用）：",
-    "  node scripts/writing-eval/live.cjs plan --case E14 --arms B0,B1 --ending-variant allow_calm \\",
-    "    --provider deepseek --model deepseek-chat --max-requests 10 --max-tokens 120000 \\",
-    "    --max-cost 2 --currency CNY --input-price-per-1m 2 --output-price-per-1m 3",
+    "  node scripts/writing-eval/live.cjs plan --case E14 --arms A,B --provider deepseek --model deepseek-chat \\",
+    "    --max-requests 10 --max-tokens 120000 --max-cost 2 --currency CNY --input-price-per-1m 2 --output-price-per-1m 3",
   ];
   process.stdout.write(`${lines.join("\n")}\n`);
 }
@@ -197,18 +208,82 @@ async function executeLiveCommand(config, deps = {}) {
       },
     };
 
+    // Order arms so upstream B/B1/B0 always executes before E when E is requested.
+    const orderedArms = config.arms.slice();
+    if (orderedArms.includes("E")) {
+      const idxE = orderedArms.indexOf("E");
+      const upstreamIdx = orderedArms.findIndex((a) => a === "B" || a === "B1" || a === "B0");
+      if (upstreamIdx > idxE) {
+        orderedArms.splice(idxE, 1);
+        orderedArms.push("E");
+      }
+    }
+
+    const executionMode = deps.localTransport ? "isolated_local_double_verification" : "live_real_model";
     const armResults = [];
-    for (const arm of config.arms) {
-      const result = await runArmViaNativeKernel({
-        db,
+    const resultsByArm = new Map();
+    for (const arm of orderedArms) {
+      let result;
+      if (arm === "A") {
+        result = await runArmADirectBaseline({
+          db,
+          fixture,
+          config,
+          budgetController,
+          setCurrentArm: (nextArm) => { currentArm = nextArm; },
+          localTransport: deps.localTransport,
+        });
+      } else if (arm === "C") {
+        result = await runArmCLightweight({
+          db,
+          fixture,
+          config,
+          budgetController,
+          setCurrentArm: (nextArm) => { currentArm = nextArm; },
+          localTransport: deps.localTransport,
+        });
+      } else if (arm === "D") {
+        result = await runArmDProseFirst({
+          db,
+          fixture,
+          config,
+          budgetController,
+          setCurrentArm: (nextArm) => { currentArm = nextArm; },
+          localTransport: deps.localTransport,
+        });
+      } else if (arm === "E") {
+        const upstreamBResult = resultsByArm.get("B") || resultsByArm.get("B1") || resultsByArm.get("B0") || null;
+        result = await runArmEReaderRevision({
+          db,
+          fixture,
+          config,
+          budgetController,
+          setCurrentArm: (nextArm) => { currentArm = nextArm; },
+          upstreamBResult,
+          localTransport: deps.localTransport,
+        });
+      } else {
+        result = await runArmViaNativeKernel({
+          db,
+          fixture,
+          arm,
+          config,
+          budgetController,
+          setCurrentArm: (nextArm) => { currentArm = nextArm; },
+          localTransport: deps.localTransport,
+        });
+      }
+
+      const validity = await evaluateArmValidityAndBusinessChecks({
         fixture,
-        arm,
-        config,
-        budgetController,
-        setCurrentArm: (nextArm) => { currentArm = nextArm; },
-        localTransport: deps.localTransport,
+        armResult: result,
+        executionMode,
+        prompts: result.prompts || [],
       });
+      result.validity = validity;
       armResults.push(result);
+      resultsByArm.set(arm, result);
+
       if (budgetController.getSummary().unsettledRequest || budgetController.getSummary().stoppedReason) {
         break;
       }
@@ -222,7 +297,11 @@ async function executeLiveCommand(config, deps = {}) {
     );
 
     let exported = null;
-    const hasExportable = armResults.some((item) => typeof item.finalContent === "string" && item.finalContent.trim().length > 0);
+    const hasExportable = armResults.some((item) => (
+      item.status !== "awaiting_author_selection"
+      && typeof item.finalContent === "string"
+      && item.finalContent.trim().length > 0
+    ));
     if (hasExportable) {
       exported = exportBlindAndAuditPackets({
         outDir,
@@ -247,9 +326,15 @@ async function executeLiveCommand(config, deps = {}) {
         outcomeReason: a.outcomeReason,
         executedStages: a.executedStages,
         skippedStages: a.skippedStages,
+        omittedSteps: a.omittedSteps || [],
         draftChars: (a.draftContent || "").length,
         finalChars: (a.finalContent || "").length,
         draftEqualsFinal: a.draftContent === a.finalContent,
+        valid: a.validity?.valid ?? null,
+        invalidReasons: a.validity?.invalidReasons || [],
+        proseLookupTrace: a.proseLookupTrace || null,
+        readerEvaluation: a.readerEvaluation || null,
+        costAttribution: a.costAttribution || null,
         error: a.error,
       })),
       exportVerified: Boolean(exported?.verification?.verified),

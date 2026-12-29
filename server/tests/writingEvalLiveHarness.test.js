@@ -264,6 +264,7 @@ test("live writing-eval end-to-end (local double): runs real V2 native kernel fo
   const route = require("../dist/llm/modelRouter.js");
   const execution = require("../dist/platform/llm/execution/index.js");
   const usage = require("../dist/llm/usageTracking.js");
+  const promptRunner = require("../dist/prompting/core/promptRunner.js");
 
   const origResolveModel = route.resolveModel;
   const origCreateFromResolved = factory.createLLMFromResolvedOptions;
@@ -359,10 +360,13 @@ test("live writing-eval end-to-end (local double): runs real V2 native kernel fo
   };
 
   factory.createLLMFromResolvedOptions = makeClient;
-  factory.getLLM = async (provider, options) => makeClient(await factory.resolveLLMClientOptions(provider, options));
+  const mockGetLLM = async (provider, options) => makeClient(await factory.resolveLLMClientOptions(provider, options));
+  factory.getLLM = mockGetLLM;
   factory.getResolvedLLMClientOptionsFromInstance = (client) => clients.get(client);
+  promptRunner.setPromptRunnerLLMFactoryForTests(mockGetLLM);
 
   t.after(() => {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
     route.resolveModel = origResolveModel;
     factory.createLLMFromResolvedOptions = origCreateFromResolved;
     factory.getLLM = origGetLLM;

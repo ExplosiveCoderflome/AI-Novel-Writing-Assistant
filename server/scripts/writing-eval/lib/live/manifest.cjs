@@ -6,8 +6,9 @@ const path = require("node:path");
 
 const SERVER_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const FIXTURES_DIR = path.join(SERVER_ROOT, "tests", "evaluations", "fixtures");
+const { getDefaultEndingVariantForCase } = require("./fixtureProfiles.cjs");
 
-const VALID_ARMS = new Set(["B0", "B1"]);
+const VALID_ARMS = new Set(["A", "B", "B0", "B1", "C", "D", "E"]);
 
 const ENDING_VARIANTS = {
   default: {
@@ -104,7 +105,7 @@ function parseLiveCliArgs(argv) {
     command,
     case: "E14",
     arms: ["B0", "B1"],
-    endingVariant: "allow_calm",
+    endingVariant: null,
     provider: null,
     model: null,
     baseUrl: null,
@@ -119,6 +120,8 @@ function parseLiveCliArgs(argv) {
     otherCostPerRequest: 0,
     maxOutputTokensPerCall: 4096,
     contextWindow: 128000,
+    proseLookupBudget: 1800,
+    eSelection: "pending",
     confirmLive: false,
     approvedBy: null,
     authorizationNote: null,
@@ -141,7 +144,9 @@ function parseLiveCliArgs(argv) {
         .split(",")
         .map((item) => item.trim().toUpperCase())
         .filter(Boolean);
-    } else if (token === "--ending-variant") parsed.endingVariant = String(next() || "allow_calm").trim();
+    } else if (token === "--ending-variant") parsed.endingVariant = String(next() || "").trim();
+    else if (token === "--prose-budget") parsed.proseLookupBudget = parseNumberOrNull(next());
+    else if (token === "--e-selection") parsed.eSelection = String(next() || "pending").trim();
     else if (token === "--provider") parsed.provider = String(next() || "").trim().toLowerCase();
     else if (token === "--model") parsed.model = String(next() || "").trim();
     else if (token === "--base-url") parsed.baseUrl = String(next() || "").trim();
@@ -168,23 +173,30 @@ function parseLiveCliArgs(argv) {
     else throw new Error(`Unknown argument: ${token}`);
   }
 
+  if (!parsed.endingVariant) {
+    parsed.endingVariant = getDefaultEndingVariantForCase(String(parsed.case || "E14").toUpperCase());
+  }
+
   return parsed;
 }
 
 function validateArms(arms) {
   if (!Array.isArray(arms) || arms.length === 0) {
-    return ["至少需要指定一个评测组别（例如 --arms B0 或 --arms B0,B1）。"];
+    return ["至少需要指定一个评测组别（例如 --arms B0,B1 或 --arms A,B）。"];
   }
   const errors = [];
   const seen = new Set();
   for (const arm of arms) {
     if (!VALID_ARMS.has(arm)) {
-      errors.push(`首版仅支持 B0 / B1 组别，不支持：${arm}`);
+      errors.push(`不支持的评测组别：${arm}（可选：A, B, B0, B1, C, D, E）`);
     }
     if (seen.has(arm)) {
       errors.push(`组别重复：${arm}`);
     }
     seen.add(arm);
+  }
+  if (seen.has("E") && !seen.has("B") && !seen.has("B1") && !seen.has("B0")) {
+    errors.push("E 组必须与同轮上游 B / B1 / B0 配对运行，不能脱离上游终稿单独运行。");
   }
   return errors;
 }

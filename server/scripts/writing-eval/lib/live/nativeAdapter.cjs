@@ -5,6 +5,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { ENDING_VARIANTS, redactSecrets } = require("./manifest.cjs");
+const {
+  buildRepresentativeCharacters,
+  getFixtureAuthorPreferences,
+  getFixtureSceneMetadata,
+} = require("./fixtureProfiles.cjs");
 
 function assertIsolatedTempDatabaseUrl(databaseUrl) {
   if (!databaseUrl || !databaseUrl.startsWith("file:")) {
@@ -19,43 +24,7 @@ function assertIsolatedTempDatabaseUrl(databaseUrl) {
 }
 
 function buildFixtureCharacters(fixture) {
-  if (fixture.evalCode === "E14") {
-    return [
-      {
-        id: `${fixture.novel.id}-char-xu`,
-        name: "许知微",
-        role: "主角",
-        personality: "沉静细致、重分寸、不轻易流露情绪",
-        background: "在旧书店帮老馆长修补古籍画册的修复助理。",
-        development: "在第5章与程砚共同修补受潮画册，逐渐放下客套。",
-        currentGoal: fixture.targetChapter.objective,
-        currentState: "刚整理完未干的宣纸，准备在屋檐下等雨势小些再离开。",
-      },
-      {
-        id: `${fixture.novel.id}-char-cheng`,
-        name: "程砚",
-        role: "重要配角",
-        personality: "克制周到、话不多但习惯用行动照顾人",
-        background: "常来旧书店查资料的文献研究者。",
-        development: "与许知微在共同修书后建立起安静默契。",
-        currentGoal: "照顾许知微不被急雨淋湿，顺势延后分别。",
-        currentState: "手里拿着一把黑伞，和许知微并肩站在旧书店屋檐下。",
-      },
-    ];
-  }
-  const heroName = fixture.businessSpec?.protagonistName || "主角";
-  return [
-    {
-      id: `${fixture.novel.id}-protagonist`,
-      name: heroName,
-      role: "主角",
-      personality: "克制务实",
-      background: fixture.genre || "",
-      development: "",
-      currentGoal: fixture.targetChapter.objective,
-      currentState: (fixture.sourceChapters || []).find((s) => s.visibility !== "forbidden_future")?.excerpt || "",
-    },
-  ];
+  return buildRepresentativeCharacters(fixture);
 }
 
 function buildFixtureVolumeDocument(fixture, variant, targetWordCount) {
@@ -73,6 +42,7 @@ function buildFixtureVolumeDocument(fixture, variant, targetWordCount) {
   ];
   const hookTarget = variant.hookTargetOverride || "自然承接本章节奏，保留后续关系与生活线索。";
   const targetOrder = fixture.targetChapter.order;
+  const sceneMeta = getFixtureSceneMetadata(fixture, variant);
 
   const chapters = [
     ...visibleSources.map((src) => ({
@@ -125,11 +95,11 @@ function buildFixtureVolumeDocument(fixture, variant, targetWordCount) {
           promisedReward: fixture.targetChapter.objective,
           rewardLevel: "partial",
           protagonistWant: fixture.targetChapter.objective,
-          primaryResistance: "两人彼此克制、不愿显得唐突，情感变化只能通过细微动作与分寸感传递。",
-          keyTurn: fixture.targetChapter.objective,
-          emotionalShift: "从客套拘谨自然过渡到安静默契。",
-          informationReveal: "延续前文共同修书建立的细节与日常约定，不剧透后续章节。",
-          netChange: "两人关系比避雨前更亲近了一步，留下自然的下次交集。",
+          primaryResistance: sceneMeta.resistance,
+          keyTurn: sceneMeta.turn,
+          emotionalShift: sceneMeta.emotionalShift,
+          informationReveal: "延续前文已建立的事实细节，不剧透未来章节。",
+          netChange: hookTarget,
           inheritedHookResponsibilities: [],
           endingHook: hookTarget,
         },
@@ -138,12 +108,12 @@ function buildFixtureVolumeDocument(fixture, variant, targetWordCount) {
             key: "scene-1",
             title: fixture.targetChapter.title,
             purpose: fixture.targetChapter.objective,
-            entryState: visibleSources.at(-1)?.excerpt || "傍晚旧书店门前刚落起雨。",
+            entryState: visibleSources.at(-1)?.excerpt || "承接前文当前局面。",
             exitState: hookTarget,
-            resistance: "双方性格克制，不直白说破。",
-            turn: "细微的照顾动作与自然对话拉近距离。",
-            emotionalShift: "克制中的安静升温。",
-            readerValue: "真实人物相处的分寸感与余味。",
+            resistance: sceneMeta.resistance,
+            turn: sceneMeta.turn,
+            emotionalShift: sceneMeta.emotionalShift,
+            readerValue: sceneMeta.readerValue,
             targetWordCount,
             mustAdvance,
             mustPreserve: hardConstraints,
@@ -227,7 +197,8 @@ function buildFixtureVolumeDocument(fixture, variant, targetWordCount) {
 
 async function seedNativeKernelCase(db, { fixture, arm, endingVariant, runId, targetWordCount }) {
   const variant = ENDING_VARIANTS[endingVariant] || ENDING_VARIANTS.allow_calm;
-  const novelId = `${fixture.novel.id}-${arm.toLowerCase()}`;
+  const suffix = String(runId || crypto.randomBytes(4).toString("hex")).replace(/[^a-zA-Z0-9_-]/g, "").slice(-10);
+  const novelId = `${fixture.novel.id}-${arm.toLowerCase()}-${suffix}`;
   const scopedFixture = JSON.parse(JSON.stringify(fixture));
   scopedFixture.novel.id = novelId;
   scopedFixture.targetChapter.chapterId = `${novelId}-ch-${fixture.targetChapter.order}`;
@@ -442,6 +413,25 @@ async function seedNativeKernelCase(db, { fixture, arm, endingVariant, runId, ta
     },
   });
 
+  // Apply confirmed author preferences for cases that test personalization (e.g. E10).
+  const authorPreferences = getFixtureAuthorPreferences(scopedFixture);
+  for (let idx = 0; idx < authorPreferences.length; idx++) {
+    await db.creativeDecision.create({
+      data: {
+        novelId,
+        category: "author_preference_rule",
+        content: JSON.stringify({
+          ruleId: `${novelId}-pref-${idx + 1}`,
+          status: "confirmed",
+          scope: "book",
+          text: authorPreferences[idx],
+          source: "author_confirmed",
+        }),
+        importance: "high",
+      },
+    });
+  }
+
   // Apply book-level writer.endingHookPreference override when variant != default.
   // Both B0 and B1 receive the EXACT SAME database slot override; B0 runs under
   // withLegacyEndingHookConflictModeForEval to reproduce the pre-fix self-check/acceptance conflict.
@@ -488,24 +478,33 @@ function resolveLiveApiKey(config) {
 
 function buildStageTraceFromRun(unitRunRow, chapterRow, outcome, config) {
   const progress = unitRunRow?.progressJson ? JSON.parse(unitRunRow.progressJson) : (outcome?.progress || {});
-  const artifacts = unitRunRow?.artifactsJson ? JSON.parse(unitRunRow.artifactsJson) : {};
+  const artifacts = unitRunRow?.stageArtifactsJson
+    ? JSON.parse(unitRunRow.stageArtifactsJson)
+    : (unitRunRow?.artifactsJson ? JSON.parse(unitRunRow.artifactsJson) : {});
+  const completedSet = new Set(Array.isArray(progress.completed) ? progress.completed : []);
   const executedStages = [];
   const skippedStages = [];
 
-  if (progress.prepared || artifacts.prepared) executedStages.push("prepare");
+  if (completedSet.has("prepare") || progress.prepared || artifacts.prepared) executedStages.push("prepare");
   else skippedStages.push({ stage: "prepare", reason: "not_completed" });
 
-  if (progress.original) executedStages.push("draft");
+  if (completedSet.has("draft") || progress.original) executedStages.push("draft");
   else skippedStages.push({ stage: "draft", reason: "not_completed" });
 
-  if (progress.originalAssessment) executedStages.push("accept");
+  const initialAssessment = artifacts.stageData?.accept?.assessment || progress.original?.verdict || null;
+  if (completedSet.has("accept") || progress.original?.verdict) executedStages.push("accept");
   else skippedStages.push({ stage: "accept", reason: "not_reached" });
 
-  const repairTriggered = Boolean(progress.candidate || artifacts.repair || artifacts.candidateContent);
+  const repairTriggered = Boolean(
+    completedSet.has("repair")
+    || progress.candidate
+    || artifacts.candidate
+    || artifacts.receipts?.repair,
+  );
   if (repairTriggered) {
     executedStages.push("repair");
   } else {
-    const accStatus = progress.originalAssessment?.status || "unknown";
+    const accStatus = initialAssessment?.status || "unknown";
     skippedStages.push({
       stage: "repair",
       reason: !config.allowRepair
@@ -514,14 +513,15 @@ function buildStageTraceFromRun(unitRunRow, chapterRow, outcome, config) {
     });
   }
 
-  if (progress.candidateAssessment) executedStages.push("verify");
+  const candidateAssessment = artifacts.stageData?.verify?.assessment || progress.candidate?.verdict || null;
+  if (completedSet.has("verify") || progress.candidate?.verdict) executedStages.push("verify");
   else skippedStages.push({ stage: "verify", reason: repairTriggered ? "not_completed" : "repair_not_triggered" });
 
-  if (progress.selected) executedStages.push("select");
-  if (progress.committedContentHash) executedStages.push("commit");
+  if (completedSet.has("select") || progress.selected) executedStages.push("select");
+  if (completedSet.has("commit") || progress.committedContentHash) executedStages.push("commit");
   else skippedStages.push({ stage: "commit", reason: `outcome=${outcome?.status || "unknown"}` });
 
-  if (progress.reconciled) executedStages.push("reconcile");
+  if (completedSet.has("reconcile") || progress.reconciled) executedStages.push("reconcile");
   else skippedStages.push({ stage: "reconcile", reason: config.skipReconcile ? "disabled_in_eval_profile" : "not_completed" });
 
   const draftContent = (
@@ -541,8 +541,8 @@ function buildStageTraceFromRun(unitRunRow, chapterRow, outcome, config) {
     draftContent,
     candidateContent,
     finalContent,
-    acceptance: progress.originalAssessment || artifacts.stageData?.accept?.assessment || null,
-    candidateAcceptance: progress.candidateAssessment || artifacts.stageData?.verify?.assessment || null,
+    acceptance: initialAssessment,
+    candidateAcceptance: candidateAssessment,
     selectedBranch: progress.selected || null,
     stageReceipts: artifacts.receipts || {},
   };
@@ -556,6 +556,9 @@ async function runArmViaNativeKernel({
   budgetController,
   setCurrentArm,
   localTransport,
+  profileMutator,
+  afterSeedHook,
+  extraDistantProseQueries,
 }) {
   const { createDirectorProductionOptions } = require("../../../../dist/app/director/productionComposition.js");
   const { createNativeKernelRuntime } = require("../../../../dist/app/director/productionKernel/index.js");
@@ -567,8 +570,13 @@ async function runArmViaNativeKernel({
   const { withLegacyEndingHookConflictModeForEval } = require("../../../../dist/prompting/prompts/novel/endingHookPreference.js");
   const { DIRECTOR_ISSUE_POLICY_PRESETS } = require("@ai-novel/shared/types/directorIssue");
   const factory = require("../../../../dist/llm/factory.js");
+  const { ragConfig } = require("../../../../dist/config/rag.js");
   const { resolveProviderBaseUrl } = require("../../../../dist/llm/providers.js");
   const { resolveLLMClientOptions } = factory;
+
+  // Guarantee unmetered RAG/Qdrant/Embedding channels stay off even if config/rag was loaded earlier.
+  const prevRagEnabled = ragConfig.enabled;
+  ragConfig.enabled = false;
 
   setCurrentArm(arm);
   const runId = `live-eval-${fixture.evalCode.toLowerCase()}-${arm.toLowerCase()}-${crypto.randomBytes(4).toString("hex")}`;
@@ -580,6 +588,10 @@ async function runArmViaNativeKernel({
     runId,
     targetWordCount: config.targetWordCount,
   });
+
+  if (typeof afterSeedHook === "function") {
+    await afterSeedHook(seeded);
+  }
 
   // Configure provider credentials strictly in memory (never persisted to disk/DB).
   if (!localTransport) {
@@ -705,7 +717,13 @@ async function runArmViaNativeKernel({
     },
   };
 
-  const runtime = await createNativeKernelRuntime(db, stepContext, { modelSources });
+  const extraDistantProseQueriesByOrder = Array.isArray(extraDistantProseQueries) && extraDistantProseQueries.length > 0
+    ? new Map([[seeded.chapterOrder, extraDistantProseQueries]])
+    : undefined;
+  const runtime = await createNativeKernelRuntime(db, stepContext, {
+    modelSources,
+    ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}),
+  });
   const unit = {
     novelId: seeded.novelId,
     chapterId: seeded.chapterId,
@@ -718,6 +736,9 @@ async function runArmViaNativeKernel({
   if (config.skipReconcile) {
     unitRequest.profile.stages = unitRequest.profile.stages.filter((stage) => stage !== "reconcile");
     unitRequest.profile.reconcile = "deferred";
+  }
+  if (typeof profileMutator === "function") {
+    profileMutator(unitRequest);
   }
   const unitPorts = runtime.ports(unit);
   let lastStageError = null;
@@ -762,6 +783,8 @@ async function runArmViaNativeKernel({
   } catch (err) {
     budgetController.markInFlightFailure(err);
     errorMessage = redactSecrets(err instanceof Error ? err.message : String(err));
+  } finally {
+    ragConfig.enabled = prevRagEnabled;
   }
 
   const [unitRunRow, chapterRow] = await Promise.all([

@@ -45,10 +45,10 @@ function buildLeakDetectors({ fixture, metadata }) {
   const detectors = [
     { name: "arm_code_B0", regex: /\bB0\b/ },
     { name: "arm_code_B1", regex: /\bB1\b/ },
-    { name: "internal_arm_term", regex: /legacy_ending|fixed_ending|sealedAnswerKey|answer-key|requests\.jsonl/i },
+    { name: "internal_arm_term", regex: /legacy_ending|fixed_ending|direct_baseline|lightweight|prose_first|reader_revision|sealedAnswerKey|answer-key|requests\.jsonl|【作者择修】/i },
     { name: "secret_token", regex: /\bsk-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-+/=]{6,}/i },
     { name: "db_connection", regex: /DATABASE_URL|sqlite:|postgresql:\/\//i },
-    { name: "cost_or_timing_meta", regex: /actualCost|reservedCost|durationMs|transportCallCount|requestsStarted/i },
+    { name: "cost_or_timing_meta", regex: /actualCost|reservedCost|durationMs|transportCallCount|requestsStarted|combinedBPlusE/i },
   ];
 
   if (metadata?.provider && metadata.provider.length >= 3) {
@@ -145,7 +145,11 @@ function exportBlindAndAuditPackets({
   fs.mkdirSync(judgeDir, { recursive: true });
   fs.mkdirSync(armsDir, { recursive: true });
 
-  const exportableArms = armResults.filter((item) => typeof item.finalContent === "string" && item.finalContent.trim().length > 0);
+  const exportableArms = armResults.filter((item) => (
+    item.status !== "awaiting_author_selection"
+    && typeof item.finalContent === "string"
+    && item.finalContent.trim().length > 0
+  ));
   if (exportableArms.length === 0) {
     throw new BlindExportVerificationError("没有可导出的非空终稿正文，已拒绝生成匿名盲读包。");
   }
@@ -253,14 +257,19 @@ function exportBlindAndAuditPackets({
     commit: manifest?.git?.commit || "unknown",
     provider: manifest?.execution?.provider || null,
     model: manifest?.execution?.model || null,
-    mapping: candidateEntries.map((entry) => ({
-      blindLabel: entry.label,
-      blindFile: entry.filename,
-      arm: entry.arm,
-      finalChars: entry.finalContent.length,
-      finalSha256: sha256(String(entry.finalContent).replace(/\r\n/g, "\n")),
-      draftEqualsFinal: entry.draftContent === entry.finalContent,
-    })),
+    mapping: candidateEntries.map((entry) => {
+      const sourceArm = armResults.find((item) => item.arm === entry.arm);
+      return {
+        blindLabel: entry.label,
+        blindFile: entry.filename,
+        arm: entry.arm,
+        finalChars: entry.finalContent.length,
+        finalSha256: sha256(String(entry.finalContent || "").replace(/\r\n/g, "\n")),
+        draftEqualsFinal: entry.draftContent === entry.finalContent,
+        ...(sourceArm?.upstreamArm ? { upstreamArm: sourceArm.upstreamArm, upstreamFinalSha256: sourceArm.upstreamFinalSha256 } : {}),
+        ...(sourceArm?.validity ? { valid: sourceArm.validity.valid, invalidReasons: sourceArm.validity.invalidReasons } : {}),
+      };
+    }),
   };
 
   fs.writeFileSync(
@@ -285,11 +294,16 @@ function exportBlindAndAuditPackets({
         outcomeReason: arm.outcomeReason,
         executedStages: arm.executedStages,
         skippedStages: arm.skippedStages,
+        omittedSteps: arm.omittedSteps || [],
         draftChars: (arm.draftContent || "").length,
         finalChars: (arm.finalContent || "").length,
         draftEqualsFinal: arm.draftContent === arm.finalContent,
         acceptanceStatus: arm.acceptance?.status || null,
         repairTriggered: Boolean(arm.repairTriggered),
+        validity: arm.validity || null,
+        proseLookupTrace: arm.proseLookupTrace || null,
+        readerEvaluation: arm.readerEvaluation || null,
+        costAttribution: arm.costAttribution || null,
         error: arm.error || null,
       })),
     }, null, 2))}\n`,

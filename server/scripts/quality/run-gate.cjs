@@ -277,6 +277,7 @@ const tests = [
   "tests/batch2cPreflightAndVision.test.js",
   "tests/chapterWriterCalmEndingB1.test.js",
   "tests/writingEvalLiveHarness.test.js",
+  "tests/writingEvalLiveFivePaths.test.js",
 ];
 
 for (const args of [

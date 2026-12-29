@@ -540,6 +540,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/chapterWriter.prompts").chapterWriterPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.chapter.direct_baseline_writer@v1",
+    load: () => require("../prompts/novel/directBaselineWriter.prompts").directBaselineWriterPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.timeline.extractor@v1",
     load: () => require("../prompts/novel/timelineExtractor.prompts").timelineExtractorPrompt as UnknownPromptAsset,
   },

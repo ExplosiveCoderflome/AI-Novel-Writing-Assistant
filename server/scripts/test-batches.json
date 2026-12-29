@@ -9,7 +9,8 @@
     "stageARevisionHandoffLoop.test.js",
     "v1AuditE7a85ef5BugsSqlite.test.js",
     "chapterWriterCalmEndingB1.test.js",
-    "writingEvalLiveHarness.test.js"
+    "writingEvalLiveHarness.test.js",
+    "writingEvalLiveFivePaths.test.js"
   ],
   "batches": [
     {
