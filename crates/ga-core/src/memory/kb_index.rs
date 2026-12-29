@@ -161,6 +161,23 @@ impl LocalKbIndex {
     /// Incrementally index all `.md` files beneath `root_dir` into SQLite FTS5.
     /// Unchanged `(mtime_unix, size_bytes)` entries are skipped; missing files are archived.
     pub fn sync_markdown_root(&self, root_dir: &Path) -> Result<KbIndexStats, MemoryError> {
+        self.sync_markdown_root_with_prefix(root_dir, "")
+    }
+
+    /// Incrementally index `.md` files beneath `root_dir` under an isolated namespace `prefix`
+    /// (e.g. `""` for `xagent/kb`, `"brain/"` for `my-agent-brain/core`). Archiving missing
+    /// files is strictly scoped to that namespace so separate roots never cross-archive.
+    pub fn sync_markdown_root_with_prefix(
+        &self,
+        root_dir: &Path,
+        raw_prefix: &str,
+    ) -> Result<KbIndexStats, MemoryError> {
+        let trimmed = raw_prefix.trim().trim_matches('/').replace('\\', "/");
+        let prefix = if trimmed.is_empty() {
+            String::new()
+        } else {
+            format!("{trimmed}/")
+        };
         let t0 = Instant::now();
         let mut files = Vec::new();
         collect_markdown_files(root_dir, &mut files)?;
@@ -172,11 +189,16 @@ impl LocalKbIndex {
 
         let tx = self.conn.unchecked_transaction()?;
         for abs_path in &files {
-            let rel = abs_path
+            let rel_local = abs_path
                 .strip_prefix(root_dir)
                 .unwrap_or(abs_path)
                 .to_string_lossy()
                 .replace('\\', "/");
+            let rel = if prefix.is_empty() {
+                rel_local.clone()
+            } else {
+                format!("{prefix}{rel_local}")
+            };
             seen_paths.insert(rel.clone());
 
             let meta = match fs::metadata(abs_path) {
@@ -205,7 +227,16 @@ impl LocalKbIndex {
                     String::from_utf8_lossy(&bytes).into_owned()
                 }
             };
-            let parsed = parse_markdown_doc(&rel, &raw);
+            let mut parsed = parse_markdown_doc(&rel, &raw);
+            if prefix == "brain/" {
+                parsed.category = if rel_local.starts_with("rules/") {
+                    "BrainRules".into()
+                } else if rel_local.starts_with("skills/") {
+                    "BrainSkills".into()
+                } else {
+                    "BrainCore".into()
+                };
+            }
             let content_hash = hex::encode(Sha256::digest(raw.as_bytes()));
 
             tx.execute(
@@ -243,7 +274,12 @@ impl LocalKbIndex {
 
         let mut archived = 0usize;
         for (rel, (_mtime, _size, status)) in &existing {
-            if !seen_paths.contains(rel) && status == "active" {
+            let in_scope = if prefix.is_empty() {
+                !rel.starts_with("brain/")
+            } else {
+                rel.starts_with(&prefix)
+            };
+            if in_scope && !seen_paths.contains(rel) && status == "active" {
                 tx.execute(
                     "UPDATE kb_docs SET status = 'archived' WHERE rel_path = ?1",
                     params![rel],
@@ -548,5 +584,37 @@ mod tests {
         assert_eq!(summary["total_admitted_hits"], 1);
         assert_eq!(summary["top_recalled"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sync_with_prefix_isolates_namespaces_without_cross_archiving() {
+        let base = std::env::temp_dir().join(format!("ga_kb_ns_{}", Uuid::new_v4()));
+        let dir_a = base.join("xagent");
+        let dir_b = base.join("brain");
+        fs::create_dir_all(dir_a.join("Categories").join("Agents")).unwrap();
+        fs::create_dir_all(dir_b.join("rules")).unwrap();
+        fs::create_dir_all(dir_b.join("skills").join("demo")).unwrap();
+        fs::write(dir_a.join("Categories").join("Agents").join("a.md"), "# Note A\n\nAlpha content.\n").unwrap();
+        fs::write(dir_b.join("rules").join("win.md"), "# Win Rule\n\nPowerShell rule.\n").unwrap();
+        fs::write(dir_b.join("skills").join("demo").join("SKILL.md"), "# Demo Skill\n\nSkill details.\n").unwrap();
+
+        let idx = LocalKbIndex::open(&base.join("kb_index.sqlite")).unwrap();
+        let sa = idx.sync_markdown_root(&dir_a).unwrap();
+        assert_eq!(sa.total_docs, 1);
+
+        let sb = idx.sync_markdown_root_with_prefix(&dir_b, "brain/").unwrap();
+        assert_eq!(sb.total_docs, 3);
+        assert_eq!(sb.archived_missing, 0);
+
+        // Re-syncing primary root must NOT archive brain/ docs.
+        let sa2 = idx.sync_markdown_root(&dir_a).unwrap();
+        assert_eq!(sa2.total_docs, 3);
+        assert_eq!(sa2.archived_missing, 0);
+
+        let hits = idx.search("PowerShell", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].category, "BrainRules");
+        assert!(hits[0].rel_path.starts_with("brain/"));
+        let _ = fs::remove_dir_all(&base);
     }
 }

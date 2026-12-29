@@ -51,6 +51,7 @@
     <button class="primary" onclick="resumeNow()">Resume</button>
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
+    <button onclick="openBrainPanel()">🧠 大脑进化</button>
     <button onclick="openJobsPanel()">⏱️ 定时任务</button>
     <button onclick="openFeatureDirectory()">📖 功能列表</button>
     <input id="steerInput" type="text" placeholder="Owner steer instruction..." />
@@ -105,6 +106,20 @@
         <div id="secAlerts" class="sub">No alerts.</div>
       </div>
     </div>
+  </section>
+
+  <section id="brainSection" class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">my-agent-brain Bridge · 跨机技能大脑与待审提案</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span id="brainMeta" class="sub">Loading...</span>
+        <button onclick="triggerJobAndInspect('brain-sync-distill')">🔄 立即同步</button>
+        <button onclick="triggerJobAndInspect('brain-daily-dream')">🌙 运行 Dream</button>
+        <button onclick="refreshBrain()">刷新</button>
+      </div>
+    </div>
+    <div id="brainAlerts" class="sub" style="margin-bottom:8px;"></div>
+    <div id="brainProposals" class="sub">Loading proposals...</div>
   </section>
 
   <section id="jobsSection" class="card" style="margin-bottom:14px;">
@@ -412,6 +427,54 @@ async function triggerJobAndInspect(id) {
   await jpost('/autonomy/trigger', { target_id: id });
   await refreshJobs();
 }
+function openBrainPanel() {
+  refreshBrain();
+  document.getElementById('brainSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function refreshBrain() {
+  const meta = document.getElementById('brainMeta');
+  const alertsEl = document.getElementById('brainAlerts');
+  const box = document.getElementById('brainProposals');
+  try {
+    const b = await jget('/brain/status');
+    if (!b.available) {
+      meta.textContent = '未检测到 my-agent-brain';
+      box.textContent = '本机未安装 C:\\Users\\lilin\\my-agent-brain。';
+      return;
+    }
+    const mach = (b.machines || []).map(m => `${esc(m.machine)}(${esc(m.last_age)})`).join(' · ');
+    meta.textContent = `v${b.manifest_version || 0} · 基因 ${b.genes_count || 0} · 暂存 ${b.staging_count || 0} · 待审 ${b.pending_proposals || 0}（陈旧 ${b.stale_proposals || 0}） · ${mach}`;
+    const pa = b.peer_alerts || [];
+    alertsEl.innerHTML = pa.length
+      ? pa.map(a => `<div class="badge halt" style="display:inline-block;margin:2px 6px 2px 0;">⚠️ ${esc(a.machine)}: ${esc(a.message)}</div>`).join('')
+      : '';
+    const props = b.proposals || [];
+    if (!props.length) {
+      box.textContent = '当前没有待审提案。';
+      return;
+    }
+    box.innerHTML = props.map(p => {
+      const stale = p.is_stale ? `<span class="badge" style="background:rgba(210,153,34,.18);color:var(--warn);">stale</span>` : '';
+      const appLbl = p.is_advisory ? '✅ 确认知晓' : '✅ 批准';
+      return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:10px 0;">` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+        `<div><b>${esc(p.title)}</b> <span class="sub">(${esc(p.kind)} · ${esc(p.scope)})</span> ${stale}</div></div>` +
+        `<div style="color:var(--text);">${esc(p.incoming_text || '')}</div>` +
+        (p.reason ? `<div class="sub">依据：${esc(p.reason)}</div>` : '') +
+        `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
+        `<button class="ok" onclick="reviewBrainProposal('${esc(p.short_id)}','approve')">${appLbl}</button>` +
+        `<button class="danger" onclick="reviewBrainProposal('${esc(p.short_id)}','reject')">❌ 拒绝</button>` +
+        `<button onclick="reviewBrainProposal('${esc(p.short_id)}','defer')">⏳ 推迟7天</button></div></div>`;
+    }).join('');
+  } catch (e) {
+    meta.textContent = '加载失败';
+    box.textContent = '无法读取 my-agent-brain 状态。';
+  }
+}
+async function reviewBrainProposal(shortId, decision) {
+  await jpost('/brain/review', { proposal_id: shortId, decision });
+  refreshBrain();
+}
 window.__FEATURES_DATA__ = null;
 window.__FEATURES_CAT__ = '';
 async function loadFeaturesOnce() {
@@ -480,6 +543,7 @@ function renderFeatureList() {
 refreshAll();
 loadFeaturesOnce();
 refreshJobs();
+refreshBrain();
 setInterval(refreshAll, 5000);
 setInterval(refreshJobs, 15000);
 </script>

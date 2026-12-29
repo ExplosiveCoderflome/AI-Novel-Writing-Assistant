@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.5.8`
+- **Catalog Version**: `v1.6.0`
 - **Last Updated**: `2026-12-29`
 - **Categories**: `8`
-- **Features**: `28` total (`27` active, `1` standby)
+- **Features**: `29` total (`28` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -16,6 +16,7 @@
 | :--- | :--- | :--- |
 | `/features` / `功能列表` | Show full feature overview or search (`查功能 <keyword>`) | Active |
 | `/jobs` / `定时任务` | List scheduled jobs & background loops, or inspect one (`查任务 <keyword/id>`) | Active |
+| `/brain` / `大脑状态` / `待审提案` | View `my-agent-brain` status, peer alerts & 1-tap review proposals | Active |
 | `<any text>` | Daily chat through Lane B privacy-stripped online brain | Active |
 | `纯本地: <text>` / `local:` | Confidential chat strictly on local RTX 4090 (zero egress) | Active |
 | `/status` | Daemon status, uptime, queued steers, and GPU VRAM | Active |
@@ -43,6 +44,8 @@
 | `daily-supply-chain-guard` | `supply_chain_guard` | 24 h | OSV.dev + Skills/MCP supply-chain audit |
 | `weekly-knowledge-rsi` | `knowledge_rsi` | 7 d | Synthesize Knowledge-RSI report from owner feedback |
 | `weekly-security-rsi` | `security_rsi` | 7 d | Update IOC feeds gated by 20/20 atomic red-team suite |
+| `brain-sync-distill` | `brain_sync` | 4 h | Run `my-agent-brain` P2P sync/distill & push new proposals/alerts (when installed) |
+| `brain-daily-dream` | `brain_dream` | 24 h | Run `my-agent-brain` daily AutoDream consolidation (when installed) |
 
 ## Quick Cheatsheet: Background Periodic Loops
 
@@ -67,6 +70,7 @@
 | `ga-cli status` | Print daemon runtime JSON (`/status`) |
 | `ga-cli features` | Print the live feature catalog JSON (`/features`) |
 | `ga-cli jobs [id]` | List periodic jobs & loops, or inspect one job's runs |
+| `ga-cli brain` | Print `my-agent-brain` bridge status & pending proposals |
 | `ga-cli steer "<msg>"` | Enqueue an owner steer instruction |
 | `ga-cli halt` | Trigger `<10ms` P0 emergency halt |
 | `ga-cli trace [--limit N]` | Tail recent Flight Recorder entries |
@@ -137,8 +141,9 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 7 built-in targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
+| **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 7 built-in targets (plus 2 optional my-agent-brain bridge jobs when installed) with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
 | **Self-Improvement RSI Flywheel & Optional Remote Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization. Provides a decoupled .runner/ queue adapter so external evaluation projects (such as ca-ts) can be tested without becoming built-in daemon jobs. | Check progress with /rsi in Telegram, or register external test targets explicitly via POST /autonomy/target. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `crates/ga-daemon/src/remote_runner.rs` |
+| **my-agent-brain Cross-Machine RSI Bridge** | Active | `v1.6.0` | Integrates C:\Users\lilin\my-agent-brain (v2.7, 3-machine, 4-agent Skill/Rule RSI) without modifying its core: scheduled sync/dream jobs, Telegram & Control Room 1-tap proposal review, namespace-isolated brain/ KB indexing, and Leak-Guard checked lesson export. | Send /brain or '待审提案' in Telegram, open the '🧠 大脑进化' panel at http://127.0.0.1:18790, or run ga-cli brain. | `GET /brain/status`, `POST /brain/review`, `POST /brain/export-lesson`, `scripts/ga_brain_bridge.py`, `crates/ga-daemon/src/brain_bridge.rs`, `services/ga-gateway/internal/telegram/commands_brain.go` |
 
 ### 8. Self-Verification & Opt-In Channels
 

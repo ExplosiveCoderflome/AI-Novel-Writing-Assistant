@@ -703,6 +703,29 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10h: my-agent-brain loose-coupled RSI bridge & namespace KB recall
+# ---------------------------------------------------------------------------
+try {
+    $brUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/brain/status"
+    $brAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/brain/status" -Headers $AuthHeaders -TimeoutMs 15000
+    $brJson   = ConvertFrom-JsonSafe $brAuth.Body
+    $brAvail  = if ($brJson -and $null -ne $brJson.available) { [bool]$brJson.available } else { $false }
+    $brVer    = if ($brJson -and $null -ne $brJson.manifest_version) { [int]$brJson.manifest_version } else { 0 }
+    $brGenes  = if ($brJson -and $null -ne $brJson.genes_count) { [int]$brJson.genes_count } else { 0 }
+    $brPend   = if ($brJson -and $null -ne $brJson.pending_proposals) { [int]$brJson.pending_proposals } else { 0 }
+    $brRecall = Invoke-ProbeHttp -Uri "$DaemonUrl/memory/recall?q=PowerShell&limit=5" -Headers $AuthHeaders
+    $brRecJ   = ConvertFrom-JsonSafe $brRecall.Body
+    $brHits   = if ($brRecJ -and $brRecJ.kb_hits) { @($brRecJ.kb_hits).Count } else { 0 }
+    $brOk     = ($brUnauth.StatusCode -eq 401) -and ($brAuth.StatusCode -eq 200) -and
+                $brAvail -and ($brVer -ge 1) -and ($brGenes -ge 1) -and ($brHits -ge 1)
+    $ev10h = "unauth={0}; auth={1}; avail={2}; ver=v{3}; genes={4}; pending={5}; recall_ps_hits={6}" -f `
+        $brUnauth.StatusCode, $brAuth.StatusCode, $brAvail, $brVer, $brGenes, $brPend, $brHits
+    Add-Result "10h" "MyAgentBrainBridge" $(if ($brOk) { "PASS" } else { "FAIL" }) $ev10h
+} catch {
+    Add-Result "10h" "MyAgentBrainBridge" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

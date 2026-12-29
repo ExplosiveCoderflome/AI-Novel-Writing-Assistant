@@ -120,6 +120,8 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
 		}
 		return 0, env, nil
+	case strings.HasPrefix(data, "br:"):
+		return c.handleBrainCallback(cb, env)
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")
@@ -396,6 +398,9 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 	case "/jobs":
 		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
 		return c.formatJobsOverview(q)
+
+	case "/brain":
+		return c.formatBrainStatusAndPushCard()
 
 	case "/backup":
 		raw, err := c.daemonPost("/backup/run", map[string]any{}, 60*time.Second)
