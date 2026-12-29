@@ -1,0 +1,400 @@
+//! Execution dispatcher for individual scheduled autonomy targets (`job_runs` recorded).
+
+use crate::autonomy::{is_quiet_hours, now_unix};
+use crate::autonomy_gates::{notify_owner_via_gateway, ping_machine_b};
+use crate::backup::run_encrypted_backup;
+use crate::ipc::ControlState;
+use chrono::Utc;
+use ga_core::durable::DurableStore;
+use ga_core::ledger::FlightRecorder;
+use ga_core::memory::{BenchCard, MemoryStore};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use uuid::Uuid;
+
+/// Run a single bounded cycle for `target_id` (default trigger source: `"manual"`).
+pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) -> Result<Value, String> {
+    let source = if dry_run { "dry_run" } else { "manual" };
+    run_target_cycle_with_source(state, target_id, dry_run, source)
+}
+
+/// Run a single bounded cycle for `target_id` and persist the outcome in `job_runs`.
+pub fn run_target_cycle_with_source(
+    state: &ControlState,
+    target_id: &str,
+    dry_run: bool,
+    trigger_source: &str,
+) -> Result<Value, String> {
+    let started_at = Utc::now().to_rfc3339();
+    let t0 = std::time::Instant::now();
+    let store =
+        DurableStore::open(&state.data_dir.join("control.sqlite")).map_err(|e| e.to_string())?;
+    let targets = store.list_autonomy_targets().map_err(|e| e.to_string())?;
+    let target = targets
+        .into_iter()
+        .find(|t| t.id == target_id)
+        .ok_or_else(|| format!("autonomy target not found: {target_id}"))?;
+
+    let now = now_unix();
+    let cfg_val: Value = serde_json::from_str(&target.config_json).unwrap_or_else(|_| json!({}));
+
+    let mut run_status = "ok".to_string();
+    let outcome = match target.kind.as_str() {
+        "machine_b_health" => {
+            let runner_root = cfg_val
+                .get("runner_root")
+                .and_then(|v| v.as_str())
+                .unwrap_or(r"Z:\ca-ts\.runner");
+            let bridge = state.repo_root.join(
+                cfg_val
+                    .get("bridge")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/ga_ca_ts_bridge.py"),
+            );
+            let res = if dry_run {
+                json!({"dry_run": true, "runner_root": runner_root, "live": false})
+            } else {
+                ping_machine_b(&bridge, runner_root)
+            };
+            let live = res.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
+            let status_str = if live { "live" } else { "offline" };
+            run_status = status_str.into();
+            let _ = store.mark_target_run(&target.id, now, status_str, None);
+            if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+                let _ = mem.record_bench_card(&BenchCard {
+                    id: format!("bc-{}", Uuid::new_v4().simple()),
+                    asset_kind: "worker".into(),
+                    asset_name: "machine_b_runner".into(),
+                    metric_name: "live".into(),
+                    score: if live { 1.0 } else { 0.0 },
+                    latency_ms: res.get("age_secs").and_then(|v| v.as_f64()).unwrap_or(-1.0),
+                    recorded_at: Utc::now().to_rfc3339(),
+                });
+            }
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(target_id, "autonomy_machine_b_ping", "autonomy", res.clone());
+            }
+            res
+        }
+        "cold_backup" => {
+            let dest = cfg_val
+                .get("dest")
+                .and_then(|v| v.as_str())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state.autonomy_cfg.backup_dest.clone());
+            if dry_run {
+                json!({"dry_run": true, "dest": dest.display().to_string(), "dest_exists": dest.parent().map(|p| p.exists()).unwrap_or(false)})
+            } else {
+                let manifest = match run_encrypted_backup(&state.data_dir, &dest) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let _ = store.mark_target_run(&target.id, now, "error", None);
+                        crate::jobs_view::record_run_outcome(
+                            state, target_id, &target.kind, trigger_source, started_at,
+                            t0.elapsed().as_millis() as i64, "error", &json!({"error": msg}),
+                        );
+                        return Err(msg);
+                    }
+                };
+                if let Ok(mut g) = state.autonomy.last_backup_utc.lock() {
+                    *g = Some(manifest.created_at_utc.clone());
+                }
+                run_status = "backup_ok".into();
+                let _ = store.mark_target_run(&target.id, now, "backup_ok", None);
+                serde_json::to_value(manifest).unwrap_or_else(|_| json!({"ok": true}))
+            }
+        }
+        "seed_evolve" => {
+            if !dry_run {
+                let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
+                if used >= 24 {
+                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "quota_paused", &res,
+                    );
+                    return Ok(res);
+                }
+                let _ = store.record_quota_usage("evolve_cycle", 1, now);
+            }
+            match crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "error", &json!({"error": e}),
+                    );
+                    return Err(e);
+                }
+            }
+        }
+        "ca_ts_evolve" => {
+            if !dry_run {
+                let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
+                if used >= 24 {
+                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "quota_paused", &res,
+                    );
+                    return Ok(res);
+                }
+                let _ = store.record_quota_usage("evolve_cycle", 1, now);
+            }
+            match crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "error", &json!({"error": e}),
+                    );
+                    return Err(e);
+                }
+            }
+        }
+        "memory_maintenance" => {
+            let xagent_dir = cfg_val
+                .get("xagent_dir")
+                .and_then(|v| v.as_str())
+                .unwrap_or(r"C:\Users\lilin\xagent\kb");
+            let ttl_days = cfg_val.get("hot_ttl_days").and_then(|v| v.as_i64()).unwrap_or(7);
+            let mut decayed = 0usize;
+            let mut consolidated = 0usize;
+            if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+                decayed = mem.run_decay_sweep(now, ttl_days * 86_400).unwrap_or(0);
+                consolidated = mem.consolidate_duplicate_lessons().unwrap_or(0);
+            }
+            let kb_stats = if !dry_run && Path::new(xagent_dir).is_dir() {
+                ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                    .and_then(|idx| idx.sync_markdown_root(Path::new(xagent_dir)))
+                    .ok()
+            } else {
+                None
+            };
+            let brain_core_dir = Path::new(crate::brain_bridge::DEFAULT_BRAIN_ROOT).join("core");
+            let brain_kb_stats = if !dry_run && brain_core_dir.is_dir() {
+                ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                    .and_then(|idx| idx.sync_markdown_root_with_prefix(&brain_core_dir, "brain/"))
+                    .ok()
+            } else {
+                None
+            };
+            let compacted_vaults = if dry_run {
+                0
+            } else {
+                crate::backup::compact_old_vault_maps(&state.data_dir, 30).unwrap_or(0)
+            };
+            let res = json!({
+                "decayed_issues": decayed,
+                "consolidated_lessons": consolidated,
+                "compacted_vault_maps": compacted_vaults,
+                "kb_sync": kb_stats,
+                "brain_kb_sync": brain_kb_stats,
+            });
+            let _ = store.mark_target_run(&target.id, now, "ok", None);
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(target_id, "memory_maintenance_completed", "autonomy", res.clone());
+            }
+            res
+        }
+        "daily_brief" => {
+            let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+            let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+            if !dry_run && is_quiet_hours(qs, qe) {
+                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                let res = json!({"deferred": true, "reason": "quiet_hours"});
+                crate::jobs_view::record_run_outcome(
+                    state, target_id, &target.kind, trigger_source, started_at,
+                    t0.elapsed().as_millis() as i64, "quiet_hours_deferred", &res,
+                );
+                return Ok(res);
+            }
+            let kb_docs = ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                .ok()
+                .and_then(|i| i.active_doc_count().ok())
+                .unwrap_or(0);
+            let pending = store.list_decision_gates(Some("pending")).unwrap_or_default().len();
+            let digest = format!(
+                "【GeneralAgent 每日简报】\n运行状态：正常 | 待确认事项：{pending} 项\n记忆知识库：xagent {kb_docs} 篇\n累计自主巡检：{} 轮\n（免打扰时段 {qs}:00-{qe}:00 不打扰）",
+                state.autonomy.cycles_completed.load(Ordering::SeqCst)
+            );
+            let sent = if dry_run {
+                false
+            } else {
+                notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &digest, Some(&state.control_token), None)
+            };
+            run_status = if sent { "sent" } else { "dry_or_offline" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            json!({"sent": sent, "digest": digest})
+        }
+        "web_kb_curator" => {
+            let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+            let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+            if !dry_run && is_quiet_hours(qs, qe) {
+                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                let res = json!({"deferred": true, "reason": "quiet_hours"});
+                crate::jobs_view::record_run_outcome(
+                    state, target_id, &target.kind, trigger_source, started_at,
+                    t0.elapsed().as_millis() as i64, "quiet_hours_deferred", &res,
+                );
+                return Ok(res);
+            }
+            let script = state.repo_root.join(
+                cfg_val
+                    .get("script")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/ga_web_curator.py"),
+            );
+            let per_source = cfg_val.get("per_source").and_then(|v| v.as_u64()).unwrap_or(6).clamp(1, 20);
+            let mut args = vec![
+                "-X".into(),
+                "utf8".into(),
+                script.to_string_lossy().to_string(),
+                "--per-source".into(),
+                per_source.to_string(),
+                "--data-dir".into(),
+                state.data_dir.to_string_lossy().to_string(),
+            ];
+            if dry_run {
+                args.push("--dry-run".into());
+            }
+            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job(
+                "python",
+                &args,
+                Some(&state.repo_root),
+                Duration::from_secs(300),
+            ) {
+                Ok((code, stdout, _stderr)) => serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                    json!({"ok": false, "exit_code": code, "raw_tail": stdout.chars().rev().take(240).collect::<String>().chars().rev().collect::<String>()})
+                }),
+                Err(e) => json!({"ok": false, "error": e}),
+            };
+            let added = parsed.get("added_total").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let status = if !ok { "error" } else if added > 0 { "ok" } else { "empty" };
+            run_status = status.into();
+            let _ = store.mark_target_run(&target.id, now, status, None);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(target_id, "web_kb_curator_completed", "autonomy", parsed.clone());
+                }
+            }
+            if !dry_run && added > 0 && !is_quiet_hours(qs, qe) {
+                let by = parsed.get("added_by_source").cloned().unwrap_or_else(|| json!({}));
+                let msg = format!(
+                    "【每日知识库精选入库】新增 {added} 条\narXiv={} | HF={} | GitHub={} | X={}\n已自动分类并经本地 4090 提纯，同步至 xagent/kb。",
+                    by.get("arxiv").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("huggingface").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("github").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("x").and_then(|v| v.as_u64()).unwrap_or(0),
+                );
+                let batch_id = format!("batch-{now}");
+                let buttons = json!([[
+                    {"text": "👍 本轮质量好", "callback_data": format!("kb:up:{batch_id}")},
+                    {"text": "👎 本轮噪音多", "callback_data": format!("kb:down:{batch_id}")}
+                ]]);
+                let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &msg, Some(&state.control_token), Some(buttons));
+            }
+            parsed
+        }
+        "knowledge_rsi" => {
+            let script = state.repo_root.join(
+                cfg_val
+                    .get("script")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/ga_knowledge_rsi.py"),
+            );
+            let mut args = vec![
+                "-X".into(),
+                "utf8".into(),
+                script.to_string_lossy().to_string(),
+                "--data-dir".into(),
+                state.data_dir.to_string_lossy().to_string(),
+                "--repo-root".into(),
+                state.repo_root.to_string_lossy().to_string(),
+            ];
+            if dry_run {
+                args.push("--no-ollama".into());
+            }
+            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job(
+                "python",
+                &args,
+                Some(&state.repo_root),
+                Duration::from_secs(180),
+            ) {
+                Ok((code, stdout, _stderr)) => serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                    json!({"ok": false, "exit_code": code})
+                }),
+                Err(e) => json!({"ok": false, "error": e}),
+            };
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(target_id, "knowledge_rsi_completed", "autonomy", parsed.clone());
+                }
+            }
+            parsed
+        }
+        "supply_chain_guard" => {
+            let parsed = crate::security_ops::run_supply_chain_guard_script(state, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        "security_rsi" => {
+            let parsed = crate::security_ops::run_security_rsi_script(state, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        "brain_sync" => {
+            let parsed = crate::brain_bridge::run_brain_sync_job(state, &cfg_val, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        "brain_dream" => {
+            let parsed = crate::brain_bridge::run_brain_dream_job(state, &cfg_val, dry_run);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            parsed
+        }
+        other => {
+            let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
+            let err_msg = format!("unsupported target kind: {other}");
+            crate::jobs_view::record_run_outcome(
+                state, target_id, &target.kind, trigger_source, started_at,
+                t0.elapsed().as_millis() as i64, "unsupported_kind", &json!({"error": err_msg}),
+            );
+            return Err(err_msg);
+        }
+    };
+
+    crate::jobs_view::record_run_outcome(
+        state,
+        target_id,
+        &target.kind,
+        trigger_source,
+        started_at,
+        t0.elapsed().as_millis() as i64,
+        &run_status,
+        &outcome,
+    );
+    state.autonomy.cycles_completed.fetch_add(1, Ordering::SeqCst);
+    Ok(outcome)
+}

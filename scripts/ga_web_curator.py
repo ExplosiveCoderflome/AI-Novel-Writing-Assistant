@@ -110,7 +110,7 @@ def canonical_url(raw_url: str) -> str:
 
 
 def short_sha(s: str, n: int = 14) -> str:
-    return hashlib.sha1(s.encode("utf-8")).hexdigest()[:n]
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()[:n]
 
 
 def load_existing_keys(data_dir: Path) -> tuple[set[str], set[str]]:
@@ -141,6 +141,8 @@ def fetch_arxiv(limit: int) -> tuple[list[dict[str, Any]], str]:
         f"search_query={quote(q)}&sortBy=submittedDate&sortOrder=descending&max_results=25"
     )
     xml_text = http_get_text(url, timeout=20)
+    if len(xml_text) > 2_000_000 or "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
+        return [], "rejected_unsafe_xml"
     ns = {"a": "http://www.w3.org/2005/Atom"}
     root = ET.fromstring(xml_text)
     items: list[dict[str, Any]] = []
