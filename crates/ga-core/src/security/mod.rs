@@ -5,7 +5,8 @@ pub mod rules;
 
 pub use proxy_rules::{
     apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_proxy_destination,
-    is_ssrf_blocked_ip, scrub_secret_echo, ProxyBinding, ProxyPolicy, PLACEHOLDER_PREFIX,
+    is_domain_blocked, is_ssrf_blocked_ip, scrub_secret_echo, ProxyBinding, ProxyPolicy,
+    PLACEHOLDER_PREFIX,
 };
 
 pub use rules::{
