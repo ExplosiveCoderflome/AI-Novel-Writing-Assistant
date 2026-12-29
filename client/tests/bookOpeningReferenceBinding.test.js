@@ -44,10 +44,31 @@ function harness(options = {}) {
   };
   const modules = {
     react: React,
-    "react-router-dom": { Link: "Link", useNavigate: () => () => {}, useSearchParams: () => [params, next => {
-      const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
-      if (updated.toString() !== params.toString()) { params = updated; changed = true; }
-    }] },
+    "react-router-dom": {
+      Link: "Link",
+      useLocation: () => ({ pathname: "/novels/opening-chat", search: params.toString() ? `?${params.toString()}` : "", hash: "" }),
+      useNavigate: () => (to) => {
+        if (to && typeof to === "object" && to.search !== undefined) {
+          const updated = new URLSearchParams(String(to.search).replace(/^\?/, ""));
+          if (updated.toString() !== params.toString()) { params = updated; changed = true; }
+        }
+      },
+      useSearchParams: () => [params, next => {
+        const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
+        if (updated.toString() !== params.toString()) { params = updated; changed = true; }
+      }],
+    },
+    "@/lib/oneShotUrlParams": {
+      replaceSearchParamsKeepingHash: (navigate, location, searchParams, removeKeys) => {
+        const next = new URLSearchParams(searchParams);
+        for (const key of removeKeys) next.delete(key);
+        const search = next.toString();
+        navigate(
+          { pathname: location.pathname, search: search ? `?${search}` : "", hash: location.hash },
+          location.state != null ? { replace: true, state: location.state } : { replace: true },
+        );
+      },
+    },
     "@tanstack/react-query": {
       useQueryClient: () => ({ invalidateQueries: async () => {} }),
       useQuery: ({ queryKey }) => ({ isPending: queryKey[0] === "director-book-opening-sessions" && listPending, data: queryKey[0] === "director-book-opening-session"

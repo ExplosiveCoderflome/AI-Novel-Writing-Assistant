@@ -3,21 +3,24 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  MarketCreativeBrief,
   MarketInfluenceMode,
   MarketRadarPlatform,
   MarketRadarSignal,
   MarketTrendReport,
 } from "@ai-novel/shared/types/marketRadar";
 import {
+  MARKET_INFLUENCE_MODES,
   resolveMarketRadarAnalysisAvailability,
   resolveMarketRadarPollingRunId,
   shouldResetMarketRadarSignalSelection,
 } from "@ai-novel/shared/types/marketRadar";
 import { ArrowRight, Check, ExternalLink, Loader2, Radar, RefreshCw, Sparkles, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   createMarketCreativeBrief,
   getLatestMarketRadarScan,
+  getMarketCreativeBrief,
   getSavedMarketTopics,
   saveMarketTopic,
   deleteSavedMarketTopic,
@@ -69,9 +72,26 @@ function marketSourceKey(value: { platform: string; listKey: string }): string {
   return `${value.platform}:${value.listKey}`;
 }
 
+export function resolveMarketBriefSignalSelection(
+  report: MarketTrendReport | null | undefined,
+  brief: MarketCreativeBrief | null | undefined,
+  requestedBriefId: string,
+): string[] {
+  if (!report || !brief || !requestedBriefId) return [];
+  if (brief.id !== requestedBriefId || brief.reportId !== report.id) return [];
+  const reportSignalIds = new Set(report.signals.map((signal) => signal.id));
+  return Array.from(new Set(
+    (brief.selectedSignals ?? [])
+      .map((signal) => signal.id)
+      .filter((id) => reportSignalIds.has(id)),
+  ));
+}
+
 export default function MarketRadarPage() {
   useUiTranslation("marketRadar");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const marketBriefId = searchParams.get("marketBriefId")?.trim() ?? "";
   const queryClient = useQueryClient();
   const [platforms, setPlatforms] = useState<MarketRadarPlatform[]>(["fanqie", "qidian", "jinjiang"]);
   const [activeRunId, setActiveRunId] = useState("");
@@ -80,11 +100,18 @@ export default function MarketRadarPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [viewTab, setViewTab] = useState<"rankings" | "analysis" | "saved">("rankings");
   const savedTopicsQuery = useQuery({ queryKey: queryKeys.marketRadar.savedTopics, queryFn: getSavedMarketTopics });
+  const marketBriefQuery = useQuery({
+    queryKey: queryKeys.marketRadar.brief(marketBriefId || "none"),
+    queryFn: () => getMarketCreativeBrief(marketBriefId),
+    enabled: Boolean(marketBriefId),
+    retry: false,
+  });
   const [influenceMode, setInfluenceMode] = useState<MarketInfluenceMode>("differentiate");
   const [reusedScanAt, setReusedScanAt] = useState<string | null>(null);
   const initialScanStarted = useRef(false);
   const analysisResultRef = useRef<HTMLDivElement | null>(null);
   const selectedSignalReportIdRef = useRef("");
+  const appliedMarketBriefIdRef = useRef("");
 
   const sourcesQuery = useQuery({ queryKey: queryKeys.marketRadar.sources, queryFn: getMarketRadarSources });
   const latestScanQuery = useQuery({
@@ -107,12 +134,34 @@ export default function MarketRadarPage() {
     : latestRun;
   const availableReport = activeRun?.report ?? latestRun?.report ?? null;
   const report = showAnalysis ? availableReport : null;
+  const marketBrief = marketBriefId && marketBriefQuery.data?.data?.id === marketBriefId
+    ? marketBriefQuery.data.data
+    : null;
 
   useEffect(() => {
     if (!availableReport || !shouldResetMarketRadarSignalSelection(selectedSignalReportIdRef.current, availableReport.id)) return;
     selectedSignalReportIdRef.current = availableReport.id;
     setSelectedIds(recommendedSignalIds(availableReport));
   }, [availableReport?.id]);
+
+  useEffect(() => {
+    if (!marketBriefId) {
+      appliedMarketBriefIdRef.current = "";
+      return;
+    }
+    if (!availableReport || !marketBrief) return;
+    if (appliedMarketBriefIdRef.current === marketBrief.id) return;
+    const signalIds = resolveMarketBriefSignalSelection(availableReport, marketBrief, marketBriefId);
+    if (signalIds.length === 0) return;
+    appliedMarketBriefIdRef.current = marketBrief.id;
+    selectedSignalReportIdRef.current = availableReport.id;
+    setSelectedIds(signalIds);
+    if (MARKET_INFLUENCE_MODES.includes(marketBrief.influenceMode)) {
+      setInfluenceMode(marketBrief.influenceMode);
+    }
+    setShowAnalysis(true);
+    setViewTab("analysis");
+  }, [availableReport?.id, marketBrief?.id, marketBriefId]);
 
   useEffect(() => {
     if (report) analysisResultRef.current?.scrollIntoView({ block: "start" });
