@@ -11,18 +11,19 @@ use ga_core::memory::{BenchCard, MemoryStore};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
 /// Run a single bounded cycle for `target_id` (default trigger source: `"manual"`).
-pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) -> Result<Value, String> {
+pub fn run_target_cycle(state: &Arc<ControlState>, target_id: &str, dry_run: bool) -> Result<Value, String> {
     let source = if dry_run { "dry_run" } else { "manual" };
     run_target_cycle_with_source(state, target_id, dry_run, source)
 }
 
 /// Run a single bounded cycle for `target_id` and persist the outcome in `job_runs`.
 pub fn run_target_cycle_with_source(
-    state: &ControlState,
+    state: &Arc<ControlState>,
     target_id: &str,
     dry_run: bool,
     trigger_source: &str,
@@ -421,6 +422,40 @@ pub fn run_target_cycle_with_source(
                 }
             }
             parsed
+        }
+        "recipe_mission" => {
+            let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+            let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+            if trigger_source == "scheduled" && is_quiet_hours(qs, qe) {
+                run_status = "deferred_quiet_hours".into();
+                let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                json!({"deferred": true, "reason": "quiet_hours"})
+            } else {
+                let rname = cfg_val.get("recipe_name").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let auto_deliver = cfg_val.get("auto_deliver_artifacts").and_then(|v| v.as_bool()).unwrap_or(true);
+                if dry_run {
+                    let exists = store.get_mission_recipe_by_name(rname).ok().flatten().is_some();
+                    run_status = if exists { "ok" } else { "error" }.into();
+                    json!({"dry_run": true, "recipe_name": rname, "exists": exists, "auto_deliver_artifacts": auto_deliver})
+                } else {
+                    match crate::mission_recipes::run_recipe(state, &json!({
+                        "name": rname,
+                        "source": "scheduled_recipe",
+                        "auto_deliver_artifacts": auto_deliver
+                    })) {
+                        Ok(out) => {
+                            run_status = "dispatched".into();
+                            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                            out
+                        }
+                        Err((_, msg)) => {
+                            run_status = "error".into();
+                            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                            json!({"ok": false, "error": msg})
+                        }
+                    }
+                }
+            }
         }
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);

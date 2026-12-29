@@ -124,6 +124,15 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 // NewObserverMuxWithButtons builds the observer mux with an owner-only notification hook
 // supporting optional Telegram inline keyboard buttons (Constitution 3).
 func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]NotifyButton) error) *http.ServeMux {
+	return NewObserverMuxWithHooks(dataDir, ownerNotify, nil)
+}
+
+// NewObserverMuxWithHooks builds the observer mux with owner-only notification and file delivery hooks.
+func NewObserverMuxWithHooks(
+	dataDir string,
+	ownerNotify func(string, [][]NotifyButton) error,
+	ownerDeliverFile func(absPath, caption string) error,
+) *http.ServeMux {
 	mux := http.ServeMux{}
 	mailbox := envelope.DraftOnlyMailbox{DraftDir: filepath.Join(dataDir, "mail_drafts")}
 
@@ -298,6 +307,38 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"notified_owner": true})
+	})
+
+	mux.HandleFunc("/deliver/file", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
+		var req struct {
+			AbsPath string `json:"abs_path"`
+			Caption string `json:"caption"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.AbsPath) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "abs_path required"})
+			return
+		}
+		if ownerDeliverFile == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "file deliverer not configured"})
+			return
+		}
+		if err := ownerDeliverFile(strings.TrimSpace(req.AbsPath), req.Caption); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"delivered": true})
 	})
 
 	return &mux

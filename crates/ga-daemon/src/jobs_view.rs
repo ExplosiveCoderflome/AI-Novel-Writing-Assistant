@@ -126,6 +126,13 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             what_it_runs: "Non-destructively syncs all Z:\\ repos and QA tooling to C:\\Users\\lilin\\z-cache and C:\\Users\\lilin\\qa when online (<2s offline skip; zero deletion).",
             script_or_module: script_from_cfg("scripts/sync_z_cache.ps1"),
         },
+        "recipe_mission" => KindDescriptor {
+            title_zh: "定时任务配方",
+            title: "Scheduled Recipe Mission",
+            what_it_runs_zh: "按设定周期自动启动已保存的任务配方（避开免打扰时段），完成后把通过脱敏检查的产物文件自动发到 Telegram。",
+            what_it_runs: "Runs a saved mission recipe on schedule outside quiet hours and auto-delivers DLP-cleared artifacts to owner.",
+            script_or_module: format!("recipe:{}", script_from_cfg("unknown")),
+        },
         other => KindDescriptor {
             title_zh: "自定义定时任务",
             title: "Custom Scheduled Job",
