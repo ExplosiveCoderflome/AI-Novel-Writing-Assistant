@@ -10,7 +10,7 @@ import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { describeProviderDefaultTruncation, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeProviderDefaultTruncation, describeStructuredTransportFailure, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
 import type { ZodType } from "zod";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
@@ -525,11 +525,21 @@ async function invokeStructuredAttempt<T>(input: {
       evidence.retryAfterMs ??= child.retryAfterMs;
     }
     evidence.failureReason ??= classifyResponseEvidence(evidence, error, wrapped.category, input.baseInput.signal?.aborted);
-    if (!(error instanceof StructuredOutputError) && (evidence.failureReason === "network" || evidence.failureReason === "timeout")) {
+    const transportMessage = !(error instanceof StructuredOutputError)
+      && evidence.failureReason !== "blocked"
+      && evidence.failureReason !== "cancelled"
+      && evidence.failureReason !== "reasoning_budget_exhausted"
+      && evidence.failureReason !== "output_budget_exhausted"
+      ? describeStructuredTransportFailure({
+        error,
+        response: evidence,
+        failureReason: evidence.failureReason,
+        timeoutMs: input.baseInput.timeoutMs,
+      })
+      : null;
+    if (transportMessage) {
       wrapped = buildStructuredError({
-        message: `[${input.baseInput.label}] ${evidence.failureReason === "network"
-          ? "连接模型服务时发生网络错误，请检查网络、渠道地址和服务状态后重试。"
-          : "模型请求超时，请检查服务状态或稍后重试。"}`,
+        message: `[${input.baseInput.label}] ${transportMessage}`,
         cause: error,
         category: "transport_error",
         strategy: input.strategy,

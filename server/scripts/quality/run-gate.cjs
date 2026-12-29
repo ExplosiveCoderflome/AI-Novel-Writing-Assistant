@@ -60,6 +60,7 @@ const tests = [
   "tests/modelCompatibility.test.js",
   "tests/modelRouteSettings.test.js",
   "tests/structuredInvoke.test.js",
+  "tests/structuredTransportErrors.test.js",
   "tests/onboardingServices.test.js",
   "tests/providerLifecycle.test.js",
   "tests/settingsImageGeneration.test.js",

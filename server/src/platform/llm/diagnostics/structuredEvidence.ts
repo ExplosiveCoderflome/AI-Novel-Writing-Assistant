@@ -59,10 +59,29 @@ export function readResponseFinishReason(chunk: unknown): string | null {
   return token(metadata.finish_reason ?? metadata.stop_reason ?? record(source.additional_kwargs).finish_reason);
 }
 
+function isAbortError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current && !seen.has(current) && seen.size < 8) {
+    seen.add(current);
+    const item = record(current);
+    const name = typeof item.name === "string" ? item.name : "";
+    const code = typeof item.code === "string" ? item.code : "";
+    if (name === "TimeoutError" || name === "APITimeoutError" || name === "APIConnectionTimeoutError") {
+      return false;
+    }
+    if (name === "AbortError" || code === "ABORT_ERR") {
+      return true;
+    }
+    current = typeof current === "object" ? record(current).cause : undefined;
+  }
+  return false;
+}
+
 export function classifyResponseEvidence(
   evidence: StructuredResponseEvidence, error?: unknown, category?: string, cancelled = false,
 ): StructuredFailureReason | null {
-  if (cancelled) return "cancelled";
+  if (cancelled || isAbortError(error)) return "cancelled";
   const rootMessage = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const seen = new Set<unknown>();
   let current = error;
@@ -111,4 +130,84 @@ export function classifyResponseEvidence(
 export function terminalResponseReason(reason?: StructuredFailureReason | null): boolean {
   return reason === "blocked" || reason === "cancelled" || reason === "reasoning_budget_exhausted"
     || reason === "output_budget_exhausted" || reason === "empty_response";
+}
+
+function matchErrorChain(error: unknown, pattern: RegExp): RegExpMatchArray | null {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (current && !seen.has(current) && seen.size < 8) {
+    seen.add(current);
+    const message = typeof current === "string"
+      ? current
+      : current instanceof Error
+        ? current.message
+        : record(current).message;
+    if (typeof message === "string") {
+      const match = message.match(pattern);
+      if (match) return match;
+    }
+    current = typeof current === "object" ? record(current).cause : undefined;
+  }
+  return null;
+}
+
+function formatTimeoutSeconds(ms: number): string {
+  const seconds = ms / 1000;
+  return Number.isInteger(seconds) ? String(seconds) : String(Number(seconds.toFixed(2)));
+}
+
+export function describeStructuredTransportFailure(input: {
+  error?: unknown;
+  response?: StructuredResponseEvidence;
+  failureReason?: StructuredFailureReason | null;
+  timeoutMs?: number;
+}): string | null {
+  if (input.failureReason === "cancelled" || isAbortError(input.error)) {
+    return null;
+  }
+  const stalled = matchErrorChain(input.error, /stalled with no response for (\d+)ms/i);
+  if (stalled) {
+    return `模型连续 ${formatTimeoutSeconds(Number(stalled[1]))} 秒未返回任何内容（流响应超时），请稍后重试或切换模型。`;
+  }
+  const timedOut = matchErrorChain(input.error, /timed out after (\d+)ms/i);
+  if (timedOut) {
+    return `模型生成总耗时超过 ${formatTimeoutSeconds(Number(timedOut[1]))} 秒（请求总超时），请稍后重试或适当缩短范围。`;
+  }
+  if (matchErrorChain(input.error, /stalled with no response/i)) {
+    return "模型长时间未返回任何内容（流响应超时），请稍后重试或切换模型。";
+  }
+  const httpStatus = input.response?.httpStatus ?? null;
+  if (httpStatus === 429) {
+    return "模型服务请求频率受限（HTTP 429），请稍后重试或切换模型。";
+  }
+  if (httpStatus === 401) {
+    return "模型服务鉴权失败（HTTP 401），请检查 API Key 或渠道凭证。";
+  }
+  if (httpStatus === 403) {
+    return "模型服务拒绝访问（HTTP 403），请检查账号权限或渠道配置。";
+  }
+  if (httpStatus != null && httpStatus >= 500) {
+    return `上游模型网关异常（HTTP ${httpStatus}），请稍后重试或切换模型。`;
+  }
+  if (httpStatus != null && httpStatus >= 400) {
+    return `模型服务返回错误（HTTP ${httpStatus}），请检查模型配置或稍后重试。`;
+  }
+  const chain = input.response?.errorChain ?? [];
+  const timeoutFailure = input.failureReason === "timeout"
+    || chain.some((item) => ["TimeoutError", "APITimeoutError", "APIConnectionTimeoutError"].includes(item.name)
+      || ["ETIMEDOUT", "ESOCKETTIMEDOUT"].includes(item.code ?? ""));
+  if (timeoutFailure) {
+    if (typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0) {
+      return `模型生成总耗时超过 ${formatTimeoutSeconds(input.timeoutMs)} 秒（请求总超时），请稍后重试或适当缩短范围。`;
+    }
+    return "模型请求超时（请求总超时），请稍后重试或适当缩短范围。";
+  }
+  const networkFailure = input.failureReason === "network"
+    || chain.some((item) => ["ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNABORTED"].includes(item.code ?? "")
+      || item.name === "APIConnectionError")
+    || Boolean(matchErrorChain(input.error, /fetch failed|socket hang up|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|connection (?:reset|refused|closed)|network error/i));
+  if (networkFailure) {
+    return "连接模型服务时发生网络错误（网络连接失败或中断），请检查网络、渠道地址和服务状态后重试。";
+  }
+  return null;
 }
