@@ -229,6 +229,7 @@ const tests = [
   "tests/novelProduction/artifactOutputBudget.test.js",
   "tests/openingCandidateHomogenization.test.js",
   "tests/bookAnalysisLongFormAndBudget.test.js",
+  "tests/bookAnalysisIdleTimeout.test.js",
   "tests/characterWorldFocusHints.test.js",
   "tests/storyWorldSlice.test.js",
   "tests/creativeCarryoverContract.test.js",
