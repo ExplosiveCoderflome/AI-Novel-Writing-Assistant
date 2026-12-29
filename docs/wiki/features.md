@@ -5,7 +5,7 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.5.7`
+- **Catalog Version**: `v1.5.8`
 - **Last Updated**: `2026-12-29`
 - **Categories**: `8`
 - **Features**: `28` total (`27` active, `1` standby)
@@ -36,8 +36,6 @@
 
 | Target ID | Kind | Cadence | Purpose |
 | :--- | :--- | :--- | :--- |
-| `ca-ts-machine-b` | `machine_b_health` | 30 min | Probe remote Machine B (`Z:\ca-ts\.runner`) health |
-| `ca-ts-evolve` | `ca_ts_evolve` | 60 min | Coordinate decoupled ca-ts evolution cycle |
 | `nightly-memory-maintenance` | `memory_maintenance` | 12 h | Consolidate lessons and re-index xagent KB |
 | `daily-cold-backup` | `cold_backup` | 24 h | zstd + AES-256-GCM encrypted backup to Google Drive |
 | `daily-owner-brief` | `daily_brief` | 24 h | Purified owner brief (respects 23:00-08:00 quiet hours) |
@@ -139,8 +137,8 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 9 default targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
-| **Dual-Target RSI Flywheel & Machine B Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization and coordinates decoupled remote tasks on Machine B (Z:\ca-ts\.runner) for ca-ts PPTX/iSBD/TRA work. | Check progress with /rsi in Telegram, trigger 'ca-ts-machine-b' or 'ca-ts-evolve' via /autonomy run, or click 'Ping Machine B' in the Control Room. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `scripts/ga_ca_ts_bridge.py` |
+| **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 7 built-in targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
+| **Self-Improvement RSI Flywheel & Optional Remote Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization. Provides a decoupled .runner/ queue adapter so external evaluation projects (such as ca-ts) can be tested without becoming built-in daemon jobs. | Check progress with /rsi in Telegram, or register external test targets explicitly via POST /autonomy/target. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `crates/ga-daemon/src/remote_runner.rs` |
 
 ### 8. Self-Verification & Opt-In Channels
 

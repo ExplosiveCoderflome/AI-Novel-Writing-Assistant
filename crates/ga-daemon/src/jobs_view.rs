@@ -513,8 +513,12 @@ pub fn build_jobs_overview(state: &Arc<ControlState>, query: &str) -> Value {
         .ok()
         .and_then(|s| s.list_autonomy_targets().ok())
         .unwrap_or_default();
+    let include_archived = query_param(query, "include_archived")
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let archived_jobs_count = targets.iter().filter(|t| !t.enabled).count();
     let scheduled_jobs: Vec<Value> = targets
         .iter()
+        .filter(|t| include_archived || t.enabled)
         .map(|t| scheduled_target_to_json(state, t, now))
         .filter(|v| value_matches_query(v, &q_lower))
         .collect();
@@ -529,6 +533,7 @@ pub fn build_jobs_overview(state: &Arc<ControlState>, query: &str) -> Value {
         "scheduler_halted": state.halted.load(Ordering::SeqCst),
         "cycles_completed": state.autonomy.cycles_completed.load(Ordering::SeqCst),
         "scheduled_count": scheduled_jobs.len(),
+        "archived_jobs_count": archived_jobs_count,
         "loops_count": background_loops.len(),
         "scheduled_jobs": scheduled_jobs,
         "background_loops": background_loops,
@@ -590,6 +595,9 @@ mod tests {
         store
             .upsert_autonomy_target("daily-cold-backup", "cold_backup", "{}", true, 86_400)
             .unwrap();
+        store
+            .upsert_autonomy_target("ca-ts-machine-b", "machine_b_health", "{}", false, 1800)
+            .unwrap();
         record_run_outcome(
             &state,
             "daily-cold-backup",
@@ -601,6 +609,11 @@ mod tests {
             &json!({"file_count": 6, "encrypted_bytes": 1234}),
         );
 
+        let ov_all = build_jobs_overview(&state, "");
+        assert_eq!(ov_all["scheduled_count"].as_u64(), Some(1));
+        assert_eq!(ov_all["archived_jobs_count"].as_u64(), Some(1));
+        let ov_with_arch = build_jobs_overview(&state, "include_archived=1");
+        assert_eq!(ov_with_arch["scheduled_count"].as_u64(), Some(2));
         let ov = build_jobs_overview(&state, "q=%E5%A4%87%E4%BB%BD");
         assert_eq!(ov["scheduled_count"].as_u64(), Some(1));
         let det = build_job_detail(&state, "daily-cold-backup", 5).expect("detail");

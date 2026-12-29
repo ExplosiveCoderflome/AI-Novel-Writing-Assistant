@@ -55,8 +55,6 @@ TELEGRAM_CHEATSHEET = [
 ]
 
 SCHEDULED_TARGETS = [
-    ("`ca-ts-machine-b`", "`machine_b_health`", "30 min", "Probe remote Machine B (`Z:\\ca-ts\\.runner`) health"),
-    ("`ca-ts-evolve`", "`ca_ts_evolve`", "60 min", "Coordinate decoupled ca-ts evolution cycle"),
     ("`nightly-memory-maintenance`", "`memory_maintenance`", "12 h", "Consolidate lessons and re-index xagent KB"),
     ("`daily-cold-backup`", "`cold_backup`", "24 h", "zstd + AES-256-GCM encrypted backup to Google Drive"),
     ("`daily-owner-brief`", "`daily_brief`", "24 h", "Purified owner brief (respects 23:00-08:00 quiet hours)"),
