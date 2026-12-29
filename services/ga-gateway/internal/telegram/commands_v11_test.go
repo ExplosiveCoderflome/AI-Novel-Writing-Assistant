@@ -234,7 +234,7 @@ func TestSecurityCallbacksAndCommand(t *testing.T) {
 	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/security/status":
-			_, _ = w.Write([]byte(`{"response_mode":"graded","clipboard_guard_enabled":true,"clipboard_active_now":true,"clipboard_clear_after_secs":60,"canaries_armed":5,"open_alerts_count":1,"posture":{"score":76,"defender_enabled":true,"firewall_all_enabled":true,"confirmed_incidents":[],"hardening_recommendations":["Review firewall rule Ollama 11434"]}}`))
+			_, _ = w.Write([]byte(`{"response_mode":"graded","clipboard_guard_enabled":true,"clipboard_active_now":true,"clipboard_clear_after_secs":60,"canaries_armed":5,"open_alerts_count":1,"supply_chain":{"packages_audited":210,"malicious_count":0,"cve_count":3,"skills_audited":45},"posture":{"score":76,"defender_enabled":true,"firewall_all_enabled":true,"confirmed_incidents":[],"hardening_recommendations":["Review firewall rule Ollama 11434"]}}`))
 		case "/security/action":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)

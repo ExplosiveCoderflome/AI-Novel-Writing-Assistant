@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 pub fn scan_single_file(_state: &Arc<ControlState>, path: &Path) -> Value {
@@ -101,6 +102,7 @@ pub fn build_security_status(
         "open_alerts_count": open_alerts,
         "sandbox_runs_count": state.sandbox_runs_count.load(Ordering::Relaxed),
         "proxy": crate::secretless_proxy::proxy_status_json(state),
+        "supply_chain": read_supply_chain_compact(&state.data_dir),
         "posture": posture,
         "recent_alerts": sec.alerts.iter().rev().take(20).cloned().collect::<Vec<_>>(),
     })
@@ -302,4 +304,117 @@ pub fn eval_atomic_probe(state: &Arc<ControlState>, payload: &Value) -> Value {
         }
         _ => json!({"error": "unknown probe kind"}),
     }
+}
+
+fn read_json_file(path: &Path) -> Option<Value> {
+    fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok())
+}
+
+pub fn read_supply_chain_compact(data_dir: &Path) -> Value {
+    let Some(sc) = read_json_file(&data_dir.join("supply_chain_latest.json")) else {
+        return Value::Null;
+    };
+    json!({
+        "checked_at_utc": sc.get("checked_at_utc").cloned().unwrap_or(Value::Null),
+        "osv_status": sc.get("osv_status").cloned().unwrap_or(Value::Null),
+        "packages_audited": sc.get("packages_audited").and_then(|v| v.as_u64()).unwrap_or(0),
+        "malicious_count": sc.get("malicious_count").and_then(|v| v.as_u64()).unwrap_or(0),
+        "cve_count": sc.get("cve_count").and_then(|v| v.as_u64()).unwrap_or(0),
+        "skills_audited": sc.get("skills_audited").and_then(|v| v.as_u64()).unwrap_or(0),
+        "skill_incident_count": sc.get("skill_incident_count").and_then(|v| v.as_u64()).unwrap_or(0),
+    })
+}
+
+pub fn read_supply_chain_and_rsi_status(data_dir: &Path) -> Value {
+    let sc = read_json_file(&data_dir.join("supply_chain_latest.json")).unwrap_or(Value::Null);
+    let rsi = read_json_file(&data_dir.join("security_rsi_latest.json")).unwrap_or(Value::Null);
+    let ioc = read_json_file(&data_dir.join("security_ioc_feed.json")).unwrap_or(Value::Null);
+    json!({
+        "supply_chain": sc,
+        "security_rsi": rsi,
+        "ioc_feed": ioc,
+    })
+}
+
+pub fn run_supply_chain_guard_script(state: &ControlState, offline: bool) -> Value {
+    let script = state.repo_root.join("scripts").join("ga_supply_chain_guard.py");
+    let mut cmd = Command::new("python");
+    cmd.arg("-X")
+        .arg("utf8")
+        .arg(&script)
+        .arg("--repo-root")
+        .arg(&state.repo_root)
+        .arg("--data-dir")
+        .arg(&state.data_dir);
+    if offline {
+        cmd.arg("--offline");
+    }
+    let parsed = match cmd.output() {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            serde_json::from_str::<Value>(stdout.trim()).unwrap_or_else(|_| {
+                json!({"ok": false, "exit_code": out.status.code()})
+            })
+        }
+        Err(e) => json!({"ok": false, "error": e.to_string()}),
+    };
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                "supply-chain-guard",
+                "supply_chain_scan_completed",
+                "aegis_phase3",
+                json!({
+                    "ok": parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "packages_audited": parsed.get("packages_audited").and_then(|v| v.as_u64()).unwrap_or(0),
+                    "malicious_count": parsed.get("malicious_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                    "cve_count": parsed.get("cve_count").and_then(|v| v.as_u64()).unwrap_or(0),
+                    "skills_audited": parsed.get("skills_audited").and_then(|v| v.as_u64()).unwrap_or(0),
+                }),
+            );
+        }
+    }
+    let mal = parsed.get("malicious_count").and_then(|v| v.as_u64()).unwrap_or(0);
+    if mal > 0 {
+        let msg = format!("🚨 [Aegis SupplyChainGuard] 发现 {mal} 个恶意包（MAL-*）！请立即查看 /security/supply-chain/status。");
+        let _ = crate::autonomy::notify_owner_via_gateway(
+            &state.autonomy_cfg.gateway_notify_url,
+            &msg,
+            Some(&state.control_token),
+            None,
+        );
+    }
+    parsed
+}
+
+pub fn run_security_rsi_script(state: &ControlState, dry_run: bool) -> Value {
+    let script = state.repo_root.join("scripts").join("ga_security_rsi.py");
+    let mut cmd = Command::new("python");
+    cmd.arg("-X")
+        .arg("utf8")
+        .arg(&script)
+        .arg("--repo-root")
+        .arg(&state.repo_root)
+        .arg("--data-dir")
+        .arg(&state.data_dir);
+    if dry_run {
+        cmd.arg("--dry-run");
+    }
+    let parsed = match cmd.output() {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            serde_json::from_str::<Value>(stdout.trim()).unwrap_or_else(|_| {
+                json!({"ok": false, "exit_code": out.status.code()})
+            })
+        }
+        Err(e) => json!({"ok": false, "error": e.to_string()}),
+    };
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append("security-rsi", "security_rsi_completed", "aegis_phase3", parsed.clone());
+        }
+    }
+    parsed
 }
