@@ -660,6 +660,29 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10f: Living Feature Directory freshness & live GET /features
+# ---------------------------------------------------------------------------
+try {
+    $featUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/features"
+    $featAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/features" -Headers $AuthHeaders
+    $featJson   = ConvertFrom-JsonSafe $featAuth.Body
+    $featTotal  = if ($featJson -and $null -ne $featJson.total_features) { [int]$featJson.total_features } else { 0 }
+    $syncScript = Join-Path $RepoRoot "scripts\sync_feature_catalog.py"
+    $syncExit   = 1
+    $syncOut    = ""
+    if (Test-Path $syncScript) {
+        $syncOut  = (& python $syncScript --check 2>&1 | Out-String).Trim()
+        $syncExit = $LASTEXITCODE
+    }
+    $featOk = ($featUnauth.StatusCode -eq 401) -and ($featAuth.StatusCode -eq 200) -and ($featTotal -ge 20) -and ($syncExit -eq 0)
+    $ev10f  = "unauth={0}; auth={1}; total={2}; sync_exit={3}; sync={4}" -f `
+        $featUnauth.StatusCode, $featAuth.StatusCode, $featTotal, $syncExit, $syncOut
+    Add-Result "10f" "FeatureCatalogFreshness" $(if ($featOk) { "PASS" } else { "FAIL" }) $ev10f
+} catch {
+    Add-Result "10f" "FeatureCatalogFreshness" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

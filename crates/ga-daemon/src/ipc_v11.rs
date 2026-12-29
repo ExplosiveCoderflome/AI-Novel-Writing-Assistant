@@ -338,6 +338,10 @@ pub fn try_handle_v11(
                 Err(e) => Some(write_json(stream, 400, json!({"error": e}))),
             }
         }
+        ("GET", "/features") => match load_and_filter_features(&state.repo_root, query) {
+            Ok(val) => Some(write_json(stream, 200, val)),
+            Err(e) => Some(write_json(stream, 500, json!({"error": e}))),
+        },
         ("GET", "/backup/status") => {
             let dest = state.autonomy_cfg.backup_dest.clone();
             let exists = dest.is_dir();
@@ -416,4 +420,114 @@ fn url_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+fn feature_matches_query(item: &Value, q_lower: &str) -> bool {
+    if q_lower.is_empty() {
+        return true;
+    }
+    let str_fields = [
+        "id",
+        "name",
+        "name_zh",
+        "summary",
+        "summary_zh",
+        "how_to_use",
+        "how_to_use_zh",
+        "status",
+        "since",
+    ];
+    for key in str_fields {
+        if item
+            .get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.to_lowercase().contains(q_lower))
+        {
+            return true;
+        }
+    }
+    for arr_key in ["triggers", "endpoints", "files"] {
+        if let Some(arr) = item.get(arr_key).and_then(|v| v.as_array()) {
+            if arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .any(|s| s.to_lowercase().contains(q_lower))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Load `web/features.json` from disk (falling back to the embedded copy) and filter by `q`/`category`.
+pub fn load_and_filter_features(repo_root: &std::path::Path, query: &str) -> Result<Value, String> {
+    let disk_path = repo_root.join("web").join("features.json");
+    let raw = if disk_path.is_file() {
+        std::fs::read_to_string(&disk_path).map_err(|e| format!("read features.json: {e}"))?
+    } else {
+        include_str!("../../../web/features.json").to_string()
+    };
+    let root: Value = serde_json::from_str(&raw).map_err(|e| format!("parse features.json: {e}"))?;
+    let all_features = root
+        .get("features")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let total_features = all_features.len();
+
+    let q_lower = query_param(query, "q")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let cat_filter = query_param(query, "category")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+
+    let matched: Vec<Value> = all_features
+        .into_iter()
+        .filter(|item| {
+            let cat_ok = cat_filter.is_empty()
+                || item
+                    .get("category")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&cat_filter));
+            cat_ok && feature_matches_query(item, &q_lower)
+        })
+        .collect();
+
+    Ok(json!({
+        "version": root.get("version").cloned().unwrap_or_else(|| json!("unknown")),
+        "updated_at": root.get("updated_at").cloned().unwrap_or_else(|| json!("")),
+        "total_features": total_features,
+        "matched_features": matched.len(),
+        "categories": root.get("categories").cloned().unwrap_or_else(|| json!([])),
+        "features": matched,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn features_catalog_parses_and_filters_zh_en_and_category() {
+        let missing = PathBuf::from("__no_such_repo_root__");
+        let all = load_and_filter_features(&missing, "").expect("embedded features.json must parse");
+        let total = all["total_features"].as_u64().unwrap_or(0);
+        assert!(total >= 20, "expected >=20 features, got {total}");
+
+        let zh = load_and_filter_features(&missing, "q=%E5%A4%87%E4%BB%BD").expect("zh filter");
+        assert!(zh["matched_features"].as_u64().unwrap_or(0) >= 1);
+
+        let en = load_and_filter_features(&missing, "q=aegis").expect("en filter");
+        assert!(en["matched_features"].as_u64().unwrap_or(0) >= 5);
+
+        let cat = load_and_filter_features(&missing, "category=security").expect("cat filter");
+        assert!(cat["matched_features"].as_u64().unwrap_or(0) >= 5);
+        for item in cat["features"].as_array().unwrap() {
+            assert_eq!(item["category"].as_str(), Some("security"));
+        }
+    }
 }

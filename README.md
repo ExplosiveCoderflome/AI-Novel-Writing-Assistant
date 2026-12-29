@@ -6,6 +6,7 @@ Local Windows PC **Always-On Recursive Self-Improvement (RSI) Assistant** built 
 
 ## Key Documents
 
+- [`docs/wiki/features.md`](./docs/wiki/features.md) — Living Feature Directory (generated from `web/features.json`; also live at `GET /features`, Web UI, and Telegram `/features`)
 - [`roadmap.md`](./roadmap.md) — RSI self-bootstrapping plan (Stage 0 -> Stage 4)
 - [`design.md`](./design.md) — Frozen v1.0 architecture (Layers 01–06, L3 Internet, 6-process budget)
 - [`action_tracking.md`](./action_tracking.md) — Live stage checklist, DoD evidence & risk register
@@ -33,6 +34,6 @@ python eval/check_stage0.py
 
 ## Status
 
-- **Current Branch**: `feat/always-on-agent-v1` (Stage 0 scaffold complete)
-- **Primary Online Brain**: Local `agy.EXE v1.6.4` CLI subscription (`claude`/`codex` failover)
-- **Remote Node (Machine B / `Z:\ca-ts`)**: Deferred from Stages 0–3; plug-in contract preserved
+- **Current Version**: Always-On `v1.5.6` (Aegis 2.0 Security Shield + Knowledge-RSI + Living Feature Directory)
+- **Primary Online Brain**: Local `agy.EXE v1.6.4` CLI subscription (`claude`/`codex` failover; Lane C pure-local RTX 4090 `gemma4:e4b`)
+- **Feature Lookup**: Open `http://127.0.0.1:18790`, read [`docs/wiki/features.md`](./docs/wiki/features.md), or send `/features` / `功能列表` in Telegram
