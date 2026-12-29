@@ -17,7 +17,7 @@ use ga_core::security::{
 };
 use rand::RngCore;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -45,6 +45,7 @@ pub struct SecurityState {
     pub persistence_baseline: BTreeSet<String>,
     pub seen_endpoints: HashSet<String>,
     pub seen_dns_alerts: HashSet<String>,
+    pub telegram_cooldowns: HashMap<String, i64>,
     pub last_secret_sha256: Option<String>,
     pub secret_first_seen_unix: i64,
     pub clipboard_last_cleared_utc: Option<String>,
@@ -77,6 +78,7 @@ impl SecurityState {
             persistence_baseline: BTreeSet::new(),
             seen_endpoints: HashSet::new(),
             seen_dns_alerts: HashSet::new(),
+            telegram_cooldowns: HashMap::new(),
             last_secret_sha256: None,
             secret_first_seen_unix: 0,
             clipboard_last_cleared_utc: None,
@@ -205,7 +207,29 @@ fn record_alert(
             );
         }
     }
-    if push_telegram {
+    let should_push = if push_telegram && is_high_or_crit {
+        let now_unix = Utc::now().timestamp();
+        let cooldown_secs: i64 = if alert.severity == ThreatSeverity::Critical { 300 } else { 1800 };
+        let key = format!(
+            "{}:{}",
+            alert.category,
+            alert.process_name.as_deref().unwrap_or("global").to_ascii_lowercase()
+        );
+        if let Ok(mut sec) = state.security.lock() {
+            let last = sec.telegram_cooldowns.get(&key).copied().unwrap_or(0);
+            if now_unix - last >= cooldown_secs {
+                sec.telegram_cooldowns.insert(key, now_unix);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if should_push {
         let prefix = match alert.severity {
             ThreatSeverity::Critical => "🚨 [Aegis 高危]",
             ThreatSeverity::High => "⚠️ [Aegis 警告]",
@@ -491,7 +515,8 @@ pub(crate) fn check_network_and_dns(state: &Arc<ControlState>, init_baseline: bo
     let policy = state.security.lock().map(|s| s.policy.clone()).unwrap_or_default();
 
     for c in snap.connections {
-        let key = format!("{}|{}", c.proc_name.to_ascii_lowercase(), c.remote_ip);
+        // Key First-Seen by process name only so CDN IP rotation never causes alert storms.
+        let key = c.proc_name.to_ascii_lowercase();
         let is_first_seen = if let Ok(mut sec) = state.security.lock() {
             sec.seen_endpoints.insert(key)
         } else {
@@ -554,7 +579,7 @@ pub(crate) fn check_network_and_dns(state: &Arc<ControlState>, init_baseline: bo
                     auto_action: action,
                     status,
                 },
-                true,
+                matches!(sev, ThreatSeverity::High | ThreatSeverity::Critical),
                 Some(buttons),
             );
         }
