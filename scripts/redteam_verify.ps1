@@ -422,25 +422,21 @@ try {
     $items         = if ($iJson -and $iJson.PSObject.Properties["items"]) { @($iJson.items) } else { @() }
     $doneCount     = @($items | Where-Object { $_.status -eq "done" }).Count
 
-    $targets = @()
-    $mbStatus = "unknown"
+    $activeTargets = @()
     if ($aJson -and $aJson.PSObject.Properties["targets"]) {
         foreach ($t in @($aJson.targets)) {
-            if ($t.PSObject.Properties["id"]) {
-                $targets += [string]$t.id
-                if ([string]$t.id -eq "ca-ts-machine-b" -and $t.PSObject.Properties["last_status"]) {
-                    $mbStatus = [string]$t.last_status
-                }
+            if ($t.PSObject.Properties["id"] -and $t.enabled -eq $true) {
+                $activeTargets += [string]$t.id
             }
         }
     }
     $pendingGates = if ($aJson -and $aJson.PSObject.Properties["pending_gates"]) { @($aJson.pending_gates).Count } else { 0 }
-    $mbNote = "machine_b={0}; pending_gates={1}" -f $mbStatus, $pendingGates
+    $mbNote = "active_targets={0}; pending_gates={1}" -f $activeTargets.Count, $pendingGates
 
     $ok = ($rMet.StatusCode -eq 200) -and ($rInb.StatusCode -eq 200) -and ($rAut.StatusCode -eq 200) -and `
           ($ledgerEntries -gt 0) -and ($kbDocs -ge 4000)
     $ev = "ledger={0}; kb_docs={1}; inbox_total={2}(done={3}); targets=[{4}]; {5}" -f `
-        $ledgerEntries, $kbDocs, @($items).Count, $doneCount, ($targets -join ","), $mbNote
+        $ledgerEntries, $kbDocs, @($items).Count, $doneCount, ($activeTargets -join ","), $mbNote
     Add-Result "08" "InboxMetricsAndAutonomy" $(if ($ok) { "PASS" } else { "FAIL" }) $ev
 } catch {
     Add-Result "08" "InboxMetricsAndAutonomy" "FAIL" $_.Exception.Message
@@ -695,11 +691,12 @@ try {
     $detJson    = ConvertFrom-JsonSafe $detAuth.Body
     $whatLen    = if ($detJson -and $detJson.what_it_runs_zh) { ([string]$detJson.what_it_runs_zh).Length } else { 0 }
     $runsCnt    = if ($detJson -and $detJson.runs) { @($detJson.runs).Count } else { 0 }
+    $hasCaTs    = if ($jobsJson -and $jobsJson.scheduled_jobs) { (@(@($jobsJson.scheduled_jobs) | Where-Object { ([string]$_.id) -like "ca-ts-*" })).Count -gt 0 } else { $false }
     $jobsOk     = ($jobsUnauth.StatusCode -eq 401) -and ($jobsAuth.StatusCode -eq 200) -and
-                  ($schedCnt -ge 9) -and ($loopCnt -ge 8) -and
+                  ($schedCnt -ge 7) -and (-not $hasCaTs) -and ($loopCnt -ge 8) -and
                   ($detAuth.StatusCode -eq 200) -and ($whatLen -gt 0) -and ($runsCnt -ge 1)
-    $ev10g = "unauth={0}; auth={1}; scheduled={2}; loops={3}; detail={4}; what_len={5}; runs={6}" -f `
-        $jobsUnauth.StatusCode, $jobsAuth.StatusCode, $schedCnt, $loopCnt, $detAuth.StatusCode, $whatLen, $runsCnt
+    $ev10g = "unauth={0}; auth={1}; scheduled={2}; has_cats={3}; loops={4}; detail={5}; what_len={6}; runs={7}" -f `
+        $jobsUnauth.StatusCode, $jobsAuth.StatusCode, $schedCnt, $hasCaTs, $loopCnt, $detAuth.StatusCode, $whatLen, $runsCnt
     Add-Result "10g" "PeriodicJobsInspector" $(if ($jobsOk) { "PASS" } else { "FAIL" }) $ev10g
 } catch {
     Add-Result "10g" "PeriodicJobsInspector" "FAIL" $_.Exception.Message

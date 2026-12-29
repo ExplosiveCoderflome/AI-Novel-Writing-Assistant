@@ -51,7 +51,6 @@
     <button class="primary" onclick="resumeNow()">Resume</button>
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
-    <button onclick="triggerTarget('ca-ts-machine-b')">Ping Machine B</button>
     <button onclick="openJobsPanel()">⏱️ 定时任务</button>
     <button onclick="openFeatureDirectory()">📖 功能列表</button>
     <input id="steerInput" type="text" placeholder="Owner steer instruction..." />
@@ -117,7 +116,7 @@
       </div>
     </div>
     <div class="controls" style="margin-bottom:10px;">
-      <input id="jobSearch" type="text" placeholder="筛任务，如：备份、安全、知识库、B机、剪贴板..." oninput="renderJobs()" />
+      <input id="jobSearch" type="text" placeholder="筛任务，如：备份、安全、知识库、记忆、剪贴板..." oninput="renderJobs()" />
       <button onclick="document.getElementById('jobSearch').value='';renderJobs();">清除</button>
     </div>
     <div id="jobDetailBox" class="card" style="display:none;background:#010409;margin-bottom:12px;"></div>

@@ -70,34 +70,25 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
     let existing = store.list_autonomy_targets().map_err(|e| e.to_string())?;
     let has_id = |id: &str| existing.iter().any(|t| t.id == id);
 
-    if !has_id("ca-ts-machine-b") {
-        store
-            .upsert_autonomy_target(
-                "ca-ts-machine-b",
-                "machine_b_health",
-                &json!({"runner_root": r"Z:\ca-ts\.runner", "bridge": "scripts/ga_ca_ts_bridge.py"}).to_string(),
-                true,
-                1800,
-            )
-            .map_err(|e| e.to_string())?;
+    // Retire external evaluation fixture targets (`ca-ts-*`) without deleting history (Constitution 1).
+    for t in &existing {
+        if (t.id == "ca-ts-machine-b" || t.id == "ca-ts-evolve")
+            && (t.enabled || t.paused_by_gate_id.is_some() || t.last_status != "archived_test_fixture")
+        {
+            let _ = store.upsert_autonomy_target(&t.id, &t.kind, &t.config_json, false, t.cadence_secs);
+            let _ = store.mark_target_run(&t.id, t.last_run_unix, "archived_test_fixture", None);
+        }
     }
-    if !has_id("ca-ts-evolve") {
-        store
-            .upsert_autonomy_target(
-                "ca-ts-evolve",
-                "ca_ts_evolve",
-                &json!({
-                    "runner_root": r"Z:\ca-ts\.runner",
-                    "mirror_dir": r".ga-data\workspaces\ca-ts",
-                    "dispatch_action": "test",
-                    "skip_excel_com": false,
-                    "target_score": 100.0
-                })
-                .to_string(),
-                true,
-                3600,
-            )
-            .map_err(|e| e.to_string())?;
+    if let Ok(pending) = store.list_decision_gates(Some("pending")) {
+        for g in pending {
+            if g.target_id == "ca-ts-machine-b" || g.target_id == "ca-ts-evolve" {
+                let _ = store.resolve_decision_gate(
+                    &g.id,
+                    "expired",
+                    "archived: ca-ts is an external evaluation fixture, not a built-in daemon job",
+                );
+            }
+        }
     }
     if !has_id("daily-cold-backup") {
         store

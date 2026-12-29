@@ -34,6 +34,6 @@ python eval/check_stage0.py
 
 ## Status
 
-- **Current Version**: Always-On `v1.5.7` (Aegis 2.0 Security Shield + Knowledge-RSI + Feature Directory + Periodic Tasks Inspector)
+- **Current Version**: Always-On `v1.5.8` (Aegis 2.0 Security Shield + Knowledge-RSI + Feature Directory + Periodic Tasks Inspector; external test fixtures decoupled)
 - **Primary Online Brain**: Local `agy.EXE v1.6.4` CLI subscription (`claude`/`codex` failover; Lane C pure-local RTX 4090 `gemma4:e4b`)
 - **Feature & Task Lookup**: Open `http://127.0.0.1:18790`, read [`docs/wiki/features.md`](./docs/wiki/features.md), or send `/features` (`功能列表`) / `/jobs` (`定时任务`) in Telegram
