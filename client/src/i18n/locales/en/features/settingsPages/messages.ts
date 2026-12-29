@@ -349,7 +349,7 @@ export default {
   "enterAWholeNumberOfMinutesFromTo": "Enter a whole number of minutes from {{minMinutes}} to {{maxMinutes}}.",
   "allowedMinutesTo": "Allowed minutes: {{minMinutes}} to {{maxMinutes}}.",
   "aiDirector": "AI Director",
-  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "Configure issue handling, automatic confirmation, and writing notifications. Each book retains the execution rules in effect when it starts.",
+  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "Configure per-chapter token budget and issue handling rules. Each book retains the execution rules in effect when it starts.",
   "knowledgeAndStyles": "Knowledge and styles",
   "theseOptionalFeaturesHelpAiUnderstandYourReferenceMaterial": "These optional features help AI understand your reference material and writing style. You can start writing without them.",
   "knowledgeRetrieval": "Knowledge retrieval",

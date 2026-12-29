@@ -8,7 +8,7 @@ export default function DirectorSettingsPage() {
   const [message, setMessage] = useFeedbackState();
   return (
     <SettingsShell title={uiI18n.t("aiDirector", {ns: "settingsPages"})} description={uiI18n.t("configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach", {ns: "settingsPages"})}>
-      <AutoDirectorSettingsSection onActionResult={setMessage} collapseAdvanced />
+      <AutoDirectorSettingsSection onActionResult={setMessage} />
       <SettingsActionResult message={message} />
     </SettingsShell>
   );
