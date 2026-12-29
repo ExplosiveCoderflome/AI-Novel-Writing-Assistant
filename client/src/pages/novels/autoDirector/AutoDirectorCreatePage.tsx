@@ -924,8 +924,18 @@ function AutoDirectorCreatePage() {
     && controller.batches.length > 0
     && !(isProductionExperienceChoicePending(controller.directorTask) && controller.directorTask?.resumeTarget?.novelId);
 
+  const isIdeaFlexLayout = activeStage === "idea" && !showCandidateWorkspace;
+
   const creationContent = (
-    <div className={`mx-auto space-y-4 px-3 py-4 sm:px-4 ${showCandidateWorkspace ? "w-full lg:pl-0" : "max-w-6xl lg:px-0"}`}>
+    <div
+      className={`mx-auto w-full px-3 sm:px-4 ${
+        showCandidateWorkspace
+          ? "space-y-4 py-4 lg:pl-0"
+          : isIdeaFlexLayout
+            ? "flex max-w-6xl flex-1 flex-col gap-4 py-0 lg:px-0"
+            : "max-w-6xl space-y-4 py-4 lg:px-0"
+      }`}
+    >
       {supportsReference && <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />}
       {showCarryoverPanel ? (
         <AppDialogContent
@@ -1140,7 +1150,7 @@ function AutoDirectorCreatePage() {
           ) : null}
         </section>
       ) : supportsReference && activeStage === "idea" && !showCarryoverPanel ? (
-        <div className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 rounded-xl border border-border/60 bg-card/75 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-muted-foreground">{uiI18n.t("startFromReferenceHint", {ns: "novelSetup"})}</span>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => setReferenceStartOpen(true)}>{uiI18n.t("writeFromBook", {ns: "novelSetup"})}</Button>
@@ -1152,6 +1162,7 @@ function AutoDirectorCreatePage() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeStage}
+          className={isIdeaFlexLayout ? "flex flex-1 flex-col" : undefined}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}

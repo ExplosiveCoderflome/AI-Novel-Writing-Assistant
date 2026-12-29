@@ -163,7 +163,7 @@ export default function StageIdea({
       return;
     }
     textarea.style.height = "auto";
-    textarea.style.height = `${Math.max(180, textarea.scrollHeight)}px`;
+    textarea.style.height = `${Math.max(156, textarea.scrollHeight)}px`;
   }, [idea]);
 
   const fillIdea = (text: string) => {
@@ -214,8 +214,12 @@ export default function StageIdea({
     setShowInspirations(true);
   };
 
+  const visibleGuidanceReasons = generationDisabledReasons.filter(
+    (reason) => !(reason === "请返回第 1 步填写单书构想。" && !idea.trim()),
+  );
+
   return (
-    <section className="mx-auto flex min-h-[calc(100vh-180px)] w-full max-w-4xl flex-col items-center justify-center px-1 py-10 sm:py-16">
+    <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-1 py-4 sm:py-6">
       <motion.div
         initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -223,10 +227,10 @@ export default function StageIdea({
         className="w-full text-center"
       >
         <h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-[32px]">{uiI18n.t("startYourNovelWithOneSentence", {ns: "novelSetup"})}</h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">{uiI18n.t("describeTheStoryYouWantToReadAiWill", {ns: "novelSetup"})}</p>
+        <p className="mt-2.5 text-sm leading-6 text-muted-foreground sm:text-base">{uiI18n.t("describeTheStoryYouWantToReadAiWill", {ns: "novelSetup"})}</p>
       </motion.div>
 
-      <div className="mt-6 w-full">
+      <div className="mt-5 w-full empty:hidden">
         <OnboardingTip
           storageKey="auto-director-idea"
           title={uiI18n.t("yourIdeaCanBeASingleSentence", {ns: "novelSetup"})}
@@ -235,18 +239,17 @@ export default function StageIdea({
         />
       </div>
 
-      <div className="mt-6 w-full"><WritingLanguageField value={writingLanguage} onChange={onWritingLanguageChange} /></div>
-      {referenceContext ? <div className="mt-6 w-full text-left">{referenceContext}</div> : null}
+      {referenceContext ? <div className="mt-5 w-full text-left">{referenceContext}</div> : null}
 
       <motion.div
         initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reducedMotion ? 0 : 0.22, delay: reducedMotion ? 0 : 0.08 }}
-        className="mt-8 w-full rounded-lg bg-muted/20 p-3 shadow-[0_14px_44px_rgba(15,23,42,0.06)] transition focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/30 sm:p-4"
+        className="mt-7 w-full rounded-2xl border border-border/80 bg-card p-4 shadow-[0_8px_28px_rgba(15,23,42,0.04)] transition focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/15 sm:p-5"
       >
         <textarea
           ref={textareaRef}
-          className="min-h-[180px] w-full resize-none bg-transparent px-1 py-1 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground/60 sm:text-lg sm:leading-8"
+          className="min-h-[156px] w-full resize-none bg-transparent px-1 py-1 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground/60 sm:text-lg sm:leading-8"
           value={idea}
           onChange={(event) => onIdeaChange(event.target.value)}
           placeholder={uiI18n.t("eGAnOrdinaryCollegeStudentStumblesIntoA", {ns: "novelSetup"})}
@@ -310,12 +313,18 @@ export default function StageIdea({
                 </button>
               ) : null}
             </div>
+
+            <WritingLanguageField
+              variant="pill"
+              value={writingLanguage}
+              onChange={onWritingLanguageChange}
+            />
           </div>
           {(genreError || storyModeError) ? (
             <div className="mt-2 text-xs text-muted-foreground">{uiI18n.t("someOptionsCouldNotBeLoadedLetAiChoose", {ns: "novelSetup"})}</div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               asChild
@@ -338,20 +347,20 @@ export default function StageIdea({
               {uiI18n.t("openStoryConstellation", {ns: "novelSetup"})}</Button>
             <button
               type="button"
-              className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              className="px-1.5 py-1 text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={handleShowInspirations}
               disabled={isGeneratingIdeaInspirations}
             >
               {isGeneratingIdeaInspirations ? uiI18n.t("preparingIdeas", {ns: "novelSetup"}) : uiI18n.t("suggestAFewIdeas", {ns: "novelSetup"})}
             </button>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
             <button
               type="button"
-              className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              className="px-1.5 py-1 text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={onQuickGenerate}
               disabled={generationDisabledReasons.length > 0 && !(needsCarryoverAdoption && generationDisabledReasons.length === 1)}
-              aria-describedby={generationDisabledReasons.length ? "quick-generation-guidance" : undefined}
+              aria-describedby={visibleGuidanceReasons.length ? "quick-generation-guidance" : undefined}
             >
               {isGenerating
                 ? uiI18n.t("generatingStatus_51d362", { ns: "novelSetup" })
@@ -364,9 +373,9 @@ export default function StageIdea({
             </Button>
           </div>
         </div>
-        {generationDisabledReasons.length > 0 && (
+        {visibleGuidanceReasons.length > 0 && (
           <div id="quick-generation-guidance" role="status" className="mt-3 space-y-1 text-sm leading-6 text-muted-foreground">
-            {generationDisabledReasons.map((reason) => <p key={reason}>{reason}</p>)}
+            {visibleGuidanceReasons.map((reason) => <p key={reason}>{reason}</p>)}
             {onRetryVersions && <Button type="button" variant="outline" size="sm" onClick={onRetryVersions}>{uiI18n.t("retryDirectorVersion", {ns: "novelSetup"})}</Button>}
           </div>
         )}
