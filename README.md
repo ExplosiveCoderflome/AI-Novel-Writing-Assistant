@@ -56,6 +56,11 @@
 #### 修复
 
 - 修复作者自定义章末风格（如允许或要求平静收尾与留白）时，写作自检与验收规则仍与默认“每章必留悬念”冲突的问题；现在按已生效章末偏好一致执行，同时继续守住本章必达任务。
+- 拆书生成（原文笔记、小节、辅助分析及拆书内 AI 切章）现在默认按 180 秒流空闲超时等待模型继续输出，慢推理时不再被旧的 90 秒默认提前打断；也可按阶段用环境变量单独调整，且空闲超时不会超过该次调用的总超时。
+
+#### 致谢
+
+- 感谢 @Evanchy88 在 PR #724 中为拆书生成接入可配置的 180 秒流空闲超时，并补充相关回归测试。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

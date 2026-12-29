@@ -127,7 +127,7 @@ export function runBookAnalysisTrackedScope<T>(
 }
 
 export function buildBookAnalysisPromptOptions(input: {
-  provider: LLMProvider;
+  provider?: LLMProvider;
   model?: string;
   temperature?: number;
   maxTokens?: number;
@@ -141,8 +141,8 @@ export function buildBookAnalysisPromptOptions(input: {
 }): PromptExecutionOptions {
   const timeoutMs = resolveBookAnalysisTimeoutMs(input.timeoutKind, input.timeoutMs);
   return {
-    provider: input.provider,
-    model: input.model,
+    ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.model ? { model: input.model } : {}),
     temperature: input.temperature,
     maxTokens: input.maxTokens,
     signal: input.signal,

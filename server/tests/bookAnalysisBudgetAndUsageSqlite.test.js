@@ -628,6 +628,12 @@ test("B09 auxiliary services pass explicit timeoutMs, stage, entrypoint, and sig
   assert.equal(capturedOptions.length, 6);
   for (const item of capturedOptions) {
     assert.ok(typeof item.options.timeoutMs === "number" && item.options.timeoutMs >= 5_000, `${item.kind} missing timeoutMs`);
+    assert.ok(
+      typeof item.options.idleTimeoutMs === "number"
+        && item.options.idleTimeoutMs > 0
+        && item.options.idleTimeoutMs <= item.options.timeoutMs,
+      `${item.kind} missing or invalid idleTimeoutMs`,
+    );
     assert.ok(typeof item.options.stage === "string" && item.options.stage.startsWith("book_analysis."), `${item.kind} missing stage`);
     assert.ok(typeof item.options.entrypoint === "string" && item.options.entrypoint.startsWith("book_analysis."), `${item.kind} missing entrypoint`);
     assert.equal(item.options.signal, controller.signal, `${item.kind} missing signal`);

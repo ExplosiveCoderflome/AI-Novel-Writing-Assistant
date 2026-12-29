@@ -139,7 +139,10 @@ export function resolveBookAnalysisIdleTimeoutMs(
     : kind === "section"
       ? getBookAnalysisSectionIdleTimeoutMs()
       : getBookAnalysisHelperIdleTimeoutMs();
-  return Math.min(timeoutMs, configured);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return configured;
+  }
+  return Math.min(Math.floor(timeoutMs), configured);
 }
 
 export function getBookAnalysisReservationStaleMs(): number {

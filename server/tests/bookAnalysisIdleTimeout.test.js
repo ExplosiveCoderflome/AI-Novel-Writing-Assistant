@@ -16,6 +16,9 @@ const { invokeStructuredLlmDetailed } = require("../dist/llm/structuredInvoke.js
 const structuredFallbackSettings = require("../dist/llm/structuredFallbackSettings.js");
 const { resolveStructuredOutputProfile } = require("../dist/llm/structuredOutput.js");
 
+const { DocumentChapterService } = require("../dist/services/knowledge/DocumentChapterService.js");
+const { BookAnalysisBudgetGuard } = require("../dist/services/bookAnalysis/caching/bookAnalysis.budget.js");
+
 const IDLE_ENV_KEYS = [
   "BOOK_ANALYSIS_SECTION_IDLE_TIMEOUT_MS",
   "BOOK_ANALYSIS_NOTES_IDLE_TIMEOUT_MS",
@@ -25,6 +28,7 @@ const IDLE_ENV_KEYS = [
   "BOOK_ANALYSIS_SECTION_TIMEOUT_MS",
   "BOOK_ANALYSIS_NOTES_TIMEOUT_MS",
   "BOOK_ANALYSIS_HELPER_TIMEOUT_MS",
+  "DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS",
 ];
 
 function withEnv(values, run) {
@@ -277,7 +281,110 @@ test("buildBookAnalysisPromptOptions passes idleTimeoutMs and never lets it exce
       entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.sectionGenerate,
     });
     assert.equal(tinyOverride.idleTimeoutMs, 20_000);
+
+    const routedWithoutProvider = buildBookAnalysisPromptOptions({
+      timeoutKind: "helper",
+      timeoutMs: 120_000,
+      stage: BOOK_ANALYSIS_STAGES.helperChapterSplit,
+      entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.chapterSplit,
+    });
+    assert.equal(routedWithoutProvider.provider, undefined);
+    assert.equal("provider" in routedWithoutProvider, false);
+    assert.equal(routedWithoutProvider.timeoutMs, 120_000);
+    assert.equal(routedWithoutProvider.idleTimeoutMs, 120_000);
+
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", Number.NaN), 180_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", 0), 180_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", -100), 180_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", 45_000.9), 45_000);
   });
+
+  withEnv({ BOOK_ANALYSIS_SECTION_IDLE_TIMEOUT_MS: "150000" }, () => {
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", Number.NaN), 150_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", 0), 150_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", -100), 150_000);
+    assert.equal(bookAnalysisConfig.resolveBookAnalysisIdleTimeoutMs("section", 45_000.9), 45_000);
+  });
+});
+
+test("DocumentChapterService applies helper idle timeout only to book-analysis-scoped AI chapter split", async (t) => {
+  const captured = [];
+  t.mock.method(promptRunner, "runStructuredPrompt", async ({ options }) => {
+    captured.push(options);
+    return {
+      output: { chapters: [] },
+      meta: { tokenUsage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 } },
+    };
+  });
+  t.mock.method(BookAnalysisBudgetGuard.prototype, "runWithReservation", async (_input, runner) => {
+    return runner({ reportUsage: () => {} });
+  });
+
+  const service = new DocumentChapterService();
+  const sampleContent = "一段用于验证 AI 切章超时选项的无标题正文。";
+
+  await withEnv({}, async () => {
+    await service.splitContentWithLlm(sampleContent, {
+      documentVersionId: "ver-default",
+      analysisId: "analysis-default",
+    });
+  });
+
+  await withEnv({ DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS: "240000" }, async () => {
+    await service.splitContentWithLlm(sampleContent, {
+      documentVersionId: "ver-240s",
+      analysisId: "analysis-240s",
+    });
+  });
+
+  await withEnv({
+    DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS: "240000",
+    BOOK_ANALYSIS_HELPER_IDLE_TIMEOUT_MS: "150000",
+  }, async () => {
+    await service.splitContentWithLlm(sampleContent, {
+      documentVersionId: "ver-helper-env",
+      analysisId: "analysis-helper-env",
+    });
+  });
+
+  await withEnv({
+    DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS: "240000",
+    BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS: "160000",
+  }, async () => {
+    await service.splitContentWithLlm(sampleContent, {
+      documentVersionId: "ver-stream-env",
+      analysisId: "analysis-stream-env",
+    });
+  });
+
+  await withEnv({
+    BOOK_ANALYSIS_HELPER_IDLE_TIMEOUT_MS: "150000",
+    BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS: "160000",
+  }, async () => {
+    await service.splitContentWithLlm(sampleContent, {
+      documentVersionId: "ver-standalone",
+    });
+  });
+
+  assert.equal(captured.length, 5);
+
+  assert.equal(captured[0].timeoutMs, 120_000);
+  assert.equal(captured[0].idleTimeoutMs, 120_000);
+  assert.equal(captured[0].provider, undefined);
+  assert.equal(captured[0].stage, BOOK_ANALYSIS_STAGES.helperChapterSplit);
+  assert.equal(captured[0].entrypoint, BOOK_ANALYSIS_ENTRYPOINTS.chapterSplit);
+
+  assert.equal(captured[1].timeoutMs, 240_000);
+  assert.equal(captured[1].idleTimeoutMs, 180_000);
+
+  assert.equal(captured[2].timeoutMs, 240_000);
+  assert.equal(captured[2].idleTimeoutMs, 150_000);
+
+  assert.equal(captured[3].timeoutMs, 240_000);
+  assert.equal(captured[3].idleTimeoutMs, 160_000);
+
+  assert.equal(captured[4].idleTimeoutMs, undefined);
+  assert.equal(captured[4].stage, "knowledge.chapter_split");
 });
 
 test("book analysis structured call chain survives past the legacy 90s idle default and fails on the 180s idle timeout", async (t) => {

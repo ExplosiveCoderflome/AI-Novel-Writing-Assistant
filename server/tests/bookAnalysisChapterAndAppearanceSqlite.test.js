@@ -360,7 +360,9 @@ test("C06 rebuild failure preserves existing chapters/manual summary, deduplicat
     budgetTokens: 5000,
     usedTokens: 0,
   });
-  promptRunner.runStructuredPrompt = async () => {
+  let scopedOptions = null;
+  promptRunner.runStructuredPrompt = async (call) => {
+    scopedOptions = call.options ?? null;
     const trackedLlm = attachLLMUsageTracking({
       invoke: async () => ({
         content: "chapters",
@@ -394,6 +396,10 @@ test("C06 rebuild failure preserves existing chapters/manual summary, deduplicat
   };
   const scopedResult = await service.rebuildChaptersForVersion(analysisVersion.id, undefined, { analysisId: analysis.id });
   assert.equal(scopedResult.splitter, "llm");
+  assert.equal(scopedOptions?.stage, "book_analysis.helper.chapter_split");
+  assert.equal(scopedOptions?.provider, undefined);
+  assert.equal(scopedOptions?.idleTimeoutMs, scopedOptions?.timeoutMs);
+  assert.ok(scopedOptions?.timeoutMs >= 120_000 || typeof scopedOptions?.timeoutMs === "number");
   const updatedAnalysis = await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } });
   assert.equal(updatedAnalysis.usedTokens, 200);
   assert.equal(updatedAnalysis.reservedTokens, 0);
