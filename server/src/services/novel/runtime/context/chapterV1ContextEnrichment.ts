@@ -220,6 +220,24 @@ export function mergeDistantSceneQueriesWithBudget(input: {
   const reservedExtraSlots = Math.max(0, Math.min(input.reservedExtraSlots ?? DEFAULT_RESERVED_EXTRA_QUERY_SLOTS, maxTotal));
   const droppedQueries: DroppedDistantQueryRecord[] = [];
 
+  const validExtra: string[] = [];
+  const seenExtra = new Set<string>();
+  for (const raw of input.extraQueries ?? []) {
+    const { cleaned, invalidReason } = normalizeQueryCandidate(raw);
+    if (invalidReason) {
+      if (raw && raw.trim()) {
+        droppedQueries.push({ query: raw.trim(), origin: "extra", reason: "invalid_or_stopword" });
+      }
+      continue;
+    }
+    if (seenExtra.has(cleaned)) {
+      droppedQueries.push({ query: cleaned, origin: "extra", reason: "duplicate" });
+      continue;
+    }
+    seenExtra.add(cleaned);
+    validExtra.push(cleaned);
+  }
+
   const validBase: string[] = [];
   const seenBase = new Set<string>();
   for (const raw of input.baseQueries) {
@@ -230,30 +248,13 @@ export function mergeDistantSceneQueriesWithBudget(input: {
       }
       continue;
     }
-    if (seenBase.has(cleaned)) {
+    // Priority extra query takes ownership so a trailing base query matching an extra query is never evicted and lost.
+    if (seenBase.has(cleaned) || seenExtra.has(cleaned)) {
       droppedQueries.push({ query: cleaned, origin: "base", reason: "duplicate" });
       continue;
     }
     seenBase.add(cleaned);
     validBase.push(cleaned);
-  }
-
-  const validExtra: string[] = [];
-  const seenAll = new Set<string>(seenBase);
-  for (const raw of input.extraQueries ?? []) {
-    const { cleaned, invalidReason } = normalizeQueryCandidate(raw);
-    if (invalidReason) {
-      if (raw && raw.trim()) {
-        droppedQueries.push({ query: raw.trim(), origin: "extra", reason: "invalid_or_stopword" });
-      }
-      continue;
-    }
-    if (seenAll.has(cleaned)) {
-      droppedQueries.push({ query: cleaned, origin: "extra", reason: "duplicate" });
-      continue;
-    }
-    seenAll.add(cleaned);
-    validExtra.push(cleaned);
   }
 
   const extraNeededForReserve = Math.min(validExtra.length, reservedExtraSlots);

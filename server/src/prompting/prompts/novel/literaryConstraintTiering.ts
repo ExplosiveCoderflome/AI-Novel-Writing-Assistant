@@ -470,6 +470,9 @@ export function renderTieredConstraintLedgerBlock(ledger: TieredConstraintLedger
   return [
     "【三级创作约束台账（按来源与确认状态分级，硬底线 > 本章任务 > 可选建议）】",
     ledger.deliveryVsRequirementNote,
+    ...(ledger.requiresAuthorConflictArbitration
+      ? ["【冲突仲裁提醒】本章同时存在已生效章末偏好与明确必达任务（mustHitNow）；若两者直接互斥，严禁静默降级或删减硬任务，须保留硬底线并交还作者决定。"]
+      : []),
     "1. 硬底线 hard（全链不可违背，不得静默降级）：",
     ...formatEntries(ledger.hard, "按上下文既有事实与边界执行", 12),
     "2. 本章任务 mission（须以正文可观察证据兑现；若与偏好直接互斥，交还作者决定）：",

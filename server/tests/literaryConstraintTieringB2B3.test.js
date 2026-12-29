@@ -245,6 +245,7 @@ test("Stage 3.1.1 & 3.2.3: provenance tiering & strict author preference scope i
 
   const renderedBlock = renderTieredConstraintLedgerBlock(ledger);
   assert.match(renderedBlock, /材料送达不等于必须硬写进正文/);
+  assert.match(renderedBlock, /【冲突仲裁提醒】/);
   assert.match(renderedBlock, /硬底线 hard/);
   assert.match(renderedBlock, /本章任务 mission/);
   assert.match(renderedBlock, /可选建议 optional/);
@@ -257,7 +258,10 @@ test("Stage 3.1.2 & 3.2: default profile stays byte-for-byte identical to B1, wh
   const slots = makeFakeSlots(calmEnding);
 
   const renderAllSixStages = () => {
-    const writerBlocks = buildChapterWriterContextBlocks(sampleWriteCtx, { mode: "full" });
+    const writerBlocks = buildChapterWriterContextBlocks(sampleWriteCtx, {
+      mode: "full",
+      customEndingHookPreference: calmEnding,
+    });
     const reviewBlocks = buildChapterReviewContextBlocks({
       ...sampleWriteCtx,
       structureObligations: ["两人在旧书店屋檐下分伞同行"],
@@ -379,7 +383,9 @@ test("Stage 3.1.2 & 3.2: default profile stays byte-for-byte identical to B1, wh
   assert.ok(!b2Out.writerBlocks.some((b) => b.id === "tiered_constraint_ledger"));
 
   // B3 adds unified 3-tier ledger & cross-stage non-recreation guards across all 6 stages.
-  assert.ok(b3Out.writerBlocks.some((b) => b.id === "tiered_constraint_ledger"));
+  const b3LedgerBlock = b3Out.writerBlocks.find((b) => b.id === "tiered_constraint_ledger");
+  assert.ok(b3LedgerBlock);
+  assert.match(b3LedgerBlock.content, /【冲突仲裁提醒】/);
   assert.match(b3Out.draft, /2a\. 严格遵守三级约束优先级/);
   assert.match(b3Out.cont, /扩写补写与自定义补充约束均不得重新制造已解除的可选义务/);
   assert.match(b3Out.accept, /17a\. 三级约束统一验收准则/);

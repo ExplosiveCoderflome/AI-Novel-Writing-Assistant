@@ -24,7 +24,7 @@ test("Stage 4.2.2: saturated 10-query base reserves priority extra query slots, 
     "线索甲一", "线索甲二", "线索甲三", "线索甲四", "线索甲五",
     "线索甲六", "线索甲七", "线索甲八", "线索甲九", "线索甲十",
   ];
-  const extraQueries = ["青铜残印", "旧银怀表", "线索甲一", "主角"];
+  const extraQueries = ["青铜残印", "旧银怀表", "线索甲十", "主角"];
 
   const merged = mergeDistantSceneQueriesWithBudget({
     baseQueries,
@@ -33,16 +33,17 @@ test("Stage 4.2.2: saturated 10-query base reserves priority extra query slots, 
     reservedExtraSlots: 3,
   });
 
-  // 2 valid unique extra queries get reserved slots; 2 trailing base queries evicted with explicit reason!
+  // 3 valid unique extra queries (including "线索甲十" which also appeared at the tail of baseQueries) MUST ALL survive!
   assert.equal(merged.selectedQueries.length, 10);
   assert.ok(merged.selectedQueries.includes("青铜残印"));
   assert.ok(merged.selectedQueries.includes("旧银怀表"));
-  assert.equal(merged.reservedExtraSlotsUsed, 2);
+  assert.ok(merged.selectedQueries.includes("线索甲十"), "priority extra query matching trailing base query must never be evicted and lost");
+  assert.equal(merged.reservedExtraSlotsUsed, 3);
 
   const droppedByQuery = Object.fromEntries(merged.droppedQueries.map((d) => [d.query, d]));
+  assert.equal(droppedByQuery["线索甲八"].reason, "evicted_by_reserved_extra_slot");
   assert.equal(droppedByQuery["线索甲九"].reason, "evicted_by_reserved_extra_slot");
-  assert.equal(droppedByQuery["线索甲十"].reason, "evicted_by_reserved_extra_slot");
-  assert.equal(droppedByQuery["线索甲一"].reason, "duplicate");
+  assert.equal(droppedByQuery["线索甲十"].reason, "duplicate");
   assert.equal(droppedByQuery["主角"].reason, "invalid_or_stopword");
 
   // Real SQLite lookup proving recalled hits != delivered lines when previous chapter is already sent in full or >4 cap applies.

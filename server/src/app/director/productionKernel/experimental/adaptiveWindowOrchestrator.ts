@@ -429,6 +429,32 @@ export function buildAdaptiveDistantProseQueriesMap(
 }
 
 /**
+ * Merges caller-supplied explicit distant prose queries with D4 adaptive queries per chapter
+ * without overwriting either source and while deduplicating identical queries in insertion order.
+ */
+export function mergeDistantProseQueriesMaps(
+  base?: ReadonlyMap<number, string[]>,
+  adaptive?: ReadonlyMap<number, string[]>,
+): Map<number, string[]> | undefined {
+  if (!base && !adaptive) return undefined;
+  const merged = new Map<number, string[]>();
+  if (base) {
+    for (const [order, queries] of base.entries()) {
+      const cleaned = Array.from(new Set(queries.map((q) => q.trim()).filter(Boolean)));
+      if (cleaned.length > 0) merged.set(order, cleaned);
+    }
+  }
+  if (adaptive) {
+    for (const [order, queries] of adaptive.entries()) {
+      const existing = merged.get(order) ?? [];
+      const combined = Array.from(new Set([...existing, ...queries.map((q) => q.trim()).filter(Boolean)]));
+      if (combined.length > 0) merged.set(order, combined);
+    }
+  }
+  return merged.size > 0 ? merged : undefined;
+}
+
+/**
  * Collects per-chapter model call caps ONLY from approved, non-fallback D4 decisions.
  */
 export function buildAdaptiveModelCallCapMap(

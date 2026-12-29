@@ -39,6 +39,7 @@ export type ChapterWriterBlockMode = "full" | "incremental" | "review" | "repair
 
 interface ChapterWriterBlockOptions {
   mode?: ChapterWriterBlockMode;
+  customEndingHookPreference?: string | null;
   incrementalContext?: {
     previousRoundSummary?: string | null;
     roundInstruction?: string | null;
@@ -390,6 +391,7 @@ export function buildChapterWriterContextBlocks(
         content: renderTieredConstraintLedgerBlock(
           classifyTieredChapterConstraints({
             writeContext,
+            customEndingHookPreference: options.customEndingHookPreference,
             participantCharacterIds: writeContext.participants.map((p) => p.id),
           }),
         ),

@@ -9,6 +9,7 @@ const { ProductionVersionConflictError } = require("../dist/modules/production/c
 const {
   applyAdaptiveDecisionToProfile,
   buildAdaptiveChapterExecutionReceipt,
+  mergeDistantProseQueriesMaps,
   resolveAdaptiveWindowForBatch,
 } = require("../dist/app/director/productionKernel/experimental/index.js");
 const {
@@ -383,4 +384,21 @@ test("Stage 4.1.4: aligns readKernelChapterBudget accounting (core calls, physic
   const ch2Budget = await readKernelChapterBudget(prisma, contract, { novelId, chapterId: ch2Id, order: 2 });
   assert.equal(ch2Budget.windowRemainingTokens, 24_500);
   assert.equal(ch2Budget.limit, 16_000);
+});
+
+test("Stage 4.1 regression: mergeDistantProseQueriesMaps merges and deduplicates explicit caller queries with D4 adaptive queries per chapter", () => {
+  const explicit = new Map([
+    [2, ["旧铜钥匙", "护城河"]],
+    [4, ["古籍画册"]],
+  ]);
+  const adaptive = new Map([
+    [2, ["护城河", "假密令"]],
+    [3, ["真密令"]],
+  ]);
+  const merged = mergeDistantProseQueriesMaps(explicit, adaptive);
+  assert.ok(merged);
+  assert.deepEqual(merged.get(2), ["旧铜钥匙", "护城河", "假密令"]);
+  assert.deepEqual(merged.get(3), ["真密令"]);
+  assert.deepEqual(merged.get(4), ["古籍画册"]);
+  assert.equal(mergeDistantProseQueriesMaps(undefined, undefined), undefined);
 });
