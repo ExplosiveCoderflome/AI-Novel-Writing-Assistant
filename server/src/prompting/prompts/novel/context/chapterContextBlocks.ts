@@ -19,6 +19,12 @@ import {
 } from "../chapterLayeredContextShared";
 import { normalizeChapterWriteContext } from "./chapterContextPolicies";
 import { buildCompletedMilestonesBlock, buildPayoffReminderText } from "./chapterHistoricalContext";
+import {
+  classifyTieredChapterConstraints,
+  isCommercialPacingRelaxedProfile,
+  isUnifiedTieredConstraintProfile,
+  renderTieredConstraintLedgerBlock,
+} from "../literaryConstraintTiering";
 
 export const WRITER_FORBIDDEN_GROUPS = [
   "full_outline",
@@ -33,6 +39,7 @@ export type ChapterWriterBlockMode = "full" | "incremental" | "review" | "repair
 
 interface ChapterWriterBlockOptions {
   mode?: ChapterWriterBlockMode;
+  customEndingHookPreference?: string | null;
   incrementalContext?: {
     previousRoundSummary?: string | null;
     roundInstruction?: string | null;
@@ -354,7 +361,9 @@ export function buildChapterWriterContextBlocks(
       required: true,
       allowSummary: false,
       content: [
-        "读者体验合同（本章正文、验收与修复共用）：",
+        isCommercialPacingRelaxedProfile()
+          ? "读者体验参考（可选建议 optional：用于辅助把握节奏与读感；日常、留白与铺垫章可用动作、沉默或关系微变自然成立，未采用软建议不得触发返工或阻断）："
+          : "读者体验合同（本章正文、验收与修复共用）：",
         `读者核心问题：${writeContext.readerExperience.readerQuestion}`,
         `本章可见回报：${writeContext.readerExperience.promisedReward}`,
         `回报级别：${writeContext.readerExperience.rewardLevel}`,
@@ -372,6 +381,22 @@ export function buildChapterWriterContextBlocks(
         `章末追读钩子：${writeContext.readerExperience.endingHook}`,
       ].join("\n"),
     }),
+    isUnifiedTieredConstraintProfile()
+      ? createContextBlock({
+        id: "tiered_constraint_ledger",
+        group: "tiered_constraint_ledger",
+        priority: 97,
+        required: false,
+        allowSummary: false,
+        content: renderTieredConstraintLedgerBlock(
+          classifyTieredChapterConstraints({
+            writeContext,
+            customEndingHookPreference: options.customEndingHookPreference,
+            participantCharacterIds: writeContext.participants.map((p) => p.id),
+          }),
+        ),
+      })
+      : null,
     hasObligationContract
       ? createContextBlock({
         id: "obligation_contract",

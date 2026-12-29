@@ -868,6 +868,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/context/historicalContext.prompts").proseQueryExpandPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.context.active_prose_lookup@v1",
+    load: () => require("../prompts/novel/context/activeProseLookup.prompts").activeProseLookupPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.context.change_impact_causal@v1",
     load: () => require("../prompts/novel/context/historicalContext.prompts").changeImpactCausalPrompt as UnknownPromptAsset,
   },

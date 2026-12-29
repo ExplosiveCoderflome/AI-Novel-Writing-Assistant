@@ -16,6 +16,7 @@ import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { Selection, WorkspaceBook } from "../model";
+import type { StudioTabKey } from "../studio/studioLocalCache";
 import { BeginnerAuthorFocusStrip } from "./BeginnerAuthorFocusStrip";
 import {
   BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
@@ -34,6 +35,7 @@ interface BookOverviewDetailProps {
   book: WorkspaceBook;
   preview?: boolean;
   onSelect?: (selection: Selection) => void;
+  onSelectStudioTab?: (tab: StudioTabKey) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
@@ -41,6 +43,7 @@ export function BookOverviewDetail({
   book,
   preview = false,
   onSelect,
+  onSelectStudioTab,
   onHandoffToBookEdit,
 }: BookOverviewDetailProps) {
   useUiTranslation("directorNext");
@@ -221,6 +224,7 @@ export function BookOverviewDetail({
         book={book}
         preview={preview}
         onSelect={onSelect}
+        onSelectStudioTab={onSelectStudioTab}
         onHandoffToBookEdit={onHandoffToBookEdit}
       />
 

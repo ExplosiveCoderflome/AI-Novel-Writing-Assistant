@@ -584,6 +584,7 @@ export default {
   "flowSummarizeFullBookCheckup": "全书体检汇总与优先项",
   "flowPreviewReviewCandidateRewrite": "生成体检问题候选改写预览",
   "flowExpandDistantProseLookupClues": "扩展远期原文检索线索",
+  "flowRequestBoundedActiveProseLookup": "按需补查历史原文",
   "flowReviewChangeImpactCausality": "复核改稿影响因果与动机",
   "flowRunComparativeBookStudy": "同范围拆书对比学习",
   "flowRunPostRevisionRecheck": "修后复查前后对照",

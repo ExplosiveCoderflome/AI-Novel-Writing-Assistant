@@ -22,6 +22,7 @@ import {configureManualChapterProfile, readManualChapterRequest} from "../manual
 import {
   applyAdaptiveDecisionToProfile,
   buildAdaptiveDistantProseQueriesMap,
+  mergeDistantProseQueriesMaps,
   buildAdaptiveModelCallCapMap,
   resolveAdaptiveWindowForBatch,
   resolveCharacterAgencyTriggerPoint,
@@ -155,7 +156,10 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
               },
             }, () => withLlmExecutionPolicy(frozenFallbackPolicy, fn)),
           });
-          extraDistantProseQueriesByOrder = buildAdaptiveDistantProseQueriesMap(adaptiveResolution);
+          extraDistantProseQueriesByOrder = mergeDistantProseQueriesMaps(
+            extraDistantProseQueriesByOrder,
+            buildAdaptiveDistantProseQueriesMap(adaptiveResolution),
+          );
           maxModelCallsByOrder = buildAdaptiveModelCallCapMap(adaptiveResolution);
           if (experimental.characterAgencyDraft && contract.chapterRange) {
             agencyTrigger = resolveCharacterAgencyTriggerPoint({

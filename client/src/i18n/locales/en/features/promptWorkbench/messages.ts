@@ -584,6 +584,7 @@ export default {
   "flowSummarizeFullBookCheckup": "Summarize full-book checkup priorities",
   "flowPreviewReviewCandidateRewrite": "Preview a review candidate rewrite",
   "flowExpandDistantProseLookupClues": "Expand distant prose lookup clues",
+  "flowRequestBoundedActiveProseLookup": "Request bounded historical prose lookup",
   "flowReviewChangeImpactCausality": "Review change-impact causality and motivation",
   "flowRunComparativeBookStudy": "Run a same-range comparative book study",
   "flowRunPostRevisionRecheck": "Run a post-revision before/after recheck",

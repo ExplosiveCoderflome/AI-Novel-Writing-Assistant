@@ -97,6 +97,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.learning.comparative_study":["同范围拆书对比学习","Same-range comparative book study"],
   "novel.learning.post_revision_recheck":["修后复查前后对照","Post-revision before/after recheck"],
   "novel.context.prose_query_expand":["远期原文检索线索扩展","Distant prose clue expansion"],
+  "novel.context.active_prose_lookup":["按需原文补查","Active prose lookup"],
   "novel.context.change_impact_causal":["改稿影响因果与动机复核","Change impact causal and motivation review"],
   "novel.chapter.direct_baseline_writer":["直写基线章节","Direct baseline"],
 };
@@ -137,6 +138,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.review.checkup_candidate_preview":["为单条体检或专项审查问题生成只读段落改写候选，方便作者对比后再决定是否采用。","Generates a read-only paragraph rewrite candidate for a single review finding without altering the saved manuscript."],
   "novel.learning.comparative_study":["在严格相同的章节范围内对比参考书稿与本书的开篇冲突、人物出场、信息密度与回报时机，防止照搬原文和人名。","Compares a reference manuscript and your book over the exact same chapter range while guarding against copying prose or character names."],
   "novel.context.prose_query_expand":["为远期原文查找生成同义表述、关键物件别称和相关动作线索，仅用于辅助定位已有正文片段。","Expands scene lookup clues with paraphrases, object aliases, and action cues solely to locate existing prose excerpts."],
+  "novel.context.active_prose_lookup":["在限定章节、时间、分支与预算上限内提出按需回读历史原文的具体查询与理由，未命中如实记录，不虚构引文。","Requests bounded historical prose lookups within strict chapter, branch, and budget limits, recording misses honestly without fabricating quotes."],
   "novel.context.change_impact_causal":["依据前章修改前后的差异与后文候选片段，结构化判断后文是否存在因果依赖或人物动机需复核项，不自动改写正文。","Assesses whether downstream candidate chapters have causal dependencies or motivation review needs after an earlier chapter edit, without modifying prose."],
   "novel.learning.post_revision_recheck":["沿用相同问题、模型和章节范围对照修改前后正文，分别说明已改善、未解决和仍无法判断的问题。","Rechecks before/after prose using the same question, model, and range, separating improved, unresolved, and indeterminate items."],
   "agent.conversation.compress_summary":["将较早的助手对话轮次压缩为结构化摘要、已敲定结论与待确认问题，减少长对话上下文占用。","Compresses earlier assistant conversation turns into a structured summary, key decisions, and open questions."],

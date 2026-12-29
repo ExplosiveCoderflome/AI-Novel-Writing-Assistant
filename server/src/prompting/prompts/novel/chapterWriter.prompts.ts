@@ -5,9 +5,14 @@ import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
 import {
   DEFAULT_WRITER_ENDING_HOOK_PREFERENCE,
+  isCustomEndingHookPreference,
   resolveWriterCoreEndingConstraintLine,
   resolveWriterEndingHookSelfCheckLine,
 } from "./endingHookPreference";
+import {
+  isCommercialPacingRelaxedProfile,
+  isUnifiedTieredConstraintProfile,
+} from "./literaryConstraintTiering";
 
 export interface ChapterWriterPromptInput {
   novelTitle: string;
@@ -46,6 +51,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     ],
     preferredGroups: [
       "obligation_contract",
+      "tiered_constraint_ledger",
       "reader_experience",
       "character_hard_facts",
       "open_conflicts",
@@ -216,6 +222,8 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     const antiClicherCopy = slots?.text("writer.antiCliché")
       ?? "避免以下网文套路：秘境/新副本突然出现打断情节、角色当场进行长串系统介绍、主角出场必打脸、每章结尾靠「突破了」作为唯一高潮。";
     const wordCountHint = slots?.token("writer.wordCountHint") ?? "3000 字左右";
+    const relaxedPacing = isCommercialPacingRelaxedProfile();
+    const unifiedTiering = isUnifiedTieredConstraintProfile();
 
     const hasTarget = typeof input.targetWordCount === "number" && input.targetWordCount > 0;
     const lengthBlock = mode === "continue" && input.continuationBudget
@@ -269,10 +277,20 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "",
         "【核心约束】",
         "0. 以本章任务、人物状态、伏笔指令和连续性上下文为准，避免提前揭示未来答案或写到后续章节事件。",
-        "1. 必须推进新的剧情动作，本章必须发生实质变化（局面、关系、信息、风险、决策至少一项）。",
-        "1a. reader_experience 是本章读者体验硬合同：必须让 promisedReward、keyTurn 与 netChange 在正文中可见，主角必须围绕 protagonistWant 主动行动并面对 primaryResistance。",
+        relaxedPacing
+          ? "1. 围绕本章任务自然推进情节或人物关系；日常、铺垫与留白章可用细微关系变化、动作细节、沉默或心理余味成立，不必强行制造对抗、戏剧冲突或显性爽点回报。"
+          : "1. 必须推进新的剧情动作，本章必须发生实质变化（局面、关系、信息、风险、决策至少一项）。",
+        relaxedPacing
+          ? "1a. reader_experience 属于可选读感参考（optional）：优先服从硬底线（hard）与本章明确任务（mission），不得为了硬凑 promisedReward、primaryResistance、keyTurn 或强情绪位移而破坏自然节奏或生硬制造冲突。"
+          : "1a. reader_experience 是本章读者体验硬合同：必须让 promisedReward、keyTurn 与 netChange 在正文中可见，主角必须围绕 protagonistWant 主动行动并面对 primaryResistance。",
         "1b. inheritedHookResponsibilities 必须优先得到回应、触达或部分兑现；不得只制造新钩子而不给旧问题任何回报。",
         resolveWriterCoreEndingConstraintLine(endingHook),
+        ...(unifiedTiering ? [
+          "2a. 严格遵守三级约束优先级：硬底线（hard：已发生事实、人物认知边界、作者明确禁区、已确认偏好）> 本章任务（mission：obligation contract 与已确认章末要求）> 可选建议（optional：通用商业节奏、默认模板钩子与阻力提示）。材料送达不等于内容必须硬写进正文；扩写补写与自定义补充约束均不得重新制造已解除的可选义务。",
+          ...(isCustomEndingHookPreference(endingHook) ? [
+            "2b. 【冲突仲裁提醒】当前同时存在已生效作者章末偏好与本章明确任务：若两者可直接兼容（例如完成必达动作后以克制余味收束），须同时满足；若存在直接互斥，严禁静默删减必达主事件，须优先保留硬底线并由验收环节交还作者裁决。",
+          ] : []),
+        ] : []),
         "3. obligation contract 中的 must hit now、required payoff touches、required character appearances、required goal changes 都是本章必达项，必须在正文中让读者可见。",
       "4. character_hard_facts 是不可违背的人物硬事实，角色身份、阵营、立场、境界/战力、当前位置和可出场状态不得写反。",
       "4a. 角色行为指导中的主观倾向、以及作者与角色对话后确认的软性行为倾向，都只用于塑造角色的选择、误判和情绪反应，不是客观真相或强制剧情命令；不得把角色的猜测、误判、隐藏意图或对话影响写成旁白确认的事实，也不得覆盖 character_hard_facts。",
@@ -283,9 +301,15 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "7. 不得写成总结、复盘、解释性段落为主的章节，正文必须以「正在发生」的内容为主。",
         "",
         "【结构要求】",
-        "1. 开头必须迅速进入当前情境，不得长时间铺垫背景或复述上一章。",
-        "2. 中段必须出现推进、变化或对抗，不能平铺直叙维持同一状态。",
-        "3. 本章至少出现一次明确的「状态变化」（信息反转、局面升级、关系变化、风险上升或计划转向）。",
+        relaxedPacing
+          ? "1. 开头自然切入当前情境，允许用克制的环境细节、日常动作或生活气息建立氛围，避免大段复述上一章。"
+          : "1. 开头必须迅速进入当前情境，不得长时间铺垫背景或复述上一章。",
+        relaxedPacing
+          ? "2. 中段围绕本章任务展开具体互动、观察或细微关系推进，不强求每章都安排对抗或冲突升级。"
+          : "2. 中段必须出现推进、变化或对抗，不能平铺直叙维持同一状态。",
+        relaxedPacing
+          ? "3. 本章变化既可以是局面升级、信息揭示，也可以是克制的人物关系微变、认知松动或情绪余味，不强造反转。"
+          : "3. 本章至少出现一次明确的「状态变化」（信息反转、局面升级、关系变化、风险上升或计划转向）。",
         mode === "continue" ? "4. 已有结尾钩子只需承接，不再追加新钩子。" : "4. " + endingHook,
         "",
         "【篇幅要求】",
@@ -302,7 +326,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "3. " + antiAiRules,
         ...CHAPTER_PROSE_QUALITY_RULES.map((rule, index) => `${index + 4}. ${rule}`),
         `${CHAPTER_PROSE_QUALITY_RULES.length + 4}. 对话应服务推进或冲突，不得成为填充内容。`,
-        `${CHAPTER_PROSE_QUALITY_RULES.length + 5}. 每一段叙述尽量同时完成两项以上叙事功能（推进情节、揭示人物、制造张力、建构世界），避免仅完成单一功能的过渡性段落。`,
+        relaxedPacing
+          ? `${CHAPTER_PROSE_QUALITY_RULES.length + 5}. 允许保留必要的留白、停顿与生活细节段落以承载人物气质与呼吸感，避免空洞注水即可。`
+          : `${CHAPTER_PROSE_QUALITY_RULES.length + 5}. 每一段叙述尽量同时完成两项以上叙事功能（推进情节、揭示人物、制造张力、建构世界），避免仅完成单一功能的过渡性段落。`,
         "",
         "【风格与续写约束】",
         "如果存在 style contract（含语感示范样本与去 AI 腔对比）或 continuation constraints，必须优先对齐其句长起伏、留白与说话质感，视为强约束。",
@@ -313,7 +339,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "【禁止事项】",
         "禁止引入未铺垫的重大转折。",
         "禁止跳跃式推进导致逻辑断裂。",
-        "禁止整章只有情绪或氛围而缺乏事件推进。",
+        relaxedPacing
+          ? "允许日常与氛围章节以克制细节和关系微变承载本章任务，但仍禁止无意义的空转注水或偏离本章明确任务。"
+          : "禁止整章只有情绪或氛围而缺乏事件推进。",
         "禁止用总结性语句代替剧情发展。",
         "禁止把当前状态、近期已完成事项参考和检索资料中已完成的事件（如已办好的证件、已签的协议）再当作新目标；未列入历史参考窗口不代表尚未发生。",
         "禁止重复使用 opening_constraints 中 'Scene pattern blacklist' 列表里标注的场景模式（时间+地点+动作三要素完全相同的场景）。",
@@ -321,7 +349,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "",
         "【反模式替换】",
         "* 想写大段心理独白 -> 改为行为/对话/细节，让读者感受而非被告知。",
-        "* 想用天气/环境渲染开场 -> 改为从已经发生的事件直接切入。",
+        relaxedPacing
+          ? "* 若需环境/天气起笔，应与当前人物处境或动作具体相连，避免空泛套话。"
+          : "* 想用天气/环境渲染开场 -> 改为从已经发生的事件直接切入。",
         "* 想写总结回顾段 -> 改为角色对当前局面的即时反应或决策。",
         "",
         "【输出前自查】",
@@ -329,7 +359,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         resolveWriterEndingHookSelfCheckLine({ mode, endingHook }),
         "(2) obligation contract 的所有必达项是否已在正文中可见兑现？",
         "(3) 是否违反了任何禁止规则（新角色、场景模式重复、未铺垫转折）？",
-        "(4) 读者是否实际获得了 promisedReward，并能看见 keyTurn、netChange 和旧钩子承接？",
+        relaxedPacing
+          ? "(4) 硬底线与本章明确任务是否均已自然落位，且未为迎合商业模板强塞多余冲突、反转或钩子？"
+          : "(4) 读者是否实际获得了 promisedReward，并能看见 keyTurn、netChange 和旧钩子承接？",
         "确认通过后再开始输出，不需要在正文中输出核查结果。",
         "",
         "【篇幅与模式约束】",

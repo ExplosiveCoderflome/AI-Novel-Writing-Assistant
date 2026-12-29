@@ -78,6 +78,8 @@ export default {
     learning: "拆书学习与复盘",
     preferences: "本书创作偏好",
     branching: "剧情推演",
+    moreToolsShow: "更多工具",
+    moreToolsHide: "收起更多工具",
   },
   reader: {
     personaLabel: "阅读视角",

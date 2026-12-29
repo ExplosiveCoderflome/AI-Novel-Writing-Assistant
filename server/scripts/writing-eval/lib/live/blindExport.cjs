@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { redactSecrets } = require("./manifest.cjs");
 
-const BLIND_LABELS = ["版本甲", "版本乙", "版本丙", "版本丁", "版本戊"];
+const BLIND_LABELS = ["版本甲", "版本乙", "版本丙", "版本丁", "版本戊", "版本己", "版本庚"];
 
 class BlindExportVerificationError extends Error {
   constructor(message, violations = []) {
@@ -45,7 +45,9 @@ function buildLeakDetectors({ fixture, metadata }) {
   const detectors = [
     { name: "arm_code_B0", regex: /\bB0\b/ },
     { name: "arm_code_B1", regex: /\bB1\b/ },
-    { name: "internal_arm_term", regex: /legacy_ending|fixed_ending|direct_baseline|lightweight|prose_first|reader_revision|sealedAnswerKey|answer-key|requests\.jsonl|【作者择修】/i },
+    { name: "arm_code_B2", regex: /\bB2\b/ },
+    { name: "arm_code_B3", regex: /\bB3\b/ },
+    { name: "internal_arm_term", regex: /legacy_ending|fixed_ending|direct_baseline|lightweight|prose_first|reader_revision|tiered_constraint_ledger|literaryConstraintProfile|sealedAnswerKey|answer-key|requests\.jsonl|【作者择修】/i },
     { name: "secret_token", regex: /\bsk-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-+/=]{6,}/i },
     { name: "db_connection", regex: /DATABASE_URL|sqlite:|postgresql:\/\//i },
     { name: "cost_or_timing_meta", regex: /actualCost|reservedCost|durationMs|transportCallCount|requestsStarted|combinedBPlusE/i },
@@ -289,6 +291,7 @@ function exportBlindAndAuditPackets({
       budgetSummary,
       arms: armResults.map((arm) => ({
         arm: arm.arm,
+        literaryConstraintProfile: arm.literaryConstraintProfile || null,
         status: arm.status,
         outcomeStatus: arm.outcomeStatus,
         outcomeReason: arm.outcomeReason,

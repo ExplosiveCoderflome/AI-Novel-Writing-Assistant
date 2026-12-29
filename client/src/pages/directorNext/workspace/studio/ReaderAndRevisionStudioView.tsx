@@ -3,6 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BookMarked,
   BookOpenCheck,
+  ChevronDown,
+  ChevronUp,
   GitBranch,
   ShieldCheck,
   SlidersHorizontal,
@@ -78,10 +80,15 @@ export function ReaderAndRevisionStudioView({
   );
   const initialTab: StudioTab = initialStudioRequest?.tab ?? savedViewState?.activeTab ?? "reader";
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  const SECONDARY_TABS = new Set<StudioTab>(["focused_review", "learning", "preferences", "branching"]);
+  const [showSecondaryTabs, setShowSecondaryTabs] = useState<boolean>(() => SECONDARY_TABS.has(initialTab));
   // Latest tab the author chose; one-off external jumps never overwrite it.
   const persistedTabRef = useRef<StudioTab>(savedViewState?.activeTab ?? "reader");
   useEffect(() => {
     onActiveTabChange?.(activeTab);
+    if (SECONDARY_TABS.has(activeTab)) {
+      setShowSecondaryTabs(true);
+    }
   }, [activeTab, onActiveTabChange]);
   const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialTab]));
   const [branchingPrefill, setBranchingPrefill] = useState<{
@@ -208,14 +215,21 @@ export function ReaderAndRevisionStudioView({
     },
   });
 
-  const tabs = [
+  const primaryTabs = [
     { key: "reader", label: t("readerStudio.tabs.reader"), Icon: BookOpenCheck },
     { key: "second_draft", label: t("readerStudio.tabs.secondDraft"), Icon: Wand2 },
+  ] as const;
+
+  const secondaryTabs = [
     { key: "focused_review", label: t("readerStudio.tabs.focusedReview"), Icon: ShieldCheck },
-    { key: "learning", label: t("readerStudio.tabs.learning"), Icon: BookMarked },
     { key: "preferences", label: t("readerStudio.tabs.preferences"), Icon: SlidersHorizontal },
     { key: "branching", label: t("readerStudio.tabs.branching"), Icon: GitBranch },
+    { key: "learning", label: t("readerStudio.tabs.learning"), Icon: BookMarked },
   ] as const;
+
+  const visibleTabs = showSecondaryTabs
+    ? [...primaryTabs, ...secondaryTabs]
+    : [...primaryTabs];
 
   return (
     <WorkspaceSurface mode="fluid" className="space-y-4">
@@ -244,7 +258,7 @@ export function ReaderAndRevisionStudioView({
         aria-label={t("readerStudio.title")}
         className="flex items-center gap-1 overflow-x-auto border-b border-border/60"
       >
-        {tabs.map(({ key, label, Icon }) => {
+        {visibleTabs.map(({ key, label, Icon }) => {
           const selected = activeTab === key;
           return (
             <button
@@ -267,6 +281,17 @@ export function ReaderAndRevisionStudioView({
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-expanded={showSecondaryTabs}
+          onClick={() => setShowSecondaryTabs((prev) => !prev)}
+          className="ml-auto inline-flex shrink-0 items-center gap-1 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
+          <span>{showSecondaryTabs ? t("readerStudio.tabs.moreToolsHide") : t("readerStudio.tabs.moreToolsShow")}</span>
+          {showSecondaryTabs
+            ? <ChevronUp className="size-3.5" aria-hidden="true" />
+            : <ChevronDown className="size-3.5" aria-hidden="true" />}
+        </button>
       </div>
 
       <div className="pt-1">

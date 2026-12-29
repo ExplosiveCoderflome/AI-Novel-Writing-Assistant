@@ -567,7 +567,7 @@ async function runArmViaNativeKernel({
   const { withModelRequestGuard } = require("../../../../dist/platform/llm/retries/RequestBudget.js");
   const { runWithInvocationUsageObserver } = require("../../../../dist/platform/llm/usage/index.js");
   const { runWithLlmUsageTracking } = require("../../../../dist/llm/usageTracking.js");
-  const { withLegacyEndingHookConflictModeForEval } = require("../../../../dist/prompting/prompts/novel/endingHookPreference.js");
+  const { withLiteraryConstraintProfileForEval } = require("../../../../dist/prompting/prompts/novel/literaryConstraintTiering.js");
   const { DIRECTOR_ISSUE_POLICY_PRESETS } = require("@ai-novel/shared/types/directorIssue");
   const factory = require("../../../../dist/llm/factory.js");
   const { ragConfig } = require("../../../../dist/config/rag.js");
@@ -768,6 +768,14 @@ async function runArmViaNativeKernel({
     }
   }
 
+  const literaryConstraintProfile = arm === "B0"
+    ? "b0"
+    : arm === "B2"
+      ? "b2"
+      : arm === "B3"
+        ? "b3"
+        : "b1";
+
   const executeArm = async () => {
     const runner = async () => {
       return withModelRequestGuard(
@@ -781,7 +789,7 @@ async function runArmViaNativeKernel({
         ),
       );
     };
-    return arm === "B0" ? withLegacyEndingHookConflictModeForEval(runner) : runner();
+    return withLiteraryConstraintProfileForEval(literaryConstraintProfile, runner);
   };
 
   let outcome = null;
@@ -808,6 +816,7 @@ async function runArmViaNativeKernel({
 
   return {
     arm,
+    literaryConstraintProfile,
     runId,
     novelId: seeded.novelId,
     chapterId: seeded.chapterId,
