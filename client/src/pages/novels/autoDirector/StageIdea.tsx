@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   DirectorIdeaConstellationOption,
   DirectorIdeaConstellationSelection,
-  DirectorIdeaInspiration,
 } from "@ai-novel/shared/types/novelDirector";
 import type { NovelResourceRecommendationSource } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { motion, useReducedMotion } from "framer-motion";
@@ -15,7 +14,6 @@ import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
 import { flattenStoryModeTreeOptions, type StoryModeTreeNode } from "@/api/storyMode";
 import { Button } from "@/components/ui/button";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
-import NovelAutoDirectorIdeaInspirationPanel from "../components/NovelAutoDirectorIdeaInspirationPanel";
 import OnboardingTip from "@/components/onboarding/OnboardingTip";
 import StoryModeProfileDetails from "@/components/storyModes/StoryModeProfileDetails";
 import CreationFoundationPickerDialog from "./CreationFoundationPickerDialog";
@@ -28,9 +26,8 @@ interface StageIdeaProps {
   onWritingLanguageChange: (value: WritingLanguage) => void;
   idea: string;
   onIdeaChange: (value: string) => void;
-  ideaInspirations: DirectorIdeaInspiration[];
-  isGeneratingIdeaInspirations: boolean;
-  onGenerateIdeaInspirations: () => void;
+  openingChatHref: string;
+  onOpenIdeaInspirations: () => void;
   ideaConstellationOptions: DirectorIdeaConstellationOption[];
   isGeneratingIdeaConstellationOptions: boolean;
   isComposingIdeaConstellation: boolean;
@@ -95,9 +92,8 @@ export default function StageIdea({
   onWritingLanguageChange,
   idea,
   onIdeaChange,
-  ideaInspirations,
-  isGeneratingIdeaInspirations,
-  onGenerateIdeaInspirations,
+  openingChatHref,
+  onOpenIdeaInspirations,
   ideaConstellationOptions,
   isGeneratingIdeaConstellationOptions,
   isComposingIdeaConstellation,
@@ -130,7 +126,6 @@ export default function StageIdea({
   useUiTranslation("novelSetup");
   const reducedMotion = useReducedMotion();
   const { requireCreationSetup } = useCreationSetup();
-  const [showInspirations, setShowInspirations] = useState(false);
   const [constellationDialogOpen, setConstellationDialogOpen] = useState(false);
   const [genreDialogOpen, setGenreDialogOpen] = useState(false);
   const [storyModeDialogOpen, setStoryModeDialogOpen] = useState(false);
@@ -169,7 +164,6 @@ export default function StageIdea({
   const fillIdea = (text: string) => {
     typingTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     typingTimersRef.current = [];
-    setShowInspirations(false);
     if (reducedMotion) {
       onIdeaChange(text);
       return;
@@ -185,14 +179,6 @@ export default function StageIdea({
     }
   };
 
-  const useIdeaInspiration = (text: string) => {
-    if (idea.trim()) {
-      const confirmed = window.confirm(uiI18n.t("presentation.replaceTheExistingStartingIdeaWithThisInspiration", {ns: "novelSetup"}));
-      if (!confirmed) return;
-    }
-    fillIdea(text);
-  };
-
   const useConstellationIdea = (text: string) => {
     fillIdea(text);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
@@ -204,14 +190,6 @@ export default function StageIdea({
       onGenerateIdeaConstellationOptions();
     }
     setConstellationDialogOpen(true);
-  };
-
-  const handleShowInspirations = () => {
-    if (ideaInspirations.length === 0 && !isGeneratingIdeaInspirations) {
-      if (!requireCreationSetup()) return;
-      onGenerateIdeaInspirations();
-    }
-    setShowInspirations(true);
   };
 
   const visibleGuidanceReasons = generationDisabledReasons.filter(
@@ -331,7 +309,7 @@ export default function StageIdea({
               size="sm"
               variant="outline"
             >
-              <Link to="/novels/opening-chat">
+              <Link to={openingChatHref}>
                 <MessageSquareText className="h-4 w-4" />
                 {uiI18n.t("openConversationalBookGuide", {ns: "novelSetup"})}
               </Link>
@@ -348,10 +326,10 @@ export default function StageIdea({
             <button
               type="button"
               className="px-1.5 py-1 text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
-              onClick={handleShowInspirations}
-              disabled={isGeneratingIdeaInspirations}
+              onClick={onOpenIdeaInspirations}
+              disabled={isGenerating}
             >
-              {isGeneratingIdeaInspirations ? uiI18n.t("preparingIdeas", {ns: "novelSetup"}) : uiI18n.t("suggestAFewIdeas", {ns: "novelSetup"})}
+              {uiI18n.t("suggestAFewIdeas", {ns: "novelSetup"})}
             </button>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
@@ -380,22 +358,6 @@ export default function StageIdea({
           </div>
         )}
       </motion.div>
-
-      {showInspirations && (ideaInspirations.length > 0 || isGeneratingIdeaInspirations) ? (
-        <motion.div
-          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.18 }}
-          className="w-full"
-        >
-          <NovelAutoDirectorIdeaInspirationPanel
-            ideas={ideaInspirations}
-            isGenerating={isGeneratingIdeaInspirations}
-            onGenerate={onGenerateIdeaInspirations}
-            onUseIdea={useIdeaInspiration}
-          />
-        </motion.div>
-      ) : null}
 
       <StoryConstellationDialog
         open={constellationDialogOpen}

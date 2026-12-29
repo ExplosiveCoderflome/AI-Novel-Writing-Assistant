@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 function harness(options = {}) {
   let params = new URLSearchParams(options.url ?? "sessionId=A"), frame, cursor, changed, tree, mutations, activeSessionKey;
   let listPending = options.listPending ?? false;
-  const frames = new Map(), effects = [], pending = [], sent = [], launched = [];
+  const frames = new Map(), effects = [], pending = [], sent = [], launched = [], inspirations = [];
   const brief = { workingTitle: "A", logline: "Story A", referenceBookAnalysisId: "ref-A",
     referenceBookTitle: "Book A", referenceClosenessMode: "same_genre_skeleton", referenceCarryoverSummary: "Old A plan" };
   const sessions = {
@@ -65,6 +65,12 @@ function harness(options = {}) {
     },
     "@/i18n": { useTranslation: () => {}, getLocale: () => "en", i18n: { t: key => key, resolvedLanguage: "en" } },
     "@/api/bookAnalysis": {},
+    "@/api/novelDirector": {
+      generateDirectorIdeaInspirations: async (input) => {
+        inspirations.push(input);
+        return { success: true, data: { ideas: [{ angle: "爽点强钩子", text: "测试灵感", tags: ["反差"] }] } };
+      },
+    },
     "@/api/queryKeys": { queryKeys: { bookAnalysis: { list: id => ["analyses", id] } } },
     "@/api/directorBookOpeningAgent": {
       sendBookOpeningMessage: async (id, input) => { sent.push({ id, input }); return { success: true, data: { turnId: "new-turn" } }; },
@@ -97,6 +103,7 @@ function harness(options = {}) {
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
     "@/store/llmStore": { useLLMStore: (selector) => selector({ provider: "", model: "", temperature: 0.7 }) },
     "./BookOpeningBriefPanel": { BookOpeningBriefPanel: "BriefPanel" },
+    "./BookOpeningIdeaInspirationSection": { BookOpeningIdeaInspirationSection: "IdeaInspirationSection" },
     "./BookOpeningTrialDialog": { BookOpeningTrialDialog: "TrialDialog" },
     "lucide-react": {},
   };
@@ -143,8 +150,9 @@ function harness(options = {}) {
   const select = () => find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
   const panel = () => find(node => node.type === "BriefPanel");
   render();
-  return { sent, launched, sessions, render, select, panel, findAll,
+  return { sent, launched, inspirations, sessions, render, select, panel, findAll,
     get params() { return params; },
+    async flushPending() { await Promise.all(pending.splice(0)); render(); },
     finishSessionList() { listPending = false; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
     switchSession(id) {
@@ -241,4 +249,19 @@ test("failed turn displays its failure reason once in the destructive notice wit
   const destructive = h.findAll(node => typeof node.props?.className === "string" && node.props.className.includes("text-destructive"));
   assert.equal(destructive.length, 1);
   assert.deepEqual(destructive[0].props.children, [reason]);
+});
+
+test("inspire entry creates a fresh session and auto-generates AI ideas with forwarded language and preferences", async () => {
+  const h = harness({
+    url: "inspire=1&writingLanguage=zh-CN&genreLabel=悬疑&storyModeLabel=智斗推演",
+    listPending: true,
+  });
+  await h.flushPending();
+  const id = h.params.get("sessionId");
+  assert.match(id, /^open_/);
+  assert.equal(h.params.get("inspire"), null);
+  assert.equal(h.inspirations.length, 1);
+  assert.equal(h.inspirations[0].writingLanguage, "zh-CN");
+  assert.equal(h.inspirations[0].genreLabel, "悬疑");
+  assert.equal(h.inspirations[0].primaryStoryModeLabel, "智斗推演");
 });

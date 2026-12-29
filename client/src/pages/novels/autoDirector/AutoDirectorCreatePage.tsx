@@ -791,6 +791,31 @@ function AutoDirectorCreatePage() {
     </div>
   ) : null;
 
+  const buildOpeningChatHref = (options?: { inspire?: boolean }) => {
+    const params = new URLSearchParams();
+    params.set("writingLanguage", basicForm.writingLanguage);
+    if (options?.inspire) {
+      params.set("inspire", "1");
+    }
+    if (selectedGenre?.path) {
+      params.set("genreLabel", selectedGenre.path);
+    }
+    if (selectedStoryMode?.path) {
+      params.set("storyModeLabel", selectedStoryMode.path);
+    }
+    if (marketBriefId) {
+      params.set("marketBriefId", marketBriefId);
+    }
+    if (resolvedCarryoverAnalysisId) {
+      params.set("referenceBookAnalysisId", resolvedCarryoverAnalysisId);
+    }
+    const trimmedIdea = controller.idea.trim();
+    if (options?.inspire && trimmedIdea) {
+      params.set("currentIdea", trimmedIdea.slice(0, 300));
+    }
+    return `/novels/opening-chat?${params.toString()}`;
+  };
+
   const renderStage = () => {
     if (activeStage === "idea") {
       return (
@@ -803,9 +828,8 @@ function AutoDirectorCreatePage() {
           }}
           idea={controller.idea}
           onIdeaChange={controller.setIdea}
-          ideaInspirations={controller.ideaInspirations}
-          isGeneratingIdeaInspirations={controller.isGeneratingIdeaInspirations}
-          onGenerateIdeaInspirations={controller.generateIdeaInspirations}
+          openingChatHref={buildOpeningChatHref()}
+          onOpenIdeaInspirations={() => navigate(buildOpeningChatHref({ inspire: true }))}
           ideaConstellationOptions={controller.ideaConstellationOptions}
           isGeneratingIdeaConstellationOptions={controller.isGeneratingIdeaConstellationOptions}
           isComposingIdeaConstellation={controller.isComposingIdeaConstellation}

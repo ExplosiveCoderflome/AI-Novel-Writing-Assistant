@@ -162,4 +162,13 @@ export default {
   "bookOpeningEndingCompareSelectedCta": "当前已选用",
   "bookOpeningEndingCompareFooterHint": "点选或微调 AI 推荐都保持可编辑建议，自己写下终局后才会锁定。",
   "bookOpeningEndingCompareClose": "关闭对比",
+  "bookOpeningIdeaInspireCta": "直接给我几个想法",
+  "bookOpeningIdeaInspireRefresh": "换一批想法",
+  "bookOpeningIdeaInspireLoading": "正在构思 5 个开书想法…",
+  "bookOpeningIdeaInspireHeading": "AI 为你构思了 5 个开书想法，点任意一条直接开聊：",
+  "bookOpeningIdeaInspireFillDraft": "先填入输入框",
+  "bookOpeningIdeaInspireSendDirect": "就聊这个",
+  "bookOpeningIdeaInspireFailed": "生成开书想法失败，请检查模型设置后重试。",
+  "bookOpeningIdeaInspireRetry": "重新生成",
+  "bookOpeningIdeaInspireContextBadge": "已带入偏好：{{summary}}",
 } as const;
