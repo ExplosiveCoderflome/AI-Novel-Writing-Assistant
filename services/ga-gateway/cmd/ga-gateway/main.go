@@ -91,13 +91,18 @@ func main() {
 		go func() {
 			ticker := time.NewTicker(15 * time.Minute)
 			defer ticker.Stop()
-			_, _ = channels.PollFeeds(*dataDir, feeds)
+			poll := func() {
+				if _, err := channels.PollFeeds(*dataDir, feeds); err != nil {
+					fmt.Fprintf(os.Stderr, "[gateway] RSS poll error: %v\n", err)
+				}
+			}
+			poll()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					_, _ = channels.PollFeeds(*dataDir, feeds)
+					poll()
 				}
 			}
 		}()
@@ -106,13 +111,18 @@ func main() {
 		go func() {
 			ticker := time.NewTicker(30 * time.Minute)
 			defer ticker.Stop()
-			_, _, _ = channels.PollBgFeeds(*dataDir, bgBin, 20)
+			poll := func() {
+				if _, status, err := channels.PollBgFeedsWithContext(ctx, *dataDir, bgBin, 20); err != nil && ctx.Err() == nil {
+					fmt.Fprintf(os.Stderr, "[gateway] bg-feeds poll error (%s): %v\n", status, err)
+				}
+			}
+			poll()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					_, _, _ = channels.PollBgFeeds(*dataDir, bgBin, 20)
+					poll()
 				}
 			}
 		}()
@@ -122,13 +132,18 @@ func main() {
 			imapCli := channels.NewImapReadOnlyClient(imapCfg, *dataDir)
 			ticker := time.NewTicker(time.Duration(imapCfg.PollIntervalSecs) * time.Second)
 			defer ticker.Stop()
-			_, _ = imapCli.PollRecent(10)
+			poll := func() {
+				if _, err := imapCli.PollRecent(10); err != nil && ctx.Err() == nil {
+					fmt.Fprintf(os.Stderr, "[gateway] IMAP poll error: %v\n", err)
+				}
+			}
+			poll()
 			for {
 				select {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					_, _ = imapCli.PollRecent(10)
+					poll()
 				}
 			}
 		}()

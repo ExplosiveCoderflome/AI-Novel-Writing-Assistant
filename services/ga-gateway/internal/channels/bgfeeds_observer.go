@@ -40,12 +40,16 @@ func ResolveBgFeedsBin() string {
 	return ""
 }
 
-func runBgFeedsCmd(timeout time.Duration, binPath string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func runBgFeedsCmdCtx(parent context.Context, timeout time.Duration, binPath string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return cmd.Output()
+}
+
+func runBgFeedsCmd(timeout time.Duration, binPath string, args ...string) ([]byte, error) {
+	return runBgFeedsCmdCtx(context.Background(), timeout, binPath, args...)
 }
 
 // BgFeedsStatus checks local bg-feeds.exe login readiness and archive counts (read-only).
@@ -168,6 +172,11 @@ func ParseBgFeedsRecentJSON(dataDir string, raw []byte) ([]ObservedEvent, string
 // PollBgFeeds runs optional read-only sync (when sources.yaml exists) and ingests recent
 // X/WeChat archive items into observations.jsonl. Never bypasses auth or CAPTCHAs.
 func PollBgFeeds(dataDir, binPath string, limit int) ([]ObservedEvent, string, error) {
+	return PollBgFeedsWithContext(context.Background(), dataDir, binPath, limit)
+}
+
+// PollBgFeedsWithContext is the cancellation-aware variant of PollBgFeeds.
+func PollBgFeedsWithContext(ctx context.Context, dataDir, binPath string, limit int) ([]ObservedEvent, string, error) {
 	if strings.TrimSpace(binPath) == "" {
 		return nil, "unavailable", nil
 	}
@@ -179,7 +188,7 @@ func PollBgFeeds(dataDir, binPath string, limit int) ([]ObservedEvent, string, e
 		return nil, "unavailable", nil
 	}
 	if st.SourcesExists {
-		syncOut, err := runBgFeedsCmd(45*time.Second, binPath, "sync", "--json")
+		syncOut, err := runBgFeedsCmdCtx(ctx, 45*time.Second, binPath, "sync", "--json")
 		if err == nil {
 			var sr struct {
 				Status string `json:"status"`
@@ -189,7 +198,7 @@ func PollBgFeeds(dataDir, binPath string, limit int) ([]ObservedEvent, string, e
 			}
 		}
 	}
-	raw, err := runBgFeedsCmd(15*time.Second, binPath, "recent", "--json", "--limit", strconv.Itoa(limit))
+	raw, err := runBgFeedsCmdCtx(ctx, 15*time.Second, binPath, "recent", "--json", "--limit", strconv.Itoa(limit))
 	if err != nil {
 		return nil, "recent_error", err
 	}
