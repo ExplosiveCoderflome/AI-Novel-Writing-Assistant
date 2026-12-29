@@ -494,22 +494,29 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                     .unwrap_or("scripts/ga_web_curator.py"),
             );
             let per_source = cfg_val.get("per_source").and_then(|v| v.as_u64()).unwrap_or(6).clamp(1, 20);
-            let mut cmd = Command::new("python");
-            cmd.arg("-X")
-                .arg("utf8")
-                .arg(&script)
-                .arg("--per-source")
-                .arg(per_source.to_string())
-                .arg("--data-dir")
-                .arg(&state.data_dir);
+            let mut args = vec![
+                "-X".into(),
+                "utf8".into(),
+                script.to_string_lossy().to_string(),
+                "--per-source".into(),
+                per_source.to_string(),
+                "--data-dir".into(),
+                state.data_dir.to_string_lossy().to_string(),
+            ];
             if dry_run {
-                cmd.arg("--dry-run");
+                args.push("--dry-run".into());
             }
-            let out = cmd.output().map_err(|e| e.to_string())?;
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            let parsed: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
-                json!({"ok": false, "exit_code": out.status.code(), "raw_tail": stdout.chars().rev().take(240).collect::<String>().chars().rev().collect::<String>()})
-            });
+            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job(
+                "python",
+                &args,
+                Some(&state.repo_root),
+                Duration::from_secs(300),
+            ) {
+                Ok((code, stdout, _stderr)) => serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                    json!({"ok": false, "exit_code": code, "raw_tail": stdout.chars().rev().take(240).collect::<String>().chars().rev().collect::<String>()})
+                }),
+                Err(e) => json!({"ok": false, "error": e}),
+            };
             let added = parsed.get("added_total").and_then(|v| v.as_u64()).unwrap_or(0);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             let status = if !ok { "error" } else if added > 0 { "ok" } else { "empty" };
@@ -545,22 +552,29 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                     .and_then(|v| v.as_str())
                     .unwrap_or("scripts/ga_knowledge_rsi.py"),
             );
-            let mut cmd = Command::new("python");
-            cmd.arg("-X")
-                .arg("utf8")
-                .arg(&script)
-                .arg("--data-dir")
-                .arg(&state.data_dir)
-                .arg("--repo-root")
-                .arg(&state.repo_root);
+            let mut args = vec![
+                "-X".into(),
+                "utf8".into(),
+                script.to_string_lossy().to_string(),
+                "--data-dir".into(),
+                state.data_dir.to_string_lossy().to_string(),
+                "--repo-root".into(),
+                state.repo_root.to_string_lossy().to_string(),
+            ];
             if dry_run {
-                cmd.arg("--no-ollama");
+                args.push("--no-ollama".into());
             }
-            let out = cmd.output().map_err(|e| e.to_string())?;
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            let parsed: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
-                json!({"ok": false, "exit_code": out.status.code()})
-            });
+            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job(
+                "python",
+                &args,
+                Some(&state.repo_root),
+                Duration::from_secs(180),
+            ) {
+                Ok((code, stdout, _stderr)) => serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                    json!({"ok": false, "exit_code": code})
+                }),
+                Err(e) => json!({"ok": false, "error": e}),
+            };
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
             {

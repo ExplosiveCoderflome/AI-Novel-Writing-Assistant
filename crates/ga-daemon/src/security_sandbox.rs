@@ -367,3 +367,72 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
     }
     Ok((200, result))
 }
+
+/// Run an internal daemon worker (curator, RSI, SupplyChainGuard) inside a hardened
+/// Win32 Job Object (`KILL_ON_JOB_CLOSE`, 8-proc cap, 1024 MiB cap, clipboard UI isolation)
+/// with sensitive owner/cloud secrets stripped from the child environment.
+pub fn run_command_in_hardened_job(
+    program: &str,
+    args: &[String],
+    cwd: Option<&std::path::Path>,
+    timeout: Duration,
+) -> Result<(Option<i32>, String, String), String> {
+    const STRIPPED_SECRETS: &[&str] = &[
+        "GA_TELEGRAM_BOT_TOKEN",
+        "GA_TELEGRAM_OWNER_CHAT_ID",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "GITHUB_TOKEN",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+    ];
+    let job = win::HardenedJob::new()?;
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for key in STRIPPED_SECRETS {
+        cmd.env_remove(key);
+    }
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("worker spawn failed: {e}"))?;
+    let _ = job.assign_pid(child.id());
+    let stdout_h = child.stdout.take().map(read_capped);
+    let stderr_h = child.stderr.take().map(read_capped);
+
+    let start = Instant::now();
+    let exit_code: Option<i32>;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                exit_code = status.code();
+                break;
+            }
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    job.terminate();
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("worker timed out after {}s", timeout.as_secs()));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => return Err(format!("worker wait failed: {e}")),
+        }
+    }
+    let stdout = stdout_h.and_then(|h| h.join().ok()).unwrap_or_default();
+    let stderr = stderr_h.and_then(|h| h.join().ok()).unwrap_or_default();
+    Ok((exit_code, stdout, stderr))
+}
