@@ -37,6 +37,7 @@ REQUIRED_FEATURE_KEYS = (
 TELEGRAM_CHEATSHEET = [
     ("`/features` / `功能列表`", "Show full feature overview or search (`查功能 <keyword>`)", "Active"),
     ("`/jobs` / `定时任务`", "List scheduled jobs & background loops, or inspect one (`查任务 <keyword/id>`)", "Active"),
+    ("`/brain` / `大脑状态` / `待审提案`", "View `my-agent-brain` status, peer alerts & 1-tap review proposals", "Active"),
     ("`<any text>`", "Daily chat through Lane B privacy-stripped online brain", "Active"),
     ("`纯本地: <text>` / `local:`", "Confidential chat strictly on local RTX 4090 (zero egress)", "Active"),
     ("`/status`", "Daemon status, uptime, queued steers, and GPU VRAM", "Active"),
@@ -62,6 +63,8 @@ SCHEDULED_TARGETS = [
     ("`daily-supply-chain-guard`", "`supply_chain_guard`", "24 h", "OSV.dev + Skills/MCP supply-chain audit"),
     ("`weekly-knowledge-rsi`", "`knowledge_rsi`", "7 d", "Synthesize Knowledge-RSI report from owner feedback"),
     ("`weekly-security-rsi`", "`security_rsi`", "7 d", "Update IOC feeds gated by 20/20 atomic red-team suite"),
+    ("`brain-sync-distill`", "`brain_sync`", "4 h", "Run `my-agent-brain` P2P sync/distill & push new proposals/alerts (when installed)"),
+    ("`brain-daily-dream`", "`brain_dream`", "24 h", "Run `my-agent-brain` daily AutoDream consolidation (when installed)"),
 ]
 
 BACKGROUND_LOOPS = [
@@ -82,6 +85,7 @@ CLI_CHEATSHEET = [
     ("`ga-cli status`", "Print daemon runtime JSON (`/status`)"),
     ("`ga-cli features`", "Print the live feature catalog JSON (`/features`)"),
     ("`ga-cli jobs [id]`", "List periodic jobs & loops, or inspect one job's runs"),
+    ("`ga-cli brain`", "Print `my-agent-brain` bridge status & pending proposals"),
     ("`ga-cli steer \"<msg>\"`", "Enqueue an owner steer instruction"),
     ("`ga-cli halt`", "Trigger `<10ms` P0 emergency halt"),
     ("`ga-cli trace [--limit N]`", "Tail recent Flight Recorder entries"),

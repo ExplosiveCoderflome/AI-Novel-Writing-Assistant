@@ -1,0 +1,318 @@
+//! Loose-coupled Rust daemon bridge to `C:\Users\lilin\my-agent-brain` via
+//! `scripts/ga_brain_bridge.py` (preserves MacBook/work-laptop P2P sync and
+//! independent zero-knowledge backups without modifying `my-agent-brain`).
+
+use crate::autonomy::notify_owner_via_gateway;
+use crate::ipc::ControlState;
+use chrono::Timelike;
+use ga_core::ledger::FlightRecorder;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::Path;
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+
+pub const DEFAULT_BRAIN_ROOT: &str = r"C:\Users\lilin\my-agent-brain";
+
+fn notified_keys() -> &'static Mutex<HashSet<String>> {
+    static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub fn brain_repo_exists(cfg_val: Option<&Value>) -> bool {
+    let root = cfg_val
+        .and_then(|c| c.get("brain_root"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(DEFAULT_BRAIN_ROOT);
+    Path::new(root).join("brain.py").is_file()
+}
+
+pub fn run_bridge_subcommand(state: &ControlState, args: &[String]) -> Value {
+    let script = state.repo_root.join("scripts").join("ga_brain_bridge.py");
+    if !script.is_file() {
+        return json!({"ok": false, "available": false, "error": "scripts/ga_brain_bridge.py not found"});
+    }
+    let out = Command::new("python")
+        .arg("-X")
+        .arg("utf8")
+        .arg(&script)
+        .args(args)
+        .current_dir(&state.repo_root)
+        .output();
+    match out {
+        Ok(o) => {
+            let stdout = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            serde_json::from_str::<Value>(&stdout).unwrap_or_else(|_| {
+                json!({
+                    "ok": o.status.success(),
+                    "exit_code": o.status.code(),
+                    "stdout_tail": stdout.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>(),
+                    "stderr_tail": stderr.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>(),
+                })
+            })
+        }
+        Err(e) => json!({"ok": false, "available": false, "error": e.to_string()}),
+    }
+}
+
+pub fn get_brain_status(state: &ControlState) -> Value {
+    let args = vec![
+        "status".into(),
+        "--brain-root".into(),
+        DEFAULT_BRAIN_ROOT.into(),
+    ];
+    run_bridge_subcommand(state, &args)
+}
+
+fn is_quiet_now(cfg_val: &Value) -> bool {
+    let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+    let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+    let h = chrono::Local::now().hour();
+    if qs > qe { h >= qs || h < qe } else { h >= qs && h < qe }
+}
+
+fn push_new_alerts_and_proposal(state: &ControlState, status: &Value) {
+    let mut fresh_alert_lines = Vec::new();
+    let mut fresh_proposal: Option<Value> = None;
+    if let Ok(mut seen) = notified_keys().lock() {
+        if let Some(alerts) = status.get("peer_alerts").and_then(|v| v.as_array()) {
+            for a in alerts {
+                let key = format!(
+                    "alert:{}:{}:{}",
+                    a.get("machine").and_then(|v| v.as_str()).unwrap_or(""),
+                    a.get("code").and_then(|v| v.as_str()).unwrap_or(""),
+                    a.get("ts").and_then(|v| v.as_str()).unwrap_or("")
+                );
+                if seen.insert(key) {
+                    fresh_alert_lines.push(format!(
+                        "⚠️ [{}] {}",
+                        a.get("machine").and_then(|v| v.as_str()).unwrap_or("peer"),
+                        a.get("message").and_then(|v| v.as_str()).unwrap_or("")
+                    ));
+                }
+            }
+        }
+        if let Some(props) = status.get("proposals").and_then(|v| v.as_array()) {
+            for p in props {
+                let sid = p.get("short_id").and_then(|v| v.as_str()).unwrap_or("");
+                if !sid.is_empty() && seen.insert(format!("prop:{sid}")) {
+                    fresh_proposal = Some(p.clone());
+                    break;
+                }
+            }
+        }
+    }
+
+    if !fresh_alert_lines.is_empty() {
+        let msg = format!(
+            "【my-agent-brain 节点提醒】\n{}",
+            fresh_alert_lines.join("\n")
+        );
+        let _ = notify_owner_via_gateway(
+            &state.autonomy_cfg.gateway_notify_url,
+            &msg,
+            Some(&state.control_token),
+            None,
+        );
+    }
+
+    if let Some(p) = fresh_proposal {
+        let sid = p.get("short_id").and_then(|v| v.as_str()).unwrap_or("");
+        let title = p.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let scope = p.get("scope").and_then(|v| v.as_str()).unwrap_or("global");
+        let kind = p.get("kind").and_then(|v| v.as_str()).unwrap_or("rule");
+        let incoming = p.get("incoming_text").and_then(|v| v.as_str()).unwrap_or("");
+        let is_adv = p.get("is_advisory").and_then(|v| v.as_bool()).unwrap_or(false);
+        let pending = status.get("pending_proposals").and_then(|v| v.as_u64()).unwrap_or(1);
+        let preview: String = incoming.chars().take(240).collect();
+        let approve_label = if is_adv { "✅ 确认知晓" } else { "✅ 批准" };
+        let msg = format!(
+            "🧠 大脑待审提案（共 {pending} 条）\n标题：{title}\n类型：{kind} | 范围：{scope}\n内容：{preview}"
+        );
+        let mut row2 = vec![json!({"text": "⏳ 推迟7天", "callback_data": format!("br:d:{sid}")})];
+        if pending > 1 {
+            row2.push(json!({"text": "⏭️ 下一条", "callback_data": "br:n:1"}));
+        }
+        let buttons = json!([
+            [
+                {"text": approve_label, "callback_data": format!("br:a:{sid}")},
+                {"text": "❌ 拒绝", "callback_data": format!("br:r:{sid}")}
+            ],
+            row2
+        ]);
+        let _ = notify_owner_via_gateway(
+            &state.autonomy_cfg.gateway_notify_url,
+            &msg,
+            Some(&state.control_token),
+            Some(buttons),
+        );
+    }
+}
+
+pub fn run_brain_sync_job(state: &ControlState, cfg_val: &Value, dry_run: bool) -> Value {
+    let root = cfg_val
+        .get("brain_root")
+        .and_then(|v| v.as_str())
+        .unwrap_or(DEFAULT_BRAIN_ROOT);
+    let mut args = vec!["sync".into(), "--brain-root".into(), root.into()];
+    if dry_run {
+        args.push("--dry-run".into());
+    }
+    let res = run_bridge_subcommand(state, &args);
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                "brain-sync-distill",
+                "brain_sync_completed",
+                "brain_bridge",
+                json!({
+                    "ok": res.get("ok"),
+                    "manifest_version": res.get("manifest_version"),
+                    "pending_proposals": res.get("pending_proposals"),
+                    "exit_code": res.get("exit_code"),
+                }),
+            );
+        }
+    }
+    if !dry_run && !is_quiet_now(cfg_val) {
+        push_new_alerts_and_proposal(state, &res);
+    }
+    res
+}
+
+pub fn run_brain_dream_job(state: &ControlState, cfg_val: &Value, dry_run: bool) -> Value {
+    let root = cfg_val
+        .get("brain_root")
+        .and_then(|v| v.as_str())
+        .unwrap_or(DEFAULT_BRAIN_ROOT);
+    let mut args = vec!["dream".into(), "--brain-root".into(), root.into()];
+    if dry_run {
+        args.push("--dry-run".into());
+    }
+    let res = run_bridge_subcommand(state, &args);
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                "brain-daily-dream",
+                "brain_dream_completed",
+                "brain_bridge",
+                json!({
+                    "ok": res.get("ok"),
+                    "manifest_version": res.get("manifest_version"),
+                    "pending_proposals": res.get("pending_proposals"),
+                    "exit_code": res.get("exit_code"),
+                }),
+            );
+        }
+    }
+    res
+}
+
+pub fn handle_brain_review(state: &ControlState, payload: &Value) -> Result<Value, String> {
+    let pid = payload
+        .get("proposal_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let decision = payload
+        .get("decision")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let note = payload.get("note").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if pid.is_empty() {
+        return Err("proposal_id is required".into());
+    }
+    if !matches!(decision.as_str(), "approve" | "reject" | "defer") {
+        return Err("decision must be approve, reject, or defer".into());
+    }
+    let args = vec![
+        "review".into(),
+        "--brain-root".into(),
+        DEFAULT_BRAIN_ROOT.into(),
+        "--proposal-id".into(),
+        pid.into(),
+        "--decision".into(),
+        decision.clone(),
+        "--note".into(),
+        note.into(),
+    ];
+    let res = run_bridge_subcommand(state, &args);
+    if res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                pid,
+                "brain_proposal_reviewed",
+                "owner",
+                json!({"decision": decision, "action": res.get("action")}),
+            );
+        }
+        Ok(res)
+    } else {
+        Err(res
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("brain review failed")
+            .to_string())
+    }
+}
+
+pub fn handle_brain_export_lesson(state: &ControlState, payload: &Value) -> Result<Value, String> {
+    let title = payload.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let rule = payload
+        .get("rule_text")
+        .or_else(|| payload.get("rule"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let scope = payload.get("scope").and_then(|v| v.as_str()).unwrap_or("global").trim();
+    let evidence = payload
+        .get("evidence")
+        .and_then(|v| v.as_str())
+        .unwrap_or("GeneralAgent owner correction")
+        .trim();
+    let dry_run = payload.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+    if title.is_empty() || rule.is_empty() {
+        return Err("title and rule_text are required".into());
+    }
+    let mut args = vec![
+        "export-card".into(),
+        "--brain-root".into(),
+        DEFAULT_BRAIN_ROOT.into(),
+        "--title".into(),
+        title.into(),
+        "--rule".into(),
+        rule.into(),
+        "--scope".into(),
+        scope.into(),
+        "--evidence".into(),
+        evidence.into(),
+    ];
+    if dry_run {
+        args.push("--dry-run".into());
+    }
+    let res = run_bridge_subcommand(state, &args);
+    if res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                res.get("card_id").and_then(|v| v.as_str()).unwrap_or("brain-export"),
+                "brain_lesson_exported",
+                "brain_bridge",
+                json!({"dry_run": dry_run, "scope": scope, "path": res.get("path")}),
+            );
+        }
+        Ok(res)
+    } else {
+        Err(res
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("brain export failed")
+            .to_string())
+    }
+}

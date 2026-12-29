@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.5.8",
+  "version": "v1.6.0",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -668,8 +668,8 @@
       "since": "v1.1",
       "name": "24x7 Autonomy Scheduler, Quiet Hours & T-Gates",
       "name_zh": "24 小时定时管家、夜间免打扰与拍板闸门",
-      "summary": "SQLite WAL durable scheduler running 7 built-in targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates.",
-      "summary_zh": "后台按计划跑 7 项内置定时任务，晚上 23:00–08:00 自动免打扰，有额度刹车防止失控；只有真正需要你做决定的大事才弹窗请你拍板。",
+      "summary": "SQLite WAL durable scheduler running 7 built-in targets (plus 2 optional my-agent-brain bridge jobs when installed) with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates.",
+      "summary_zh": "后台按计划跑 7 项内置定时任务（若本机装了 my-agent-brain 会额外自动接管它的同步和 Dream 复盘），晚上 23:00–08:00 自动免打扰，只有大事才弹窗请你拍板。",
       "how_to_use": "Use /autonomy [pause|resume|run <target_id>] or /approve /reject <gate_id> in Telegram.",
       "how_to_use_zh": "Telegram 发 /autonomy 看任务与待批项；可发 /autonomy pause 暂停、/autonomy resume 恢复。",
       "triggers": [
@@ -715,6 +715,36 @@
         "crates/ga-daemon/src/rsi_flywheel.rs",
         "crates/ga-daemon/src/autonomy_evolve.rs",
         "crates/ga-daemon/src/remote_runner.rs"
+      ]
+    },
+    {
+      "id": "my-agent-brain-bridge",
+      "category": "evolution",
+      "status": "active",
+      "since": "v1.6.0",
+      "name": "my-agent-brain Cross-Machine RSI Bridge",
+      "name_zh": "跨机技能大脑（my-agent-brain）集成与手机审批",
+      "summary": "Integrates C:\\Users\\lilin\\my-agent-brain (v2.7, 3-machine, 4-agent Skill/Rule RSI) without modifying its core: scheduled sync/dream jobs, Telegram & Control Room 1-tap proposal review, namespace-isolated brain/ KB indexing, and Leak-Guard checked lesson export.",
+      "summary_zh": "不改动你原有的跨机技能大脑（Mac 和公司电脑照常 P2P 同步），把它接入定时任务、网页控制台和 Telegram 一键审批提案；并把它的规则和技能索引进搜索库。",
+      "how_to_use": "Send /brain or '待审提案' in Telegram, open the '🧠 大脑进化' panel at http://127.0.0.1:18790, or run ga-cli brain.",
+      "how_to_use_zh": "Telegram 发「大脑状态」或「待审提案」，点按钮就能批准/拒绝/推迟 7 天；也可以在网页控制台点「🧠 大脑进化」管理。",
+      "triggers": [
+        "/brain",
+        "大脑状态",
+        "待审提案",
+        "brain-sync-distill",
+        "brain-daily-dream",
+        "ga-cli brain"
+      ],
+      "endpoints": [
+        "GET /brain/status",
+        "POST /brain/review",
+        "POST /brain/export-lesson"
+      ],
+      "files": [
+        "scripts/ga_brain_bridge.py",
+        "crates/ga-daemon/src/brain_bridge.rs",
+        "services/ga-gateway/internal/telegram/commands_brain.go"
       ]
     },
     {
