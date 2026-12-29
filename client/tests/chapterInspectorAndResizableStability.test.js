@@ -937,7 +937,15 @@ test("changing the consensus cutoff keeps the latest chosen studio tab", async (
     book: { novel: { id: novelId, title: "测试书" }, chapters: [chapter(1), chapter(2)], materials: { characters: [] } },
   }));
 
+  const moreToolsToggle = [...host.querySelectorAll("button")].find(
+    (b) => b.getAttribute("aria-expanded") === "false" && b.textContent.includes("更多工具"),
+  );
+  assert.ok(moreToolsToggle);
+  await act(async () => moreToolsToggle.click());
+  await flushUi(act);
+
   const preferencesTab = [...host.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes("本书创作偏好"));
+  assert.ok(preferencesTab);
   await act(async () => preferencesTab.click());
   await flushUi(act);
   assert.equal(components.loadStudioViewState(novelId).activeTab, "preferences");
