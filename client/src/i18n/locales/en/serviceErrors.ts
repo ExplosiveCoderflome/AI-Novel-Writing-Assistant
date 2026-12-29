@@ -500,6 +500,8 @@ export default {
   "storedImageAssetFileWasNotFound": "Stored image asset file was not found.",
   "storyModeNotFound": "Story mode not found.",
   "storyModesCanHaveUpToTwoLevels": "Story modes can have up to two levels.",
+  "styleBookOutputTruncated": "The model reached its output limit and the style was truncated. Please retry or raise the output limit.",
+  "styleBookOutputInvalid": "The model returned incomplete or invalid JSON for the writing style. Please retry.",
   "styleExtractionTaskCancelled": "Style extraction cancelled.",
   "styleExtractionTaskNotFound": "Style extraction task not found.",
   "suggestionNotFoundForThisDirection": "Suggestion not found for this direction.",

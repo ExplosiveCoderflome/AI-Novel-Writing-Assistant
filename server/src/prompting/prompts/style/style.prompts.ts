@@ -55,6 +55,7 @@ export interface StyleProfileExtractionPromptInput {
 }
 
 export interface StyleProfileFromBookAnalysisPromptInput {
+  compactRetry?: boolean;
   analysisTitle: string;
   name: string;
   sourceText: string;
@@ -566,6 +567,9 @@ export const styleProfileFromBookAnalysisPrompt: PromptAsset<
       `拆书分析标题：${input.analysisTitle}`,
       `写法名称：${input.name}`,
       "",
+      ...(input.compactRetry ? [
+        "精简重试：四维规则每维仅提炼 4–6 条核心规则，禁止大段重复铺陈，analysisMarkdown 精炼至 300 字内，确保在输出预算内完整闭合 JSON。",
+      ] : []),
       "拆书中的文风与技法：",
       input.sourceText,
     ].join("\n")),

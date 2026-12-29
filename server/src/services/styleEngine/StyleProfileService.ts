@@ -9,7 +9,10 @@ import type {
   StyleTemplate,
 } from "@ai-novel/shared/types/styleEngine";
 import { prisma } from "../../db/prisma";
+import { StructuredOutputError } from "../../llm/structuredOutput";
+import { AppError } from "../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { classifyResponseEvidence, emptyResponseEvidence } from "../../platform/llm/diagnostics/structuredEvidence";
 import {
   styleProfileAntiAiSelectionPrompt,
   styleProfileExtractionPrompt,
@@ -68,6 +71,29 @@ interface LlmInput {
   temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+}
+
+const RETRYABLE_BOOK_STYLE_CATEGORIES = new Set([
+  "output_budget_exhausted",
+  "malformed_json",
+  "incomplete_json",
+  "empty_response",
+]);
+const BLOCKED_BOOK_STYLE_REASONS = new Set(["cancelled", "network", "timeout", "rate_limited", "blocked"]);
+
+function retryableBookStyleOutput(error: unknown, signal?: AbortSignal): error is StructuredOutputError {
+  if (signal?.aborted
+    || !(error instanceof StructuredOutputError)
+    || !RETRYABLE_BOOK_STYLE_CATEGORIES.has(error.category)) {
+    return false;
+  }
+  const evidence = emptyResponseEvidence();
+  const reason = classifyResponseEvidence(evidence, error);
+  const response = error.diagnostics?.response;
+  return ![reason, response?.failureReason].some((value) => value && BLOCKED_BOOK_STYLE_REASONS.has(value))
+    && ![evidence.httpStatus, response?.httpStatus].some((status) => status != null && status >= 400)
+    && ![...evidence.errorChain, ...(response?.errorChain ?? [])].some((item) =>
+      item.name === "AbortError" || (item.status ?? 0) >= 400);
 }
 
 interface GeneratedStyleCorePayload {
@@ -512,17 +538,44 @@ export class StyleProfileService {
     },
     llmInput: LlmInput,
   ): Promise<GeneratedStyleCorePayload> {
-    const result = await runStructuredPrompt({
+    const temperature = llmInput.temperature ?? 0.5;
+    const extract = (compactRetry: boolean) => runStructuredPrompt({
       asset: styleProfileFromBookAnalysisPrompt,
-      promptInput,
+      promptInput: { ...promptInput, compactRetry },
       options: {
         provider: llmInput.provider ?? "deepseek",
         model: llmInput.model,
-        temperature: llmInput.temperature ?? 0.5,
+        temperature: compactRetry ? Math.min(temperature, 0.25) : temperature,
+        structuredTransportRetryCount: 0,
         timeoutMs: llmInput.timeoutMs,
         signal: llmInput.signal,
       },
     });
+    let result;
+    try {
+      result = await extract(false);
+    } catch (error) {
+      if (!retryableBookStyleOutput(error, llmInput.signal)) {
+        throw error;
+      }
+      try {
+        result = await extract(true);
+      } catch (retryError) {
+        if (!retryableBookStyleOutput(retryError, llmInput.signal)) {
+          throw retryError;
+        }
+        const truncated = retryError.category === "output_budget_exhausted";
+        const uiKey = truncated
+          ? "serviceErrors:styleBookOutputTruncated"
+          : "serviceErrors:styleBookOutputInvalid";
+        const message = truncated
+          ? "模型达到单次输出上限，写法被截断。请重试或调高输出上限。The model reached its output limit and the style was truncated. Please retry or raise the output limit."
+          : "模型返回的写法 JSON 不完整或格式有误，请重试。The model returned incomplete or invalid JSON for the writing style. Please retry.";
+        const appError = new AppError(message, 422, { uiMessage: { key: uiKey }, reason: retryError.category });
+        appError.cause = retryError;
+        throw appError;
+      }
+    }
     return this.normalizeGeneratedStyleCorePayload(result.output, promptInput.name);
   }
 

@@ -500,6 +500,8 @@ export default {
   "storedImageAssetFileWasNotFound": "找不到已保存的图片文件。",
   "storyModeNotFound": "流派模式不存在。",
   "storyModesCanHaveUpToTwoLevels": "流派模式树最多只支持两级结构。",
+  "styleBookOutputTruncated": "模型达到单次输出上限，写法被截断。请重试或调高输出上限。",
+  "styleBookOutputInvalid": "模型返回的写法 JSON 不完整或格式有误，请重试。",
   "styleExtractionTaskCancelled": "写法提取任务已取消。",
   "styleExtractionTaskNotFound": "找不到写法提取任务。",
   "suggestionNotFoundForThisDirection": "找不到这套方向的建议。",
