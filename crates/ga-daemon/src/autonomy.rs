@@ -132,6 +132,23 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("daily-web-kb-curator") {
+        store
+            .upsert_autonomy_target(
+                "daily-web-kb-curator",
+                "web_kb_curator",
+                &json!({
+                    "script": "scripts/ga_web_curator.py",
+                    "per_source": 6,
+                    "quiet_start_hour": 23,
+                    "quiet_end_hour": 8
+                })
+                .to_string(),
+                true,
+                86_400,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -247,7 +264,9 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
             if in_boot_grace && (t.kind == "machine_b_health" || t.kind == "ca_ts_evolve") {
                 continue;
             }
-            if t.last_run_unix == 0 && (t.kind == "cold_backup" || t.kind == "daily_brief") {
+            if t.last_run_unix == 0
+                && (t.kind == "cold_backup" || t.kind == "daily_brief" || t.kind == "web_kb_curator")
+            {
                 let _ = store.mark_target_run(&t.id, now, "scheduled", None);
                 continue;
             }
@@ -424,6 +443,59 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             };
             let _ = store.mark_target_run(&target.id, now, if sent { "sent" } else { "dry_or_offline" }, None);
             json!({"sent": sent, "digest": digest})
+        }
+        "web_kb_curator" => {
+            let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+            let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+            if !dry_run && is_quiet_hours(qs, qe) {
+                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                return Ok(json!({"deferred": true, "reason": "quiet_hours"}));
+            }
+            let script = state.repo_root.join(
+                cfg_val
+                    .get("script")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scripts/ga_web_curator.py"),
+            );
+            let per_source = cfg_val.get("per_source").and_then(|v| v.as_u64()).unwrap_or(6).clamp(1, 20);
+            let mut cmd = Command::new("python");
+            cmd.arg("-X")
+                .arg("utf8")
+                .arg(&script)
+                .arg("--per-source")
+                .arg(per_source.to_string())
+                .arg("--data-dir")
+                .arg(&state.data_dir);
+            if dry_run {
+                cmd.arg("--dry-run");
+            }
+            let out = cmd.output().map_err(|e| e.to_string())?;
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let parsed: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
+                json!({"ok": false, "exit_code": out.status.code(), "raw_tail": stdout.chars().rev().take(240).collect::<String>().chars().rev().collect::<String>()})
+            });
+            let added = parsed.get("added_total").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let status = if !ok { "error" } else if added > 0 { "ok" } else { "empty" };
+            let _ = store.mark_target_run(&target.id, now, status, None);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(target_id, "web_kb_curator_completed", "autonomy", parsed.clone());
+                }
+            }
+            if !dry_run && added > 0 && !is_quiet_hours(qs, qe) {
+                let by = parsed.get("added_by_source").cloned().unwrap_or_else(|| json!({}));
+                let msg = format!(
+                    "【每日知识库精选入库】新增 {added} 条\narXiv={} | HF={} | GitHub={} | X={}\n已自动分类至 xagent/kb 并完成本地 FTS5 索引同步。",
+                    by.get("arxiv").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("huggingface").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("github").and_then(|v| v.as_u64()).unwrap_or(0),
+                    by.get("x").and_then(|v| v.as_u64()).unwrap_or(0),
+                );
+                let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &msg, Some(&state.control_token), None);
+            }
+            parsed
         }
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
