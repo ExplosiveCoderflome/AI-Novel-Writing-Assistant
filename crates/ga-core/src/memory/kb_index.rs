@@ -79,7 +79,83 @@ impl LocalKbIndex {
             );
             ",
         )?;
+        // Idempotent v1.4 Knowledge-RSI utility telemetry columns.
+        let mut has_recall = false;
+        let mut has_admitted = false;
+        let mut has_last_ts = false;
+        {
+            let mut stmt = self.conn.prepare("PRAGMA table_info(kb_docs)")?;
+            let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            for c in cols.flatten() {
+                match c.as_str() {
+                    "recall_hits" => has_recall = true,
+                    "admitted_hits" => has_admitted = true,
+                    "last_recalled_unix" => has_last_ts = true,
+                    _ => {}
+                }
+            }
+        }
+        if !has_recall {
+            self.conn.execute("ALTER TABLE kb_docs ADD COLUMN recall_hits INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        if !has_admitted {
+            self.conn.execute("ALTER TABLE kb_docs ADD COLUMN admitted_hits INTEGER NOT NULL DEFAULT 0", [])?;
+        }
+        if !has_last_ts {
+            self.conn.execute("ALTER TABLE kb_docs ADD COLUMN last_recalled_unix INTEGER NOT NULL DEFAULT 0", [])?;
+        }
         Ok(())
+    }
+
+    /// Record implicit retrieval utility for Knowledge-RSI (v1.4 Gear 1).
+    pub fn record_recall_hit(&self, rel_path: &str, admitted: bool) -> Result<(), MemoryError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let adm_inc: i64 = if admitted { 1 } else { 0 };
+        self.conn.execute(
+            "UPDATE kb_docs
+             SET recall_hits = recall_hits + 1,
+                 admitted_hits = admitted_hits + ?1,
+                 last_recalled_unix = ?2
+             WHERE rel_path = ?3",
+            params![adm_inc, now, rel_path],
+        )?;
+        Ok(())
+    }
+
+    /// Summarize KB retrieval utility for `GET /kb/utility` and weekly Knowledge-RSI.
+    pub fn utility_summary(&self, limit: usize) -> Result<serde_json::Value, MemoryError> {
+        let (total_recall, total_admitted): (i64, i64) = self.conn.query_row(
+            "SELECT COALESCE(SUM(recall_hits), 0), COALESCE(SUM(admitted_hits), 0) FROM kb_docs",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let cap = limit.clamp(1, 50) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT rel_path, title, category, recall_hits, admitted_hits
+             FROM kb_docs WHERE recall_hits > 0
+             ORDER BY admitted_hits DESC, recall_hits DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![cap], |r| {
+            Ok(serde_json::json!({
+                "rel_path": r.get::<_, String>(0)?,
+                "title": r.get::<_, String>(1)?,
+                "category": r.get::<_, String>(2)?,
+                "recall_hits": r.get::<_, i64>(3)?,
+                "admitted_hits": r.get::<_, i64>(4)?,
+            }))
+        })?;
+        let mut top = Vec::new();
+        for r in rows {
+            top.push(r?);
+        }
+        Ok(serde_json::json!({
+            "total_recall_hits": total_recall,
+            "total_admitted_hits": total_admitted,
+            "top_recalled": top,
+        }))
     }
 
     /// Incrementally index all `.md` files beneath `root_dir` into SQLite FTS5.
@@ -452,6 +528,25 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM kb_docs", [], |r| r.get(0))
             .unwrap();
         assert_eq!(total_rows, 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn kb_index_tracks_recall_and_admitted_hits() {
+        let root = std::env::temp_dir().join(format!("ga_kb_util_{}", Uuid::new_v4()));
+        let cat = root.join("Categories").join("Agents");
+        fs::create_dir_all(&cat).unwrap();
+        fs::write(cat.join("rsi.md"), "---\ntitle: RSIBench\ncategory: Agents\n---\n\nHarness RSI eval.\n").unwrap();
+        let idx = LocalKbIndex::open(&root.join("kb_index.sqlite")).unwrap();
+        idx.sync_markdown_root(&root).unwrap();
+        let hits = idx.search("RSIBench", 3).unwrap();
+        assert_eq!(hits.len(), 1);
+        idx.record_recall_hit(&hits[0].rel_path, true).unwrap();
+        idx.record_recall_hit(&hits[0].rel_path, false).unwrap();
+        let summary = idx.utility_summary(5).unwrap();
+        assert_eq!(summary["total_recall_hits"], 2);
+        assert_eq!(summary["total_admitted_hits"], 1);
+        assert_eq!(summary["top_recalled"].as_array().unwrap().len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
 }

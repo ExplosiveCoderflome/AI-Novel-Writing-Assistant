@@ -108,6 +108,7 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 	var mu sync.Mutex
 	var tgMethods []string
 	var decided []string
+	var kbVotes []string
 
 	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -120,6 +121,13 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 			decided = append(decided, body["gate_id"].(string)+":"+body["decision"].(string))
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"resolved":true}`))
+		case "/kb/feedback":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			kbVotes = append(kbVotes, body["item_id"].(string)+":"+body["vote"].(string))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"saved":true}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -168,6 +176,23 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("owner callback failed: %v", err)
 	}
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 3,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-kb",
+			From:    User{ID: 42},
+			Message: &Message{MessageID: 11, Chat: Chat{ID: 42}, Text: "每日精选"},
+			Data:    "kb:up:batch-123",
+		},
+	}); err != nil {
+		t.Fatalf("kb callback failed: %v", err)
+	}
+	mu.Lock()
+	if len(kbVotes) != 1 || kbVotes[0] != "batch-123:up" {
+		mu.Unlock()
+		t.Fatalf("expected kb vote batch-123:up, got %v", kbVotes)
+	}
+	mu.Unlock()
 
 	// 3. Owner demo:ack callback updates the demo card in place without touching gates.
 	if _, _, err := cli.HandleUpdate(Update{
