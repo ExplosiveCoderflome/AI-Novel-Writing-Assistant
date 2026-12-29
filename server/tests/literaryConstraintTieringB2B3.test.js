@@ -1,5 +1,6 @@
 "use strict";
 
+require("../scripts/testing/sqlite-preload.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -30,6 +31,7 @@ const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapter
 const { chapterAcceptanceAssessmentPrompt } = require("../dist/prompting/prompts/novel/chapterAcceptance.prompts.js");
 const { chapterPatchRepairPrompt } = require("../dist/prompting/prompts/novel/chapterPatchRepair.prompts.js");
 const { chapterRepairPrompt } = require("../dist/prompting/prompts/novel/review.prompts.js");
+const { activeProseLookupPrompt } = require("../dist/prompting/prompts/novel/context/activeProseLookup.prompts.js");
 const { preparePromptExecution } = require("../dist/prompting/execution/preparePrompt.js");
 const { executeLiveCommand } = require("../scripts/writing-eval/live.cjs");
 const { parseLiveCliArgs } = require("../scripts/writing-eval/lib/live/manifest.cjs");
@@ -175,11 +177,15 @@ function renderMessageText(messages) {
 test("Stage 3.1.1 & 3.2.3: provenance tiering & strict author preference scope isolation (no unconfirmed/expired/cross-chapter/cross-character leak)", () => {
   const prefResult = filterScopedAuthorPreferencesForChapter({
     currentChapterOrder: 6,
+    currentVolumeOrder: 2,
     participantCharacterIds: ["char-xu", "char-cheng"],
     chapterSceneTags: ["rain_eaves"],
     preferences: [
       { id: "p-book", text: "全书克制白描，禁止直白心理解释", scope: "book", status: "confirmed" },
       { id: "p-book-excepted", text: "全书每章必有轻松调侃", scope: "book", status: "confirmed", exceptedChapterOrders: [6] },
+      { id: "p-vol-ok", text: "第二卷放慢抒情节奏", scope: "volume", status: "confirmed", targetVolumeOrder: 2 },
+      { id: "p-vol-leak", text: "第一卷保持紧凑悬念", scope: "volume", status: "confirmed", targetVolumeOrder: 1 },
+      { id: "p-vol-missing", text: "缺少卷号的卷级偏好", scope: "volume", status: "confirmed" },
       { id: "p-ch6-ok", text: "第6章保持檐下安静留白", scope: "once", status: "confirmed", targetChapterOrder: 6 },
       { id: "p-ch4-leak", text: "第4章临时加快节奏", scope: "once", status: "confirmed", targetChapterOrder: 4 },
       { id: "p-char-ok", text: "许知微说话克制留三分", scope: "character", status: "confirmed", targetCharacterId: "char-xu" },
@@ -195,10 +201,12 @@ test("Stage 3.1.1 & 3.2.3: provenance tiering & strict author preference scope i
 
   assert.deepEqual(
     prefResult.effective.map((p) => p.id),
-    ["p-book", "p-ch6-ok", "p-char-ok", "p-scene-ok"],
+    ["p-book", "p-vol-ok", "p-ch6-ok", "p-char-ok", "p-scene-ok"],
   );
   const droppedById = Object.fromEntries(prefResult.dropped.map((d) => [d.id, d.reason]));
   assert.equal(droppedById["p-book-excepted"], "author_chapter_exception");
+  assert.equal(droppedById["p-vol-leak"], "out_of_volume_scope");
+  assert.equal(droppedById["p-vol-missing"], "out_of_volume_scope");
   assert.equal(droppedById["p-ch4-leak"], "out_of_chapter_scope");
   assert.equal(droppedById["p-char-leak"], "out_of_character_scope");
   assert.equal(droppedById["p-scene-leak"], "out_of_scene_scope");
@@ -206,6 +214,11 @@ test("Stage 3.1.1 & 3.2.3: provenance tiering & strict author preference scope i
   assert.equal(droppedById["p-candidate"], "unconfirmed_or_inferred");
   assert.equal(droppedById["p-revoked"], "revoked");
   assert.equal(droppedById["p-expired"], "expired");
+
+  // Defensive preview check: activeProseLookupPrompt.render({}) must not throw when Prompt Workbench passes partial/empty preview input.
+  const emptyPreviewMessages = activeProseLookupPrompt.render({}, { blocks: [] });
+  assert.equal(emptyPreviewMessages.length, 2);
+  assert.match(renderMessageText(emptyPreviewMessages), /示例章节/);
 
   const ledger = classifyTieredChapterConstraints({
     writeContext: makeSampleWriteContext(),
@@ -461,11 +474,9 @@ test("Stage 3.2 end-to-end (local double): runs B1 vs B2 vs B3 on real native V2
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-stage3-b2b3-"));
   const outDir = path.join(tempRoot, "run-out");
   const prevRag = process.env.RAG_ENABLED;
-  const prevDbUrl = process.env.DATABASE_URL;
   process.env.RAG_ENABLED = "false";
-  const databaseUrl = initializeTemporarySqliteDatabase(tempRoot, "stage3-b2b3.sqlite", { autoCleanup: false });
+  const databaseUrl = process.env.DATABASE_URL;
   assertIsolatedTempDatabaseUrl(databaseUrl);
-  process.env.DATABASE_URL = databaseUrl;
 
   const { prisma } = require("../dist/db/prisma.js");
   const origResolveModel = route.resolveModel;
@@ -505,8 +516,6 @@ test("Stage 3.2 end-to-end (local double): runs B1 vs B2 vs B3 on real native V2
     }
     if (prevRag === undefined) delete process.env.RAG_ENABLED;
     else process.env.RAG_ENABLED = prevRag;
-    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = prevDbUrl;
     await prisma.$disconnect().catch(() => {});
     try { fs.rmSync(tempRoot, { recursive: true, force: true }); } catch {}
   });
@@ -619,6 +628,7 @@ test("Stage 3.2 end-to-end (local double): runs B1 vs B2 vs B3 on real native V2
   assert.match(capturedWriterPrompts[1], /reader_experience 属于可选读感参考/);
   assert.match(capturedWriterPrompts[2], /三级创作约束台账/);
   assert.match(capturedWriterPrompts[2], /2a\. 严格遵守三级约束优先级/);
+  assert.match(capturedWriterPrompts[2], /2b\. 【冲突仲裁提醒】/);
   assert.match(capturedAcceptPrompts[1], /reader_experience 属于可选读感建议（optional）/);
   assert.match(capturedAcceptPrompts[2], /17a\. 三级约束统一验收准则/);
 

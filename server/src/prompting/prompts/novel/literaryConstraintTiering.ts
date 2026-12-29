@@ -75,6 +75,7 @@ export interface ScopedAuthorPreferenceRecord {
   scope: "book" | "volume" | "chapter" | "once" | "scene" | "character";
   status: "confirmed" | "candidate" | "inferred" | "revoked" | "expired";
   source?: string;
+  targetVolumeOrder?: number | null;
   targetChapterOrder?: number | null;
   targetCharacterId?: string | null;
   targetSceneTag?: string | null;
@@ -91,6 +92,7 @@ export interface DroppedPreferenceAudit {
     | "revoked"
     | "expired"
     | "author_chapter_exception"
+    | "out_of_volume_scope"
     | "out_of_chapter_scope"
     | "out_of_character_scope"
     | "out_of_scene_scope";
@@ -103,6 +105,7 @@ export interface DroppedPreferenceAudit {
 export function filterScopedAuthorPreferencesForChapter(input: {
   preferences: ReadonlyArray<ScopedAuthorPreferenceRecord>;
   currentChapterOrder: number;
+  currentVolumeOrder?: number | null;
   participantCharacterIds?: ReadonlyArray<string>;
   chapterSceneTags?: ReadonlyArray<string>;
 }): {
@@ -137,6 +140,16 @@ export function filterScopedAuthorPreferencesForChapter(input: {
     if (Array.isArray(pref.exceptedChapterOrders) && pref.exceptedChapterOrders.includes(input.currentChapterOrder)) {
       dropped.push({ id: pref.id, text: pref.text, scope: pref.scope, reason: "author_chapter_exception" });
       continue;
+    }
+    if (pref.scope === "volume") {
+      if (
+        typeof pref.targetVolumeOrder !== "number"
+        || typeof input.currentVolumeOrder !== "number"
+        || pref.targetVolumeOrder !== input.currentVolumeOrder
+      ) {
+        dropped.push({ id: pref.id, text: pref.text, scope: pref.scope, reason: "out_of_volume_scope" });
+        continue;
+      }
     }
     if (pref.scope === "once" || pref.scope === "chapter") {
       if (pref.targetChapterOrder !== input.currentChapterOrder) {
@@ -208,6 +221,7 @@ export function classifyTieredChapterConstraints(input: {
   >;
   customEndingHookPreference?: string | null;
   scopedAuthorPreferences?: ReadonlyArray<ScopedAuthorPreferenceRecord>;
+  currentVolumeOrder?: number | null;
   participantCharacterIds?: ReadonlyArray<string>;
   chapterSceneTags?: ReadonlyArray<string>;
   existingTieredConstraints?: ReadonlyArray<TieredCreativeConstraint>;
@@ -290,6 +304,7 @@ export function classifyTieredChapterConstraints(input: {
   const prefFilter = filterScopedAuthorPreferencesForChapter({
     preferences: input.scopedAuthorPreferences ?? [],
     currentChapterOrder: ctx.chapterMission.chapterOrder,
+    currentVolumeOrder: input.currentVolumeOrder,
     participantCharacterIds: input.participantCharacterIds,
     chapterSceneTags: input.chapterSceneTags,
   });

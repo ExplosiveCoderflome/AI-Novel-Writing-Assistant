@@ -5,6 +5,7 @@ import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
 import {
   DEFAULT_WRITER_ENDING_HOOK_PREFERENCE,
+  isCustomEndingHookPreference,
   resolveWriterCoreEndingConstraintLine,
   resolveWriterEndingHookSelfCheckLine,
 } from "./endingHookPreference";
@@ -286,6 +287,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         resolveWriterCoreEndingConstraintLine(endingHook),
         ...(unifiedTiering ? [
           "2a. 严格遵守三级约束优先级：硬底线（hard：已发生事实、人物认知边界、作者明确禁区、已确认偏好）> 本章任务（mission：obligation contract 与已确认章末要求）> 可选建议（optional：通用商业节奏、默认模板钩子与阻力提示）。材料送达不等于内容必须硬写进正文；扩写补写与自定义补充约束均不得重新制造已解除的可选义务。",
+          ...(isCustomEndingHookPreference(endingHook) ? [
+            "2b. 【冲突仲裁提醒】当前同时存在已生效作者章末偏好与本章明确任务：若两者可直接兼容（例如完成必达动作后以克制余味收束），须同时满足；若存在直接互斥，严禁静默删减必达主事件，须优先保留硬底线并由验收环节交还作者裁决。",
+          ] : []),
         ] : []),
         "3. obligation contract 中的 must hit now、required payoff touches、required character appearances、required goal changes 都是本章必达项，必须在正文中让读者可见。",
       "4. character_hard_facts 是不可违背的人物硬事实，角色身份、阵营、立场、境界/战力、当前位置和可出场状态不得写反。",

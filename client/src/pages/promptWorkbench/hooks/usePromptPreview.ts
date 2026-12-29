@@ -185,6 +185,28 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.chapter.direct_baseline_writer") {
+    return {
+      novelTitle: previewNovel?.title || "示例小说",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "示例章节",
+      targetWordCount: previewChapter?.targetWordCount ?? 3000,
+      chapterBrief: previewChapter?.expectation?.trim() || "沿当前人物状态与场景自然推进本章事件。",
+      previousChapterTail: "上一章末尾，主角在门外听见脚步声渐渐远去。",
+    };
+  }
+
+  if (prompt.id === "novel.context.active_prose_lookup") {
+    return {
+      chapterOrder: previewChapter?.order ?? 12,
+      chapterTitle: previewChapter?.title || "示例章节",
+      chapterObjective: previewChapter?.expectation?.trim() || "主角核对早年留下的旧物件并判断线索真伪。",
+      knownParticipantNames: ["主角", "配角"],
+      existingExcerptSummaries: ["第 1 章：主角在箱底藏下一枚带缺口的旧铜钥匙。"],
+      maxRequests: 2,
+    };
+  }
+
   if (prompt.id === "novel.short_story.segment.write") {
     return {
       originalIdea: "一个能听见谎言的女孩，遇见唯一无法判断真假的人。",

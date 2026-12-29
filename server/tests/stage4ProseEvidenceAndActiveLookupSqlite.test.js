@@ -1,5 +1,6 @@
 "use strict";
 
+require("../scripts/testing/sqlite-preload.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
