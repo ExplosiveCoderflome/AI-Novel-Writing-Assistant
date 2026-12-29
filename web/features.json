@@ -1,0 +1,741 @@
+{
+  "schema_version": 1,
+  "version": "v1.5.6",
+  "updated_at": "2026-12-29",
+  "categories": [
+    {
+      "id": "brain",
+      "name": "Daily Chat, Privacy & AI Brain",
+      "name_zh": "日常对话与隐私大脑",
+      "order": 1
+    },
+    {
+      "id": "security",
+      "name": "Aegis PC & AI Security Shield",
+      "name_zh": "电脑与 AI 安全防护",
+      "order": 2
+    },
+    {
+      "id": "memory",
+      "name": "Memory & Personal Knowledge Base",
+      "name_zh": "长期记忆与知识库",
+      "order": 3
+    },
+    {
+      "id": "knowledge",
+      "name": "Daily Reading & Knowledge-RSI",
+      "name_zh": "自动读书与知识进化",
+      "order": 4
+    },
+    {
+      "id": "control",
+      "name": "Always-On Control & Emergency Stop",
+      "name_zh": "常驻托管与急停控制",
+      "order": 5
+    },
+    {
+      "id": "backup",
+      "name": "Constitutional Walls, Audit & Cold Backup",
+      "name_zh": "安全底线、审计与加密冷备",
+      "order": 6
+    },
+    {
+      "id": "evolution",
+      "name": "Autonomous Evolution & Remote Node",
+      "name_zh": "自主进化与 B 机联动",
+      "order": 7
+    },
+    {
+      "id": "standby",
+      "name": "Self-Verification & Opt-In Channels",
+      "name_zh": "红队自检与待开启通道",
+      "order": 8
+    }
+  ],
+  "features": [
+    {
+      "id": "lane-b-privacy-chat",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.0",
+      "name": "Lane B Privacy-Stripped Online Brain",
+      "name_zh": "脱敏在线聪明大脑（日常聊天默认）",
+      "summary": "Automatically masks personal info, internal company terms, and local file paths via Presidio NER, Aho-Corasick, and a Pass-2 consistency sweep before sending prompts to agy.EXE (with claude/codex failover), then restores real values locally.",
+      "summary_zh": "你平时发消息时，自动先把人名、内部词、本地路径替换成假代号，再发给云端聪明模型思考，答复回来后在本地还原，避免隐私外泄。",
+      "how_to_use": "Send any normal message in Telegram, or POST /relay with X-GA-Token.",
+      "how_to_use_zh": "直接在 Telegram 给机器人打字聊天即可（默认走脱敏通道）。",
+      "triggers": [
+        "Telegram natural chat",
+        "POST /relay",
+        "ga-cli relay"
+      ],
+      "endpoints": [
+        "POST /relay"
+      ],
+      "files": [
+        "crates/ga-daemon/src/privacy_relay.rs",
+        "crates/ga-core/src/privacy/scanner.rs",
+        "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "lane-c-local-4090",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.2",
+      "name": "Lane C Pure-Local RTX 4090 Mode",
+      "name_zh": "纯本地保密模式（不出网）",
+      "summary": "Routes confidential prompts strictly to local Ollama (gemma4:e4b on RTX 4090) through a compact AnchorCard with zero outbound internet traffic.",
+      "summary_zh": "机密内容完全不上网，只用你自己电脑里的 RTX 4090 显卡和本地模型来回答。",
+      "how_to_use": "Prefix your message with '纯本地:' or 'local:', or pass force_local=true / sensitivity=corp_confidential to POST /relay.",
+      "how_to_use_zh": "在消息开头加上「纯本地:」或「local:」，比如：纯本地: 帮我总结这段内部笔记。",
+      "triggers": [
+        "纯本地:",
+        "local:",
+        "force_local=true"
+      ],
+      "endpoints": [
+        "POST /relay"
+      ],
+      "files": [
+        "crates/ga-daemon/src/lane_c.rs",
+        "crates/ga-daemon/src/model_adapter.rs"
+      ]
+    },
+    {
+      "id": "context-runtime-skills",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.3",
+      "name": "Context Runtime, Multi-Turn Threads & Skill Loader",
+      "name_zh": "多轮记忆上下文与技能按需加载",
+      "summary": "Unifies prompt assembly with ContextManager/ContextFrame (byte-stable prefix caching, P0-P3 retention), thread_id multi-turn memory, TaskStateCard checkpoints, and L0/L1/L2 progressive skill loading.",
+      "summary_zh": "聊天能记住前后文，长任务会自动存进度卡不怕中断；专业技能只在需要时按需加载，不浪费窗口、不乱忘关键要求。",
+      "how_to_use": "Works automatically in Telegram (per thread/reply) and /relay; inspect active task cards via GET /tasks in the Control Room.",
+      "how_to_use_zh": "日常对话自动生效；想看当前任务进度卡，打开本地控制台查看 Task State Cards 面板。",
+      "triggers": [
+        "Automatic on every chat",
+        "GET /tasks",
+        "GET /metrics/summary"
+      ],
+      "endpoints": [
+        "GET /tasks",
+        "GET /metrics/summary"
+      ],
+      "files": [
+        "crates/ga-daemon/src/context_manager.rs",
+        "crates/ga-core/src/context.rs",
+        "crates/ga-daemon/src/prompt_cache.rs"
+      ]
+    },
+    {
+      "id": "gpu-vram-governor",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.0",
+      "name": "RTX 4090 VRAM Governor",
+      "name_zh": "显卡显存管家（一键腾显存）",
+      "summary": "Monitors RTX 4090 VRAM and utilization against the 22 GB safety cap and can unload resident Ollama models on demand when you game or run heavy local apps.",
+      "summary_zh": "随时看 RTX 4090 显存用了多少；你要打游戏或跑大软件时，可以一键让后台模型让出显存。",
+      "how_to_use": "Send /gpu in Telegram, or click 'Yield 4090' in the Web Control Room (POST /telemetry/mode with mode=Stop).",
+      "how_to_use_zh": "在 Telegram 发 /gpu 查看显存；在本地控制台点 Yield 4090 一键释放显存。",
+      "triggers": [
+        "/gpu",
+        "Web UI: Yield 4090",
+        "POST /telemetry/mode"
+      ],
+      "endpoints": [
+        "GET /gpu",
+        "POST /telemetry/mode"
+      ],
+      "files": [
+        "crates/ga-daemon/src/gpu_governor.rs"
+      ]
+    },
+    {
+      "id": "aegis-posture-firewall",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.0",
+      "name": "Aegis Host Posture & Firewall Audit",
+      "name_zh": "电脑安全体检与防火墙加固",
+      "summary": "Scores Windows Defender, Firewall profiles, persistence hooks, and exposed inbound ports (11434, 3389, 445). Ships with a reviewable dry-run/apply/rollback firewall hardening script.",
+      "summary_zh": "检查 Windows Defender、防火墙、开机自启项和高危端口是否暴露，给出 0–100 安全评分（当前已加固到 100/100），并提供可回滚的防火墙收紧脚本。",
+      "how_to_use": "Send /security or '安全体检' in Telegram, click 'Run Security Scan' in the Control Room, or run scripts/aegis_harden_firewall.ps1 -DryRun.",
+      "how_to_use_zh": "在 Telegram 发 /security 或「安全体检」；在控制台点 Run Security Scan 重新扫描。",
+      "triggers": [
+        "/security",
+        "安全体检",
+        "安全状态",
+        "Web UI: Run Security Scan"
+      ],
+      "endpoints": [
+        "GET /security/status",
+        "POST /security/scan"
+      ],
+      "files": [
+        "crates/ga-daemon/src/security_ops.rs",
+        "crates/ga-daemon/src/security_probes.rs",
+        "scripts/aegis_harden_firewall.ps1"
+      ]
+    },
+    {
+      "id": "aegis-outbound-edr",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.0",
+      "name": "Outbound & DNS-Tunnel Guard (EDR-Lite)",
+      "name_zh": "可疑外连监控与一键冻结进程",
+      "summary": "Watches outbound connections against 1,870+ live public C2 IPs (Feodo + Emerging Threats) and detects high-entropy DNS tunneling. Uses graded NtSuspendProcess freeze-first with trusted-path filtering and High/Critical-only Telegram alerts.",
+      "summary_zh": "盯着电脑往外连的陌生可疑地址（内置 1870+ 公开黑客控制服务器 IP 黑名单）和异常 DNS 偷数据；真遇到高危时才推送 Telegram，点按钮就能冻结/解冻/加白。",
+      "how_to_use": "Automatic in background. Tap Freeze/Resume/Allow/Dismiss buttons on High/Critical Telegram alerts or in the Control Room.",
+      "how_to_use_zh": "后台自动盯着，平时不吵你；真有高危外连会在 Telegram 弹卡片，直接点「冻结进程 / 加白 / 忽略」。",
+      "triggers": [
+        "Automatic background sentinel",
+        "Telegram 1-tap sec:* buttons",
+        "POST /security/action"
+      ],
+      "endpoints": [
+        "POST /security/action",
+        "GET /security/status"
+      ],
+      "files": [
+        "crates/ga-daemon/src/security_sentinel.rs",
+        "crates/ga-daemon/src/security_win32.rs",
+        "crates/ga-core/src/security/rules.rs"
+      ]
+    },
+    {
+      "id": "aegis-canaries-clipboard",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.0",
+      "name": "Honey-Token Canaries & 60s Clipboard Guard",
+      "name_zh": "假密钥蜜罐诱饵与剪贴板防偷窥",
+      "summary": "Plants realistic decoy credential files (monitored via NTFS atime read-access jumps) plus real-key watches, and automatically clears secret-like clipboard content after 60 seconds using SHA-256 tracking.",
+      "summary_zh": "放了几个像真密码一样的假诱饵文件，一旦有程序偷读立刻报警；同时你复制了密码/密钥超过 60 秒会自动帮你清空剪贴板，防止别的软件偷走。",
+      "how_to_use": "Automatic. Click 'Pause/Resume Clipboard (15m)' in the Control Room if you temporarily need a longer copy window.",
+      "how_to_use_zh": "全自动运行。如果偶尔需要多留一会儿剪贴板，在控制台点 Pause/Resume Clipboard (15m) 暂停 15 分钟。",
+      "triggers": [
+        "Automatic background guard",
+        "Web UI: Pause/Resume Clipboard (15m)"
+      ],
+      "endpoints": [
+        "GET /security/status",
+        "POST /security/action"
+      ],
+      "files": [
+        "crates/ga-daemon/src/security_sentinel.rs",
+        "crates/ga-daemon/src/security_probes.rs"
+      ]
+    },
+    {
+      "id": "aegis-download-scanner",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.0",
+      "name": "Downloads Malware & Prompt-Injection Scanner",
+      "name_zh": "下载文件查毒与隐藏指令检测",
+      "summary": "Checks downloaded files for Mark-of-the-Web (MOTW), Authenticode signatures, Windows Defender MpCmdRun.exe scan verdicts, and invisible Unicode prompt-injection payloads.",
+      "summary_zh": "自动扫描你下载的文件是不是来路不明、有没有病毒木马，还能揪出藏在文本里骗 AI 干坏事的“隐形字符”。",
+      "how_to_use": "Runs automatically on monitored Downloads; scan any specific file on demand via POST /security/scan-file.",
+      "how_to_use_zh": "后台自动盯着下载目录；也可以通过接口指定某个文件立刻单独扫描。",
+      "triggers": [
+        "Automatic Downloads watcher",
+        "POST /security/scan-file"
+      ],
+      "endpoints": [
+        "POST /security/scan-file"
+      ],
+      "files": [
+        "crates/ga-daemon/src/security_probes.rs",
+        "crates/ga-daemon/src/security_win32.rs",
+        "crates/ga-core/src/security/mod.rs"
+      ]
+    },
+    {
+      "id": "aegis-proxy-sandbox",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.1",
+      "name": "Secretless L7 Credential Proxy & Win32 Sandbox",
+      "name_zh": "本地免密代理与脚本隔离沙盒",
+      "summary": "Local reverse gateway and CONNECT firewall on 127.0.0.1:18793 with RFC 8707 audience-bound placeholders, SSRF/DNS-exfil blocking, and outbound body DLP. Pairs with a hardened Win32 Job Object sandbox (clipboard read isolation, env scrub, memory/process caps) that also wraps internal Python workers.",
+      "summary_zh": "给脚本和工具建了一个“保险盒”：真密码不交给脚本，走本地代理按目标网站代填并拦住偷发数据；后台 Python 脚本运行在隔离沙盒里，读不到你的剪贴板也拿不到密码环境变量。",
+      "how_to_use": "Runs automatically on 127.0.0.1:18793 and wraps daemon Python workers. Bind placeholders via POST /security/proxy/bind or run isolated commands via POST /security/sandbox/run.",
+      "how_to_use_zh": "后台自动守护 18793 端口并隔离内部脚本；无需手动操作，状态可在控制台 Aegis 面板查看。",
+      "triggers": [
+        "127.0.0.1:18793",
+        "POST /security/proxy/bind",
+        "POST /security/sandbox/run"
+      ],
+      "endpoints": [
+        "GET /security/proxy/status",
+        "POST /security/proxy/bind",
+        "POST /security/sandbox/run"
+      ],
+      "files": [
+        "crates/ga-daemon/src/secretless_proxy.rs",
+        "crates/ga-daemon/src/security_sandbox.rs",
+        "crates/ga-core/src/security/proxy_rules.rs"
+      ]
+    },
+    {
+      "id": "aegis-supplychain-rsi",
+      "category": "security",
+      "status": "active",
+      "since": "v1.5.2",
+      "name": "Supply-Chain Audit & Security-RSI Loop",
+      "name_zh": "软件供应链体检与安全规则自动进化",
+      "summary": "Scans Rust Cargo.lock, Go go.mod, Python venvs against live OSV.dev (separating MAL-* malware from CVEs) plus optional Trivy and Skills/MCP audits. Weekly Security-RSI hot-reloads verified IOC feeds gated by the 20/20 atomic red-team suite and writes a weekly digest.",
+      "summary_zh": "每天检查项目用到的开源包、插件和技能有没有恶意投毒或高危漏洞；每周自动更新黑名单并先通过 20/20 红队自测，确认不误伤正常软件才生效。",
+      "how_to_use": "Runs automatically on schedule (daily-supply-chain-guard, weekly-security-rsi), or click 'Supply-Chain Scan' in the Control Room.",
+      "how_to_use_zh": "每天和每周自动跑；想马上查一次，在控制台点 Supply-Chain Scan。",
+      "triggers": [
+        "daily-supply-chain-guard",
+        "weekly-security-rsi",
+        "Web UI: Supply-Chain Scan"
+      ],
+      "endpoints": [
+        "GET /security/supply-chain/status",
+        "POST /security/supply-chain/scan",
+        "POST /security/rsi/run"
+      ],
+      "files": [
+        "scripts/ga_supply_chain_guard.py",
+        "scripts/ga_security_rsi.py",
+        "eval/security_atomic_redteam.py"
+      ]
+    },
+    {
+      "id": "l2-memory-profile",
+      "category": "memory",
+      "status": "active",
+      "since": "v1.1",
+      "name": "L2 Cognitive Profile & Append-Only Lessons",
+      "name_zh": "个人习惯画像与永久经验本",
+      "summary": "Stores owner preferences, durable lessons learned from past corrections, and lossless conversation history inside memory.sqlite (append-only, zero deletion).",
+      "summary_zh": "记住你的偏好、说过的话、踩过的坑和纠错经验，以后遇到同类事不再犯重复错误，而且只增不删。",
+      "how_to_use": "Send /profile to see counts, /remember key=value to save a preference, or /remember <rule> to save a lesson.",
+      "how_to_use_zh": "Telegram 发 /profile 看数量；发 /remember 偏好=值 或 /remember 一条经验规则 即可永久记住。",
+      "triggers": [
+        "/profile",
+        "/remember",
+        "ga-cli memory"
+      ],
+      "endpoints": [
+        "GET /memory/profile",
+        "POST /memory/remember"
+      ],
+      "files": [
+        "crates/ga-core/src/memory/mod.rs",
+        "crates/ga-core/src/memory/lessons.rs"
+      ]
+    },
+    {
+      "id": "xagent-hybrid-search",
+      "category": "memory",
+      "status": "active",
+      "since": "v1.1",
+      "name": "Hybrid xagent KB Search (FTS5 + Vectors)",
+      "name_zh": "本地 xagent 知识库秒搜（关键词+语义）",
+      "summary": "Incrementally indexes C:\\Users\\lilin\\xagent\\kb (4,800+ notes) into kb_index.sqlite using SQLite FTS5 plus optional embeddinggemma-2 RRF hybrid reranking.",
+      "summary_zh": "把你本地 4800+ 篇 xagent 笔记建成索引，按关键词和语义混合检索，平时聊天和查资料都会自动引用。",
+      "how_to_use": "Send /recall <keyword> in Telegram, use the 'L2 Recall Search' box in the Control Room, or run ga-cli kb-query.",
+      "how_to_use_zh": "Telegram 发 /recall 关键词（例如 /recall harness）；或在本地控制台搜 L2 Recall Search。",
+      "triggers": [
+        "/recall",
+        "Web UI: L2 Recall Search",
+        "ga-cli kb-query"
+      ],
+      "endpoints": [
+        "GET /memory/recall"
+      ],
+      "files": [
+        "crates/ga-core/src/memory/kb_index.rs",
+        "crates/ga-daemon/src/ipc_v11.rs"
+      ]
+    },
+    {
+      "id": "nightly-memory-maint",
+      "category": "memory",
+      "status": "active",
+      "since": "v1.2",
+      "name": "Nightly Memory Maintenance",
+      "name_zh": "每晚自动整理记忆与同步笔记",
+      "summary": "Runs every 12 hours to consolidate duplicate lessons, decay stale hot items, and incrementally re-index new xagent markdown notes.",
+      "summary_zh": "每 12 小时自动整理重复经验、归档过期临时记忆，并把新存入 xagent 的笔记补进搜索索引。",
+      "how_to_use": "Runs automatically on schedule (nightly-memory-maintenance); trigger manually via /autonomy run nightly-memory-maintenance.",
+      "how_to_use_zh": "全自动定时运行；想立刻跑一次可在 Telegram 发 /autonomy run nightly-memory-maintenance。",
+      "triggers": [
+        "nightly-memory-maintenance",
+        "/autonomy run nightly-memory-maintenance"
+      ],
+      "endpoints": [
+        "POST /autonomy/trigger"
+      ],
+      "files": [
+        "crates/ga-daemon/src/autonomy.rs",
+        "crates/ga-core/src/memory/lessons.rs"
+      ]
+    },
+    {
+      "id": "four-source-web-curator",
+      "category": "knowledge",
+      "status": "active",
+      "since": "v1.4",
+      "name": "4-Source Daily Web Curator",
+      "name_zh": "每天自动刷 4 大高质量网站并提炼笔记",
+      "summary": "Fetches fresh content daily from arXiv, Hugging Face, GitHub, and x.com (via bg-feeds), distills summaries locally with RTX 4090 gemma4:e4b, and files structured notes into xagent\\kb.",
+      "summary_zh": "每天自动帮你看 arXiv 论文、Hugging Face、GitHub 和 x.com 的好内容，用本地 4090 模型总结分类后存进你的 xagent 知识库。",
+      "how_to_use": "Runs automatically (daily-web-kb-curator), or trigger manually with /autonomy run daily-web-kb-curator.",
+      "how_to_use_zh": "每天自动运行；想提前刷新一次，在 Telegram 发 /autonomy run daily-web-kb-curator。",
+      "triggers": [
+        "daily-web-kb-curator",
+        "/autonomy run daily-web-kb-curator"
+      ],
+      "endpoints": [
+        "POST /autonomy/trigger"
+      ],
+      "files": [
+        "scripts/ga_web_curator.py",
+        "scripts/ga_web_distill.py",
+        "crates/ga-daemon/src/web_research.rs"
+      ]
+    },
+    {
+      "id": "knowledge-rsi-feedback",
+      "category": "knowledge",
+      "status": "active",
+      "since": "v1.4",
+      "name": "Knowledge-RSI & 1-Tap Utility Feedback",
+      "name_zh": "知识点赞/点踩与每周主题进化",
+      "summary": "Captures owner 👍/👎 clicks on curated digest cards to adjust source weights and suppress noise, feeding weekly Knowledge-RSI synthesis reports.",
+      "summary_zh": "推荐给你的知识卡片可以点 👍 或 👎，系统会自动记住你爱看什么、少推水货，并每周做一次知识复盘。",
+      "how_to_use": "Tap 👍 or 👎 buttons directly on Telegram digest cards. Weekly synthesis runs automatically via weekly-knowledge-rsi.",
+      "how_to_use_zh": "收到精选卡片直接点按钮 👍 / 👎 即可；每周自动总结一次。",
+      "triggers": [
+        "weekly-knowledge-rsi",
+        "Telegram 👍/👎 buttons"
+      ],
+      "endpoints": [
+        "POST /kb/feedback"
+      ],
+      "files": [
+        "scripts/ga_knowledge_rsi.py",
+        "services/ga-gateway/internal/telegram/commands_v11.go"
+      ]
+    },
+    {
+      "id": "daily-brief-social-sync",
+      "category": "knowledge",
+      "status": "active",
+      "since": "v1.1",
+      "name": "Daily Owner Brief & Read-Only Social Sync",
+      "name_zh": "每日只读简报与注入隔离",
+      "summary": "Generates a concise daily brief from read-only observers (bg-feeds/RSS) while purifying untrusted text and quarantining prompt-injection attempts into quarantine_observations.jsonl.",
+      "summary_zh": "只读汇总外部动态生成每日简报；遇到疑似恶意诱导 AI 的外部文本会自动隔离，不污染你的简报。",
+      "how_to_use": "Send /brief for the latest digest or /social to poll feeds right now. Quarantined items are viewable via GET /quarantine.",
+      "how_to_use_zh": "Telegram 发 /brief 看最新简报；发 /social 立刻拉取一次只读动态。",
+      "triggers": [
+        "/brief",
+        "/social",
+        "daily-owner-brief"
+      ],
+      "endpoints": [
+        "GET /quarantine",
+        "POST /quarantine/mark-fp"
+      ],
+      "files": [
+        "services/ga-gateway/internal/channels/bgfeeds_observer.go",
+        "services/ga-gateway/internal/channels/purify.go"
+      ]
+    },
+    {
+      "id": "tray-watchdog-rollback",
+      "category": "control",
+      "status": "active",
+      "since": "v1.1",
+      "name": "Win32 Tray Watchdog, Autostart & Emergency Hotkey",
+      "name_zh": "桌面托盘常驻、崩了自动回滚与急停快捷键",
+      "summary": "Native lightweight tray app supervising ga-daemon, presidio-worker, and ga-gateway via Startup .lnk. Rolls back to .lkg.exe after 3 crashes in 30s and binds global Ctrl+Alt+Shift+H for <10ms emergency halt.",
+      "summary_zh": "开机自己启动并缩在右下角托盘里，负责看着后台几个服务：崩了自动重启或回退到上一个稳定版；按 Ctrl+Alt+Shift+H 瞬间急停。",
+      "how_to_use": "Runs automatically at Windows logon. Press Ctrl+Alt+Shift+H anytime for emergency stop, or right-click the tray icon.",
+      "how_to_use_zh": "开机自动在右下角运行；紧急情况随时按键盘 Ctrl+Alt+Shift+H 一键急停。",
+      "triggers": [
+        "Ctrl+Alt+Shift+H",
+        "Startup .lnk",
+        "ga-tray.exe"
+      ],
+      "endpoints": [
+        "GET /health",
+        "POST /halt",
+        "POST /resume"
+      ],
+      "files": [
+        "crates/ga-tray/src/main.rs",
+        "crates/ga-tray/src/watchdog.rs",
+        "crates/ga-tray/src/autostart.rs"
+      ]
+    },
+    {
+      "id": "web-control-room-cli",
+      "category": "control",
+      "status": "active",
+      "since": "v1.0",
+      "name": "Local Web Control Room & Native CLI",
+      "name_zh": "本地网页控制台与命令行工具",
+      "summary": "Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) plus ga-cli.exe for scripting status, steer, halt, trace, verify-log, memory, autonomy, backup, and features.",
+      "summary_zh": "打开浏览器 http://127.0.0.1:18790 就能一屏看全状态、安全分、记忆、待批事项和日志；也支持命令行 ga-cli.exe 操作。",
+      "how_to_use": "Open http://127.0.0.1:18790 in a browser, or run ga-cli.exe status / halt / trace / features.",
+      "how_to_use_zh": "浏览器打开 http://127.0.0.1:18790 即可；技术人员也可以用 target/release/ga-cli.exe。",
+      "triggers": [
+        "http://127.0.0.1:18790",
+        "ga-cli status",
+        "ga-cli halt"
+      ],
+      "endpoints": [
+        "GET /",
+        "GET /status",
+        "GET /health",
+        "POST /steer"
+      ],
+      "files": [
+        "web/index.html",
+        "crates/ga-daemon/src/ipc.rs",
+        "crates/ga-daemon/src/ipc_auth.rs",
+        "crates/ga-cli/src/main.rs"
+      ]
+    },
+    {
+      "id": "telegram-owner-bot",
+      "category": "control",
+      "status": "active",
+      "since": "v1.0",
+      "name": "Telegram Owner Remote Control",
+      "name_zh": "Telegram 手机遥控与一键审批卡片",
+      "summary": "Owner-only bot (@winnerineast_bot) with strict chat ID allowlist, plain-Chinese natural replies, 1-tap InlineKeyboardMarkup decision cards, and quick commands (/status, /steer, /halt, /resume, /approve, /reject).",
+      "summary_zh": "只听你本人账号的指令，手机上就能看状态、发指示、急停、恢复，遇到需要你拍板的事直接发带按钮的卡片点一下就行。",
+      "how_to_use": "Open @winnerineast_bot in Telegram. Send /help for commands or reply directly to buttons/prompts.",
+      "how_to_use_zh": "在 Telegram 里找机器人，发 /status 看状态，发 /halt 急停，发 /resume 恢复，发 /steer 指令 塞任务。",
+      "triggers": [
+        "/help",
+        "/status",
+        "/steer",
+        "/halt",
+        "/resume",
+        "/approve",
+        "/reject"
+      ],
+      "endpoints": [
+        "POST /steer",
+        "POST /halt",
+        "POST /resume",
+        "POST /autonomy/decide"
+      ],
+      "files": [
+        "services/ga-gateway/internal/telegram/client.go",
+        "services/ga-gateway/internal/telegram/commands_v11.go"
+      ]
+    },
+    {
+      "id": "living-feature-directory",
+      "category": "control",
+      "status": "active",
+      "since": "v1.5.6",
+      "name": "Living Feature Directory",
+      "name_zh": "功能速查目录（记不住随时查）",
+      "summary": "Single-source feature catalog (web/features.json) powering generated docs/wiki/features.md, authenticated GET /features search, Control Room interactive lookup, ga-cli features, and Telegram /features.",
+      "summary_zh": "把项目所有功能集中写在一份清单里，自动同步到文档、网页控制台和 Telegram，以后记不住功能时一秒就能查到怎么用。",
+      "how_to_use": "Send /features or '功能列表' or '查功能 关键词' in Telegram, click '功能列表' in the Control Room, run ga-cli features, or read docs/wiki/features.md.",
+      "how_to_use_zh": "Telegram 发「功能列表」看总览，或发「查功能 备份」查具体用法；也可以在网页控制台点「📖 功能列表」。",
+      "triggers": [
+        "/features",
+        "功能列表",
+        "查功能 <词>",
+        "ga-cli features",
+        "Web UI: 功能列表"
+      ],
+      "endpoints": [
+        "GET /features"
+      ],
+      "files": [
+        "web/features.json",
+        "docs/wiki/features.md",
+        "scripts/sync_feature_catalog.py"
+      ]
+    },
+    {
+      "id": "constitutional-walls",
+      "category": "backup",
+      "status": "active",
+      "since": "v1.0",
+      "name": "Three Fail-Closed Constitutional Walls",
+      "name_zh": "三条硬底线护栏（不删数据/不碰钱/不对外发消息）",
+      "summary": "Deterministic Rust guards enforced outside LLMs: (1) Zero Deletion (append-only + archive/supersede), (2) Zero Payment/Finance Isolation, (3) Read-Only Social Observer & Email Drafter. Any error or ambiguity fails closed.",
+      "summary_zh": "写在底层硬代码里的三条铁律（AI 改不了）：1. 永不物理删除历史数据；2. 绝对禁止付款转账交易；3. 只看不发，不对外发邮件或发帖。",
+      "how_to_use": "Always enforced automatically on autonomous targets, shell guards, and outbound relays.",
+      "how_to_use_zh": "永远自动生效，不需要也不允许被 AI 绕过。",
+      "triggers": [
+        "Always enforced in ga-core"
+      ],
+      "endpoints": [],
+      "files": [
+        "crates/ga-core/src/constitution/mod.rs",
+        "crates/ga-core/src/scope_guard/mod.rs"
+      ]
+    },
+    {
+      "id": "flight-recorder-audit",
+      "category": "backup",
+      "status": "active",
+      "since": "v1.0",
+      "name": "SHA-256 Hash-Chained Flight Recorder",
+      "name_zh": "防篡改黑匣子操作日志",
+      "summary": "Records every control action, gate decision, relay, and security event in an append-only SHA-256 hash-chained JSONL ledger so tampering breaks verification immediately.",
+      "summary_zh": "每次关键操作都按顺序上锁记入黑匣子日志，谁要是偷偷改了某一行，校验时立刻就能抓出来。",
+      "how_to_use": "Inspect recent entries in the Web Control Room or run ga-cli trace / ga-cli verify-log .ga-data/flight_recorder.jsonl.",
+      "how_to_use_zh": "在本地控制台最下方查看最新记录；想校验是否被篡改，运行 ga-cli verify-log。",
+      "triggers": [
+        "ga-cli trace",
+        "ga-cli verify-log",
+        "GET /trace"
+      ],
+      "endpoints": [
+        "GET /trace"
+      ],
+      "files": [
+        "crates/ga-core/src/ledger/mod.rs"
+      ]
+    },
+    {
+      "id": "encrypted-cold-backup",
+      "category": "backup",
+      "status": "active",
+      "since": "v1.1",
+      "name": "Encrypted Google Drive Cold Backup & Recovery",
+      "name_zh": "Google Drive 加密冷备份与恢复",
+      "summary": "Compresses (zstd) and encrypts (AES-256-GCM) databases and logs into .gabak archives on Google Drive while strictly excluding secrets (control.token, backup.key, approval_hmac.key, vault_map*). Includes offline key export and restore CLI.",
+      "summary_zh": "每天自动把记忆、知识和日志加密压缩备份到你的 Google Drive（绝不包含私钥和敏感词表），哪怕电脑坏了也能凭恢复密钥找回。",
+      "how_to_use": "Runs daily (daily-cold-backup). Trigger now with /backup in Telegram or 'Run Backup Now' in Web UI. Recover using ga-daemon backup-export-key / backup-restore.",
+      "how_to_use_zh": "每天自动备份；想马上备一次，Telegram 发 /backup 或控制台点 Run Backup Now。",
+      "triggers": [
+        "/backup",
+        "daily-cold-backup",
+        "Web UI: Run Backup Now",
+        "ga-cli backup"
+      ],
+      "endpoints": [
+        "GET /backup/status",
+        "POST /backup/run"
+      ],
+      "files": [
+        "crates/ga-daemon/src/backup.rs"
+      ]
+    },
+    {
+      "id": "autonomy-scheduler-gates",
+      "category": "evolution",
+      "status": "active",
+      "since": "v1.1",
+      "name": "24x7 Autonomy Scheduler, Quiet Hours & T-Gates",
+      "name_zh": "24 小时定时管家、夜间免打扰与拍板闸门",
+      "summary": "SQLite WAL durable scheduler running 9 default targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates.",
+      "summary_zh": "后台按计划跑 9 类日常任务，晚上 23:00–08:00 自动免打扰，有额度刹车防止失控；只有真正需要你做决定的大事才弹窗请你拍板。",
+      "how_to_use": "Use /autonomy [pause|resume|run <target_id>] or /approve /reject <gate_id> in Telegram.",
+      "how_to_use_zh": "Telegram 发 /autonomy 看任务与待批项；可发 /autonomy pause 暂停、/autonomy resume 恢复。",
+      "triggers": [
+        "/autonomy",
+        "/autonomy pause",
+        "/autonomy resume",
+        "/autonomy run <id>"
+      ],
+      "endpoints": [
+        "GET /autonomy",
+        "POST /autonomy/pause",
+        "POST /autonomy/resume",
+        "POST /autonomy/trigger",
+        "POST /autonomy/target",
+        "POST /autonomy/decide"
+      ],
+      "files": [
+        "crates/ga-daemon/src/autonomy.rs",
+        "crates/ga-core/src/durable/mod.rs",
+        "crates/ga-core/src/durable/gates.rs"
+      ]
+    },
+    {
+      "id": "dual-target-rsi-machine-b",
+      "category": "evolution",
+      "status": "active",
+      "since": "v1.1",
+      "name": "Dual-Target RSI Flywheel & Machine B Runner",
+      "name_zh": "自我进化飞轮与 B 机（ca-ts）联动",
+      "summary": "Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization and coordinates decoupled remote tasks on Machine B (Z:\\ca-ts\\.runner) for ca-ts PPTX/iSBD/TRA work.",
+      "summary_zh": "记录每次改进实验的成败（失败也会记下来避免再踩坑），并能通过共享队列指挥远程 B 机跑 ca-ts 方案生成和自测。",
+      "how_to_use": "Check progress with /rsi in Telegram, trigger 'ca-ts-machine-b' or 'ca-ts-evolve' via /autonomy run, or click 'Ping Machine B' in the Control Room.",
+      "how_to_use_zh": "Telegram 发 /rsi 看进化统计；在控制台点 Ping Machine B 检查 B 机是否在线。",
+      "triggers": [
+        "/rsi",
+        "ca-ts-machine-b",
+        "ca-ts-evolve",
+        "Web UI: Ping Machine B"
+      ],
+      "endpoints": [
+        "GET /rsi",
+        "POST /autonomy/trigger"
+      ],
+      "files": [
+        "crates/ga-daemon/src/rsi_flywheel.rs",
+        "crates/ga-daemon/src/autonomy_evolve.rs",
+        "scripts/ga_ca_ts_bridge.py",
+        "scripts/machine_b_runner.mjs"
+      ]
+    },
+    {
+      "id": "redteam-self-verify",
+      "category": "standby",
+      "status": "active",
+      "since": "v1.2.1",
+      "name": "One-Click Red-Team Self-Verification",
+      "name_zh": "一键红队自检脚本（真做还是吹牛）",
+      "summary": "Read-only PowerShell audit suite verifying resident processes, auth walls, ConstitutionGate, gateway quarantine, Presidio, GPU, L2 KB, backups, Flight Recorder tamper detection, context stress, Aegis shield, secretless proxy, supply-chain RSI, and feature catalog freshness.",
+      "summary_zh": "一键把系统里所有关键功能自动测一遍，逐条打印 PASS/FAIL 证据，不用听口头保证。",
+      "how_to_use": "Run: powershell -ExecutionPolicy Bypass -File scripts/redteam_verify.ps1",
+      "how_to_use_zh": "在 PowerShell 里跑 scripts/redteam_verify.ps1，几秒钟就能看到所有核心功能是否真正常。",
+      "triggers": [
+        "scripts/redteam_verify.ps1",
+        "eval/security_atomic_redteam.py"
+      ],
+      "endpoints": [],
+      "files": [
+        "scripts/redteam_verify.ps1",
+        "eval/check_spec_freshness.py",
+        "eval/security_atomic_redteam.py"
+      ]
+    },
+    {
+      "id": "standby-channels",
+      "category": "standby",
+      "status": "standby",
+      "since": "v1.0",
+      "name": "Standby IMAP Email, RSS Feeds, WeChat MP & Trivy",
+      "name_zh": "待开启通道（邮件只读/RSS/公众号/Trivy）",
+      "summary": "Implemented read-only/draft-only adapters currently standing by until configured: IMAP email (GA_IMAP_*), custom RSS feeds (GA_FEED_URLS), WeChat Official Accounts (bg-feeds login wechat-mp), and optional Trivy binary auto-bridge for supply-chain scans.",
+      "summary_zh": "已经写好接口、等你哪天想用再填配置就能开的通道：邮箱只读与写草稿、RSS 订阅、微信公众号抓取、以及本地 Trivy 深度扫描。",
+      "how_to_use": "Set GA_IMAP_* / GA_FEED_URLS env vars, run 'bg-feeds login wechat-mp' for WeChat, or install Trivy on PATH.",
+      "how_to_use_zh": "暂时未启用；将来想接入邮箱、公众号或 RSS 时，填入对应环境变量或扫码登录即可自动工作。",
+      "triggers": [
+        "GA_IMAP_*",
+        "GA_FEED_URLS",
+        "bg-feeds login wechat-mp"
+      ],
+      "endpoints": [],
+      "files": [
+        "services/ga-gateway/internal/channels/imap_readonly.go",
+        "services/ga-gateway/internal/channels/feed_observer.go",
+        "services/ga-gateway/internal/channels/bgfeeds_observer.go"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+# GeneralAgent Feature Directory
+
+> **Generated file** — do not edit by hand. Source of truth: [`web/features.json`](../../web/features.json).
+> Regenerate: `python scripts/sync_feature_catalog.py --write`
+> Drift check: `python scripts/sync_feature_catalog.py --check`
+> Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
+
+- **Catalog Version**: `v1.5.6`
+- **Last Updated**: `2026-12-29`
+- **Categories**: `8`
+- **Features**: `27` total (`26` active, `1` standby)
+
+## Quick Cheatsheet: Telegram Commands
+
+| Command / Trigger | What It Does | Status |
+| :--- | :--- | :--- |
+| `/features` / `功能列表` | Show full feature overview or search (`查功能 <keyword>`) | Active |
+| `<any text>` | Daily chat through Lane B privacy-stripped online brain | Active |
+| `纯本地: <text>` / `local:` | Confidential chat strictly on local RTX 4090 (zero egress) | Active |
+| `/status` | Daemon status, uptime, queued steers, and GPU VRAM | Active |
+| `/security` / `安全体检` | Aegis posture score, Defender/Firewall/canary/supply-chain summary | Active |
+| `/gpu` | RTX 4090 VRAM usage and 22 GB cap status | Active |
+| `/profile` | L2 memory counts (prefs, lessons, xagent KB docs) | Active |
+| `/remember k=v` or `<lesson>` | Append a preference or lesson to L2 memory | Active |
+| `/recall <keyword>` | Hybrid search across lessons and xagent KB notes | Active |
+| `/autonomy [pause|resume|run <id>]` | Inspect, pause, resume, or trigger scheduled targets | Active |
+| `/approve <gate_id>` / `/reject <gate_id>` | Resolve a pending T-decision gate (or tap card buttons) | Active |
+| `/rsi` | Promoted vs refuted RSI hypothesis counts and next slot | Active |
+| `/backup` | Run encrypted Google Drive cold backup now | Active |
+| `/social` / `/brief` | Poll read-only observers / view purified daily brief | Active |
+| `/steer <instruction>` | Enqueue a priority owner steer into event_inbox | Active |
+| `/halt` / `/resume` | P0 emergency pause / resume ga-daemon | Active |
+
+## Quick Cheatsheet: Default Scheduled Autonomy Targets
+
+| Target ID | Kind | Cadence | Purpose |
+| :--- | :--- | :--- | :--- |
+| `ca-ts-machine-b` | `machine_b_health` | 30 min | Probe remote Machine B (`Z:\ca-ts\.runner`) health |
+| `ca-ts-evolve` | `ca_ts_evolve` | 60 min | Coordinate decoupled ca-ts evolution cycle |
+| `nightly-memory-maintenance` | `memory_maintenance` | 12 h | Consolidate lessons and re-index xagent KB |
+| `daily-cold-backup` | `cold_backup` | 24 h | zstd + AES-256-GCM encrypted backup to Google Drive |
+| `daily-owner-brief` | `daily_brief` | 24 h | Purified owner brief (respects 23:00-08:00 quiet hours) |
+| `daily-web-kb-curator` | `web_kb_curator` | 24 h | Curate arXiv, Hugging Face, GitHub, and x.com via 4090 |
+| `daily-supply-chain-guard` | `supply_chain_guard` | 24 h | OSV.dev + Skills/MCP supply-chain audit |
+| `weekly-knowledge-rsi` | `knowledge_rsi` | 7 d | Synthesize Knowledge-RSI report from owner feedback |
+| `weekly-security-rsi` | `security_rsi` | 7 d | Update IOC feeds gated by 20/20 atomic red-team suite |
+
+## Quick Cheatsheet: Native CLI (`ga-cli.exe`)
+
+| Command | Purpose |
+| :--- | :--- |
+| `ga-cli status` | Print daemon runtime JSON (`/status`) |
+| `ga-cli features` | Print the live feature catalog JSON (`/features`) |
+| `ga-cli steer "<msg>"` | Enqueue an owner steer instruction |
+| `ga-cli halt` | Trigger `<10ms` P0 emergency halt |
+| `ga-cli trace [--limit N]` | Tail recent Flight Recorder entries |
+| `ga-cli verify-log <path>` | Verify SHA-256 hash chain integrity |
+| `ga-cli attach` | Stream live Flight Recorder updates |
+| `ga-cli memory` / `kb-query` | Inspect L2 profile or query xagent KB |
+| `ga-cli autonomy` | Print scheduler targets and pending gates |
+| `ga-cli backup` / `backup-verify` | Run or verify encrypted `.gabak` archives |
+| `ga-cli relay` / `mcp call` / `evolve` / `rsi-report` | Pass through advanced daemon commands |
+
+## Features by Everyday Scenario
+
+### 1. Daily Chat, Privacy & AI Brain
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Lane B Privacy-Stripped Online Brain** | Active | `v1.0` | Automatically masks personal info, internal company terms, and local file paths via Presidio NER, Aho-Corasick, and a Pass-2 consistency sweep before sending prompts to agy.EXE (with claude/codex failover), then restores real values locally. | Send any normal message in Telegram, or POST /relay with X-GA-Token. | `POST /relay`, `crates/ga-daemon/src/privacy_relay.rs`, `crates/ga-core/src/privacy/scanner.rs`, `services/presidio-worker/worker.py` |
+| **Lane C Pure-Local RTX 4090 Mode** | Active | `v1.2` | Routes confidential prompts strictly to local Ollama (gemma4:e4b on RTX 4090) through a compact AnchorCard with zero outbound internet traffic. | Prefix your message with '纯本地:' or 'local:', or pass force_local=true / sensitivity=corp_confidential to POST /relay. | `POST /relay`, `crates/ga-daemon/src/lane_c.rs`, `crates/ga-daemon/src/model_adapter.rs` |
+| **Context Runtime, Multi-Turn Threads & Skill Loader** | Active | `v1.3` | Unifies prompt assembly with ContextManager/ContextFrame (byte-stable prefix caching, P0-P3 retention), thread_id multi-turn memory, TaskStateCard checkpoints, and L0/L1/L2 progressive skill loading. | Works automatically in Telegram (per thread/reply) and /relay; inspect active task cards via GET /tasks in the Control Room. | `GET /tasks`, `GET /metrics/summary`, `crates/ga-daemon/src/context_manager.rs`, `crates/ga-core/src/context.rs`, `crates/ga-daemon/src/prompt_cache.rs` |
+| **RTX 4090 VRAM Governor** | Active | `v1.0` | Monitors RTX 4090 VRAM and utilization against the 22 GB safety cap and can unload resident Ollama models on demand when you game or run heavy local apps. | Send /gpu in Telegram, or click 'Yield 4090' in the Web Control Room (POST /telemetry/mode with mode=Stop). | `GET /gpu`, `POST /telemetry/mode`, `crates/ga-daemon/src/gpu_governor.rs` |
+
+### 2. Aegis PC & AI Security Shield
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Aegis Host Posture & Firewall Audit** | Active | `v1.5.0` | Scores Windows Defender, Firewall profiles, persistence hooks, and exposed inbound ports (11434, 3389, 445). Ships with a reviewable dry-run/apply/rollback firewall hardening script. | Send /security or '安全体检' in Telegram, click 'Run Security Scan' in the Control Room, or run scripts/aegis_harden_firewall.ps1 -DryRun. | `GET /security/status`, `POST /security/scan`, `crates/ga-daemon/src/security_ops.rs`, `crates/ga-daemon/src/security_probes.rs`, `scripts/aegis_harden_firewall.ps1` |
+| **Outbound & DNS-Tunnel Guard (EDR-Lite)** | Active | `v1.5.0` | Watches outbound connections against 1,870+ live public C2 IPs (Feodo + Emerging Threats) and detects high-entropy DNS tunneling. Uses graded NtSuspendProcess freeze-first with trusted-path filtering and High/Critical-only Telegram alerts. | Automatic in background. Tap Freeze/Resume/Allow/Dismiss buttons on High/Critical Telegram alerts or in the Control Room. | `POST /security/action`, `GET /security/status`, `crates/ga-daemon/src/security_sentinel.rs`, `crates/ga-daemon/src/security_win32.rs`, `crates/ga-core/src/security/rules.rs` |
+| **Honey-Token Canaries & 60s Clipboard Guard** | Active | `v1.5.0` | Plants realistic decoy credential files (monitored via NTFS atime read-access jumps) plus real-key watches, and automatically clears secret-like clipboard content after 60 seconds using SHA-256 tracking. | Automatic. Click 'Pause/Resume Clipboard (15m)' in the Control Room if you temporarily need a longer copy window. | `GET /security/status`, `POST /security/action`, `crates/ga-daemon/src/security_sentinel.rs`, `crates/ga-daemon/src/security_probes.rs` |
+| **Downloads Malware & Prompt-Injection Scanner** | Active | `v1.5.0` | Checks downloaded files for Mark-of-the-Web (MOTW), Authenticode signatures, Windows Defender MpCmdRun.exe scan verdicts, and invisible Unicode prompt-injection payloads. | Runs automatically on monitored Downloads; scan any specific file on demand via POST /security/scan-file. | `POST /security/scan-file`, `crates/ga-daemon/src/security_probes.rs`, `crates/ga-daemon/src/security_win32.rs`, `crates/ga-core/src/security/mod.rs` |
+| **Secretless L7 Credential Proxy & Win32 Sandbox** | Active | `v1.5.1` | Local reverse gateway and CONNECT firewall on 127.0.0.1:18793 with RFC 8707 audience-bound placeholders, SSRF/DNS-exfil blocking, and outbound body DLP. Pairs with a hardened Win32 Job Object sandbox (clipboard read isolation, env scrub, memory/process caps) that also wraps internal Python workers. | Runs automatically on 127.0.0.1:18793 and wraps daemon Python workers. Bind placeholders via POST /security/proxy/bind or run isolated commands via POST /security/sandbox/run. | `GET /security/proxy/status`, `POST /security/proxy/bind`, `POST /security/sandbox/run`, `crates/ga-daemon/src/secretless_proxy.rs`, `crates/ga-daemon/src/security_sandbox.rs`, `crates/ga-core/src/security/proxy_rules.rs` |
+| **Supply-Chain Audit & Security-RSI Loop** | Active | `v1.5.2` | Scans Rust Cargo.lock, Go go.mod, Python venvs against live OSV.dev (separating MAL-* malware from CVEs) plus optional Trivy and Skills/MCP audits. Weekly Security-RSI hot-reloads verified IOC feeds gated by the 20/20 atomic red-team suite and writes a weekly digest. | Runs automatically on schedule (daily-supply-chain-guard, weekly-security-rsi), or click 'Supply-Chain Scan' in the Control Room. | `GET /security/supply-chain/status`, `POST /security/supply-chain/scan`, `POST /security/rsi/run`, `scripts/ga_supply_chain_guard.py`, `scripts/ga_security_rsi.py`, `eval/security_atomic_redteam.py` |
+
+### 3. Memory & Personal Knowledge Base
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **L2 Cognitive Profile & Append-Only Lessons** | Active | `v1.1` | Stores owner preferences, durable lessons learned from past corrections, and lossless conversation history inside memory.sqlite (append-only, zero deletion). | Send /profile to see counts, /remember key=value to save a preference, or /remember <rule> to save a lesson. | `GET /memory/profile`, `POST /memory/remember`, `crates/ga-core/src/memory/mod.rs`, `crates/ga-core/src/memory/lessons.rs` |
+| **Hybrid xagent KB Search (FTS5 + Vectors)** | Active | `v1.1` | Incrementally indexes C:\Users\lilin\xagent\kb (4,800+ notes) into kb_index.sqlite using SQLite FTS5 plus optional embeddinggemma-2 RRF hybrid reranking. | Send /recall <keyword> in Telegram, use the 'L2 Recall Search' box in the Control Room, or run ga-cli kb-query. | `GET /memory/recall`, `crates/ga-core/src/memory/kb_index.rs`, `crates/ga-daemon/src/ipc_v11.rs` |
+| **Nightly Memory Maintenance** | Active | `v1.2` | Runs every 12 hours to consolidate duplicate lessons, decay stale hot items, and incrementally re-index new xagent markdown notes. | Runs automatically on schedule (nightly-memory-maintenance); trigger manually via /autonomy run nightly-memory-maintenance. | `POST /autonomy/trigger`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/memory/lessons.rs` |
+
+### 4. Daily Reading & Knowledge-RSI
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **4-Source Daily Web Curator** | Active | `v1.4` | Fetches fresh content daily from arXiv, Hugging Face, GitHub, and x.com (via bg-feeds), distills summaries locally with RTX 4090 gemma4:e4b, and files structured notes into xagent\kb. | Runs automatically (daily-web-kb-curator), or trigger manually with /autonomy run daily-web-kb-curator. | `POST /autonomy/trigger`, `scripts/ga_web_curator.py`, `scripts/ga_web_distill.py`, `crates/ga-daemon/src/web_research.rs` |
+| **Knowledge-RSI & 1-Tap Utility Feedback** | Active | `v1.4` | Captures owner 👍/👎 clicks on curated digest cards to adjust source weights and suppress noise, feeding weekly Knowledge-RSI synthesis reports. | Tap 👍 or 👎 buttons directly on Telegram digest cards. Weekly synthesis runs automatically via weekly-knowledge-rsi. | `POST /kb/feedback`, `scripts/ga_knowledge_rsi.py`, `services/ga-gateway/internal/telegram/commands_v11.go` |
+| **Daily Owner Brief & Read-Only Social Sync** | Active | `v1.1` | Generates a concise daily brief from read-only observers (bg-feeds/RSS) while purifying untrusted text and quarantining prompt-injection attempts into quarantine_observations.jsonl. | Send /brief for the latest digest or /social to poll feeds right now. Quarantined items are viewable via GET /quarantine. | `GET /quarantine`, `POST /quarantine/mark-fp`, `services/ga-gateway/internal/channels/bgfeeds_observer.go`, `services/ga-gateway/internal/channels/purify.go` |
+
+### 5. Always-On Control & Emergency Stop
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Win32 Tray Watchdog, Autostart & Emergency Hotkey** | Active | `v1.1` | Native lightweight tray app supervising ga-daemon, presidio-worker, and ga-gateway via Startup .lnk. Rolls back to .lkg.exe after 3 crashes in 30s and binds global Ctrl+Alt+Shift+H for <10ms emergency halt. | Runs automatically at Windows logon. Press Ctrl+Alt+Shift+H anytime for emergency stop, or right-click the tray icon. | `GET /health`, `POST /halt`, `POST /resume`, `crates/ga-tray/src/main.rs`, `crates/ga-tray/src/watchdog.rs`, `crates/ga-tray/src/autostart.rs` |
+| **Local Web Control Room & Native CLI** | Active | `v1.0` | Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) plus ga-cli.exe for scripting status, steer, halt, trace, verify-log, memory, autonomy, backup, and features. | Open http://127.0.0.1:18790 in a browser, or run ga-cli.exe status / halt / trace / features. | `GET /`, `GET /status`, `GET /health`, `POST /steer`, `web/index.html`, `crates/ga-daemon/src/ipc.rs`, `crates/ga-daemon/src/ipc_auth.rs` |
+| **Telegram Owner Remote Control** | Active | `v1.0` | Owner-only bot (@winnerineast_bot) with strict chat ID allowlist, plain-Chinese natural replies, 1-tap InlineKeyboardMarkup decision cards, and quick commands (/status, /steer, /halt, /resume, /approve, /reject). | Open @winnerineast_bot in Telegram. Send /help for commands or reply directly to buttons/prompts. | `POST /steer`, `POST /halt`, `POST /resume`, `POST /autonomy/decide`, `services/ga-gateway/internal/telegram/client.go`, `services/ga-gateway/internal/telegram/commands_v11.go` |
+| **Living Feature Directory** | Active | `v1.5.6` | Single-source feature catalog (web/features.json) powering generated docs/wiki/features.md, authenticated GET /features search, Control Room interactive lookup, ga-cli features, and Telegram /features. | Send /features or '功能列表' or '查功能 关键词' in Telegram, click '功能列表' in the Control Room, run ga-cli features, or read docs/wiki/features.md. | `GET /features`, `web/features.json`, `docs/wiki/features.md`, `scripts/sync_feature_catalog.py` |
+
+### 6. Constitutional Walls, Audit & Cold Backup
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Three Fail-Closed Constitutional Walls** | Active | `v1.0` | Deterministic Rust guards enforced outside LLMs: (1) Zero Deletion (append-only + archive/supersede), (2) Zero Payment/Finance Isolation, (3) Read-Only Social Observer & Email Drafter. Any error or ambiguity fails closed. | Always enforced automatically on autonomous targets, shell guards, and outbound relays. | `crates/ga-core/src/constitution/mod.rs`, `crates/ga-core/src/scope_guard/mod.rs` |
+| **SHA-256 Hash-Chained Flight Recorder** | Active | `v1.0` | Records every control action, gate decision, relay, and security event in an append-only SHA-256 hash-chained JSONL ledger so tampering breaks verification immediately. | Inspect recent entries in the Web Control Room or run ga-cli trace / ga-cli verify-log .ga-data/flight_recorder.jsonl. | `GET /trace`, `crates/ga-core/src/ledger/mod.rs` |
+| **Encrypted Google Drive Cold Backup & Recovery** | Active | `v1.1` | Compresses (zstd) and encrypts (AES-256-GCM) databases and logs into .gabak archives on Google Drive while strictly excluding secrets (control.token, backup.key, approval_hmac.key, vault_map*). Includes offline key export and restore CLI. | Runs daily (daily-cold-backup). Trigger now with /backup in Telegram or 'Run Backup Now' in Web UI. Recover using ga-daemon backup-export-key / backup-restore. | `GET /backup/status`, `POST /backup/run`, `crates/ga-daemon/src/backup.rs` |
+
+### 7. Autonomous Evolution & Remote Node
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 9 default targets with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
+| **Dual-Target RSI Flywheel & Machine B Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization and coordinates decoupled remote tasks on Machine B (Z:\ca-ts\.runner) for ca-ts PPTX/iSBD/TRA work. | Check progress with /rsi in Telegram, trigger 'ca-ts-machine-b' or 'ca-ts-evolve' via /autonomy run, or click 'Ping Machine B' in the Control Room. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `scripts/ga_ca_ts_bridge.py` |
+
+### 8. Self-Verification & Opt-In Channels
+
+| Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **One-Click Red-Team Self-Verification** | Active | `v1.2.1` | Read-only PowerShell audit suite verifying resident processes, auth walls, ConstitutionGate, gateway quarantine, Presidio, GPU, L2 KB, backups, Flight Recorder tamper detection, context stress, Aegis shield, secretless proxy, supply-chain RSI, and feature catalog freshness. | Run: powershell -ExecutionPolicy Bypass -File scripts/redteam_verify.ps1 | `scripts/redteam_verify.ps1`, `eval/check_spec_freshness.py`, `eval/security_atomic_redteam.py` |
+| **Standby IMAP Email, RSS Feeds, WeChat MP & Trivy** | Standby | `v1.0` | Implemented read-only/draft-only adapters currently standing by until configured: IMAP email (GA_IMAP_*), custom RSS feeds (GA_FEED_URLS), WeChat Official Accounts (bg-feeds login wechat-mp), and optional Trivy binary auto-bridge for supply-chain scans. | Set GA_IMAP_* / GA_FEED_URLS env vars, run 'bg-feeds login wechat-mp' for WeChat, or install Trivy on PATH. | `services/ga-gateway/internal/channels/imap_readonly.go`, `services/ga-gateway/internal/channels/feed_observer.go`, `services/ga-gateway/internal/channels/bgfeeds_observer.go` |
