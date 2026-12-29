@@ -311,6 +311,8 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 presidio_url,
                 require_presidio: val.get("require_presidio").and_then(|v| v.as_bool()).unwrap_or(true),
                 force_local,
+                thread_id: val.get("thread_id").and_then(|v| v.as_str()).map(ToString::to_string),
+                task_id: val.get("task_id").and_then(|v| v.as_str()).map(ToString::to_string),
                 mode,
             };
             let _guard = state.ledger_lock.lock();

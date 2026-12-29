@@ -213,6 +213,8 @@ pub struct RelayRequest {
     pub presidio_url: String,
     pub require_presidio: bool,
     pub force_local: bool,
+    pub thread_id: Option<String>,
+    pub task_id: Option<String>,
     pub mode: RelayModelMode,
 }
 
@@ -386,7 +388,7 @@ pub fn build_l2_context(data_dir: &Path, query: &str) -> (String, usize) {
     (joined, kb_hits)
 }
 
-fn cosine_sim(a: &[f32], b: &[f32]) -> f32 {
+pub(crate) fn cosine_sim(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
     }
@@ -431,17 +433,49 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
     let mut merged_corp_terms = req.corp_terms.clone();
     merged_corp_terms.extend(load_local_corp_terms(&req.data_dir));
 
-    // Hop 0: Gather L2 profile, lesson cards, and local xagent KB hits (all redacted below).
-    let (l2_context, kb_hits) = build_l2_context(&req.data_dir, &req.prompt);
-    let combined_prompt = if l2_context.is_empty() {
-        req.prompt.clone()
+    // Hop 0: Assemble typed, budget-bounded, trust/privacy-scoped ContextFrame (v1.3 WS1).
+    let thread_id = req
+        .thread_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    let want_local = req.sensitivity == Sensitivity::CorpConfidential || req.force_local;
+    let frame = crate::context_manager::assemble_relay_context(
+        &req.data_dir,
+        &req.repo_root,
+        thread_id,
+        req.task_id.as_deref(),
+        &req.prompt,
+        want_local,
+    );
+    let _ = ledger.append(
+        &relay_trace_id,
+        "context_frame_assembled",
+        "context_manager",
+        serde_json::to_value(&frame.audit).unwrap_or_else(|_| json!({})),
+    );
+    let l2_context_chars =
+        frame.trusted_public_prefix.chars().count() + frame.private_body.chars().count();
+    let kb_hits = frame.audit.kb_admitted;
+    let private_payload = if frame.private_body.is_empty() {
+        format!("[UserMessage]\n{}", req.prompt)
     } else {
-        format!("{l2_context}\n\n[UserMessage]\n{}", req.prompt)
+        format!("{}\n\n[UserMessage]\n{}", frame.private_body, req.prompt)
     };
-    let l2_context_chars = l2_context.chars().count();
 
     // Lane C local-only execution path (ZERO outbound network egress).
-    if req.sensitivity == Sensitivity::CorpConfidential || req.force_local {
+    if want_local || frame.requires_local_only {
+        let mut active_facts = Vec::new();
+        for src in [&frame.trusted_public_prefix, &frame.private_body] {
+            for l in src.lines() {
+                let t = l.trim();
+                if !t.is_empty() {
+                    active_facts.push(t.to_string());
+                }
+            }
+        }
+        active_facts.truncate(8);
         let mut card = crate::lane_c::AnchorCard {
             goal: req.prompt.clone(),
             constraints: vec![
@@ -449,12 +483,7 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
                 "Zero finance".into(),
                 "Reply concisely in user language as JSON {\"reply\":\"...\"}".into(),
             ],
-            active_facts: l2_context
-                .lines()
-                .map(|l| l.trim().to_string())
-                .filter(|l| !l.is_empty())
-                .take(8)
-                .collect(),
+            active_facts,
         };
         let _ = card.enforce_500_token_budget();
         let prompt_local = card.render();
@@ -475,11 +504,18 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
             .to_string();
         let distilled_lesson_id =
             maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
+        // Record thread-scoped turns for Lane C too (multi-turn continuity).
+        if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
+            let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
+            let bot_tok = (reply_text.chars().count() / 4).max(1) as i64;
+            let _ = store.append_thread_turn(&format!("{relay_trace_id}-u"), thread_id, "user", &req.prompt, user_tok);
+            let _ = store.append_thread_turn(&format!("{relay_trace_id}-a"), thread_id, "assistant", &reply_text, bot_tok);
+        }
         ledger.append(
             &relay_trace_id,
             "lane_c_local_completed",
             "privacy_relay",
-            json!({"provider": "OllamaHttp(LaneC)", "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false}),
+            json!({"provider": "OllamaHttp(LaneC)", "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false, "thread_id": thread_id}),
         )?;
         return Ok(RelayOutcome {
             relay_trace_id,
@@ -502,10 +538,10 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
         });
     }
 
-    // Hop 1: Presidio CPU NER (Fail-Closed when require_presidio == true).
+    // Hop 1: Presidio CPU NER on ONLY `private_payload` (trusted_public_prefix is exempt!).
     let (ext_spans, presidio_exempt, presidio_ms) = if req.require_presidio {
         let client = PresidioClient::new(&req.presidio_url);
-        match client.analyze(&combined_prompt, &merged_corp_terms) {
+        match client.analyze(&private_payload, &merged_corp_terms) {
             Ok(ok) => ok,
             Err(err) => {
                 let _ = ledger.append(
@@ -524,8 +560,13 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
 
     // Hop 2: Rust Aho-Corasick + deterministic secret scan + local encrypted VaultMap.
     let mut vault = VaultMap::new();
-    let (redacted_prompt, report) =
-        vault.redact_with_spans(&combined_prompt, &ext_spans, &merged_corp_terms);
+    let (redacted_private, report) =
+        vault.redact_with_spans(&private_payload, &ext_spans, &merged_corp_terms);
+    let redacted_prompt = if frame.trusted_public_prefix.is_empty() {
+        redacted_private
+    } else {
+        format!("{}\n\n{redacted_private}", frame.trusted_public_prefix)
+    };
     let vault_key = load_or_create_vault_key(&req.data_dir)?;
     let vault_path = req.data_dir.join(format!("vault_map_{relay_trace_id}.enc"));
     vault.save_encrypted(&vault_path, &vault_key)?;
@@ -585,13 +626,21 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
     let distilled_lesson_id =
         maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
 
-    // Best-effort LCM lossless turn recording (never blocks relay response).
+    // Best-effort thread-scoped LCM lossless turn recording (never blocks relay response).
     if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
         let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
         let bot_tok = (restored.restored_text.chars().count() / 4).max(1) as i64;
-        let _ = store.append_raw_turn(&format!("{relay_trace_id}-u"), &req.prompt, user_tok);
-        let _ = store.append_raw_turn(
+        let _ = store.append_thread_turn(
+            &format!("{relay_trace_id}-u"),
+            thread_id,
+            "user",
+            &req.prompt,
+            user_tok,
+        );
+        let _ = store.append_thread_turn(
             &format!("{relay_trace_id}-a"),
+            thread_id,
+            "assistant",
             &restored.restored_text,
             bot_tok,
         );
@@ -655,6 +704,8 @@ mod tests {
             presidio_url: "http://127.0.0.1:18791".into(),
             require_presidio: false,
             force_local: false,
+            thread_id: None,
+            task_id: None,
             mode: RelayModelMode::MockReply(
                 "Plan for «ENT_01» contacting «ENT_02» using «ENT_03» in Rust.".into(),
             ),
@@ -685,6 +736,8 @@ mod tests {
             presidio_url: "http://127.0.0.1:19999".into(),
             require_presidio: true,
             force_local: false,
+            thread_id: None,
+            task_id: None,
             mode: RelayModelMode::MockReply("ok".into()),
         };
         assert!(matches!(

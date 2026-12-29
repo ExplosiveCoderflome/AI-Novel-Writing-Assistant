@@ -370,6 +370,38 @@ pub fn verify_and_decrypt_backup(
     })
 }
 
+/// Export the 256-bit backup recovery key (hex + SHA-256 fingerprint) for offline safekeeping.
+pub fn export_recovery_key(data_dir: &Path) -> Result<serde_json::Value, BackupError> {
+    let key = load_or_create_backup_key(data_dir)?;
+    let key_sha256 = hex::encode(Sha256::digest(key));
+    let key_path = data_dir.join(BACKUP_KEY_FILE);
+    Ok(json!({
+        "key_path": key_path.display().to_string(),
+        "key_sha256": key_sha256,
+        "key_hex": hex::encode(key),
+    }))
+}
+
+/// Decrypt and restore a `.gabak` archive using an offline 64-char hex recovery key
+/// (does not require an existing `.ga-data/backup.key` on a fresh host).
+pub fn restore_backup_with_key_hex(
+    archive_path: &Path,
+    key_hex: &str,
+    extract_dir: &Path,
+) -> Result<BackupVerifyReport, BackupError> {
+    let trimmed = key_hex.trim();
+    let decoded = hex::decode(trimmed)
+        .map_err(|_| BackupError::Format("recovery key must be valid hex".into()))?;
+    if decoded.len() != 32 {
+        return Err(BackupError::Format("recovery key must decode to 32 bytes".into()));
+    }
+    let tmp_key = std::env::temp_dir().join(format!("ga_rk_{}.tmp", Uuid::new_v4().simple()));
+    fs::write(&tmp_key, &decoded)?;
+    let res = verify_and_decrypt_backup(archive_path, &tmp_key, Some(extract_dir));
+    let _ = fs::remove_file(&tmp_key);
+    res
+}
+
 pub fn list_recent_manifests(dest_dir: &Path, limit: usize) -> Vec<BackupManifest> {
     let mut items = Vec::new();
     let entries = match fs::read_dir(dest_dir) {
@@ -446,6 +478,19 @@ mod tests {
         let bad_path = dest_dir.join("tampered.gabak");
         fs::write(&bad_path, tampered).unwrap();
         assert!(verify_and_decrypt_backup(&bad_path, &data_dir.join(BACKUP_KEY_FILE), None).is_err());
+
+        // Recovery key export + fresh-host restore without local backup.key
+        let exported = export_recovery_key(&data_dir).unwrap();
+        let key_hex = exported.get("key_hex").unwrap().as_str().unwrap();
+        let fresh_extract = base.join("fresh_restore");
+        let fresh_rep = restore_backup_with_key_hex(
+            Path::new(&manifest.archive_path),
+            key_hex,
+            &fresh_extract,
+        )
+        .unwrap();
+        assert!(fresh_rep.ok);
+        assert!(fresh_extract.join("memory.sqlite").is_file());
 
         let _ = fs::remove_dir_all(&base);
     }
