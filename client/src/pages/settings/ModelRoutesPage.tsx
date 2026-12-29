@@ -36,7 +36,9 @@ import {
   getProviderConfig,
   getProviderDisplayName,
   isSameRouteDraft,
+  parseMaxTokens,
   parseStructuredRetryCount,
+  parseTemperature,
   resolveConnectivityState,
   routeDraftHasErrors,
   type ConnectivityState,
@@ -211,9 +213,11 @@ export default function ModelRoutesPage() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutePresets });
     },
     onError: (error) => {
-      const msg = error instanceof Error ? error.message : uiI18n.t("routePresets.saveFailed", { ns: "settingsPages" });
-      setActionResult(msg);
-      toast.error(msg);
+      const feedback: UiFeedback = error instanceof Error
+        ? error
+        : { key: "settingsPages:routePresets.saveFailed" };
+      setActionResult(feedback);
+      toast.error(presentUiFeedback(feedback));
     },
   });
 
@@ -237,9 +241,11 @@ export default function ModelRoutesPage() {
       ]);
     },
     onError: (error) => {
-      const msg = error instanceof Error ? error.message : uiI18n.t("routePresets.applyFailed", { ns: "settingsPages" });
-      setActionResult(msg);
-      toast.error(msg);
+      const feedback: UiFeedback = error instanceof Error
+        ? error
+        : { key: "settingsPages:routePresets.applyFailed" };
+      setActionResult(feedback);
+      toast.error(presentUiFeedback(feedback));
     },
   });
 
@@ -254,9 +260,11 @@ export default function ModelRoutesPage() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutePresets });
     },
     onError: (error) => {
-      const msg = error instanceof Error ? error.message : uiI18n.t("routePresets.deleteFailed", { ns: "settingsPages" });
-      setActionResult(msg);
-      toast.error(msg);
+      const feedback: UiFeedback = error instanceof Error
+        ? error
+        : { key: "settingsPages:routePresets.deleteFailed" };
+      setActionResult(feedback);
+      toast.error(presentUiFeedback(feedback));
     },
   });
 
@@ -498,18 +506,20 @@ export default function ModelRoutesPage() {
         enabled: structuredFallbackDraft?.enabled ?? structuredFallback.enabled,
         provider: structuredFallbackDraft?.provider ?? structuredFallback.provider,
         model: structuredFallbackDraft?.model ?? structuredFallback.model,
-        temperature: structuredFallbackDraft?.temperature.trim()
-          ? Number(structuredFallbackDraft.temperature)
+        temperature: structuredFallbackDraft
+          ? (parseTemperature(structuredFallbackDraft.temperature) ?? structuredFallback.temperature)
           : structuredFallback.temperature,
-        maxTokens: structuredFallbackDraft?.maxTokens.trim()
-          ? Number(structuredFallbackDraft.maxTokens)
+        maxTokens: structuredFallbackDraft
+          ? (parseMaxTokens(structuredFallbackDraft.maxTokens) ?? null)
           : (structuredFallback.maxTokens ?? null),
         retryCount: structuredFallbackDraft
           ? parseStructuredRetryCount(structuredFallbackDraft.retryCount)
           : structuredFallback.retryCount,
         requestProtocol: structuredFallbackDraft?.requestProtocol ?? structuredFallback.requestProtocol,
         structuredResponseFormat: structuredFallbackDraft?.structuredResponseFormat ?? structuredFallback.structuredResponseFormat,
-        reasoningEffort: (structuredFallbackDraft?.reasoningEffort || null) ?? structuredFallback.reasoningEffort ?? null,
+        reasoningEffort: structuredFallbackDraft
+          ? (structuredFallbackDraft.reasoningEffort || null)
+          : (structuredFallback.reasoningEffort ?? null),
       }
       : null;
 

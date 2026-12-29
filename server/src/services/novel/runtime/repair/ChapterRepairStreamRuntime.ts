@@ -249,43 +249,62 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterPatchRepairFailedError("当前章节正文为空，无法完成复审。");
     }
 
+    if (chapterGenerationAttemptGuard.hasTrackedChapter(input.chapterId)) {
+      throw createSupersededGenerationError("本章已有生成或修文任务，已取消更新本次复审结果。");
+    }
+    const attempt = chapterGenerationAttemptGuard.register(input.chapterId);
+    const runSerializedWrite = <T>(operation: () => Promise<T>) => attempt.runSerializedWrite(operation);
     const expectedContentHash = input.expectedContentHash ?? hashChapterContent(input.content);
-    const assertVersionFence = () => this.assertChapterContentHashMatches(
-      input.novelId,
-      input.chapterId,
-      expectedContentHash,
-    );
-    await assertVersionFence();
+    const assertVersionFence = async () => {
+      await attempt.assertOwnership();
+      await this.assertChapterContentHashMatches(
+        input.novelId,
+        input.chapterId,
+        expectedContentHash,
+      );
+    };
 
-    const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      request: {
-        provider: input.options.provider,
-        model: input.options.model,
-        temperature: input.options.temperature,
-      },
-      contextPackage: input.contextPackage,
-      content: input.content,
-      runId: null,
-      startMs: null,
-      deferArtifactBackgroundSync: true,
-      scheduleDeferredArtifactBackgroundSync: false,
-      deferTerminalCommit: true,
-      assertExecutionOwnership: assertVersionFence,
-    });
-    const recheck = this.evaluateRepairRecheck(input.content, finalized);
-    const { canApproveChapter } = await this.commitRepairRecheckOutcome({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      chapterOrder: input.chapterOrder,
-      options: input.options,
-      contextPackage: input.contextPackage,
-      finalized,
-      recheck,
-      expectedContentHash,
-      assertExecutionOwnership: assertVersionFence,
-    });
+    let canApproveChapter: boolean;
+    try {
+      attempt.activate();
+      await assertVersionFence();
+
+      const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        request: {
+          provider: input.options.provider,
+          model: input.options.model,
+          temperature: input.options.temperature,
+        },
+        contextPackage: input.contextPackage,
+        content: input.content,
+        runId: null,
+        startMs: null,
+        deferArtifactBackgroundSync: true,
+        scheduleDeferredArtifactBackgroundSync: false,
+        deferTerminalCommit: true,
+        assertExecutionOwnership: assertVersionFence,
+        runSerializedWrite,
+      });
+      const recheck = this.evaluateRepairRecheck(input.content, finalized);
+      ({ canApproveChapter } = await this.commitRepairRecheckOutcome({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        chapterOrder: input.chapterOrder,
+        options: input.options,
+        contextPackage: input.contextPackage,
+        finalized,
+        recheck,
+        expectedContentHash,
+        assertExecutionOwnership: assertVersionFence,
+        runSerializedWrite,
+        onTerminalStatusCommitted: attempt.markTerminalStatusCommitted,
+      }));
+      await attempt.assertOwnership();
+    } finally {
+      attempt.dispose();
+    }
 
     input.helpers.writeFrame({
       type: "run_status",

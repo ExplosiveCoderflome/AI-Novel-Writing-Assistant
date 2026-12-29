@@ -143,3 +143,13 @@ test("切换设置子路由时左侧导航 DOM 节点保持挂载不重建", asy
     if (fs.existsSync(output)) fs.unlinkSync(output);
   }
 });
+
+test("自动导演设置页保留浏览器暂停通知开关与权限申请入口", async () => {
+  const [section, card] = await Promise.all([
+    read("src/pages/settings/AutoDirectorSettingsSection.tsx"),
+    read("src/pages/settings/AutoDirectorBrowserNotificationSettingsCard.tsx"),
+  ]);
+  assert.match(section, /AutoDirectorBrowserNotificationSettingsCard/);
+  assert.match(card, /setAutoDirectorPauseNotificationEnabled/);
+  assert.match(card, /requestBrowserNotificationPermission/);
+});

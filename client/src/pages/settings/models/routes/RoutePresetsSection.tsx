@@ -50,7 +50,7 @@ export function RoutePresetsSection({
   onDeletePreset,
   onRetryLoad,
 }: RoutePresetsSectionProps) {
-  useUiTranslation("settingsPages");
+  const { i18n } = useUiTranslation("settingsPages");
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -59,7 +59,7 @@ export function RoutePresetsSection({
   const isBusy = isSavingPreset || Boolean(applyingPresetId) || Boolean(deletingPresetId);
   const presetSummaries = useMemo(
     () => new Map(presets.map((preset) => [preset.id, summarizePreset(preset, providerConfigs)])),
-    [presets, providerConfigs],
+    [presets, providerConfigs, i18n.language],
   );
 
   const handleCreate = async () => {
@@ -226,8 +226,12 @@ export function RoutePresetsSection({
                     variant="default"
                     disabled={isBusy}
                     onClick={async () => {
-                      await onApplyPreset(preset);
-                      setActivePresetId(preset.id);
+                      try {
+                        await onApplyPreset(preset);
+                        setActivePresetId(preset.id);
+                      } catch {
+                        // Error feedback is handled by the parent mutation.
+                      }
                     }}
                   >
                     {isApplying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -239,11 +243,17 @@ export function RoutePresetsSection({
                     variant="outline"
                     disabled={isBusy || !canSaveCurrent}
                     title={uiI18n.t("routePresets.overwriteHint", { ns: "settingsPages" })}
-                    onClick={() => void onSavePreset({
-                      id: preset.id,
-                      name: preset.name,
-                      description: preset.description,
-                    })}
+                    onClick={async () => {
+                      try {
+                        await onSavePreset({
+                          id: preset.id,
+                          name: preset.name,
+                          description: preset.description,
+                        });
+                      } catch {
+                        // Error feedback is handled by the parent mutation.
+                      }
+                    }}
                   >
                     {uiI18n.t("routePresets.overwriteButton", { ns: "settingsPages" })}
                   </Button>
@@ -253,7 +263,13 @@ export function RoutePresetsSection({
                     variant="ghost"
                     disabled={isBusy}
                     aria-label={uiI18n.t("routePresets.deleteAria", { ns: "settingsPages", name: preset.name })}
-                    onClick={() => void onDeletePreset(preset)}
+                    onClick={async () => {
+                      try {
+                        await onDeletePreset(preset);
+                      } catch {
+                        // Error feedback is handled by the parent mutation.
+                      }
+                    }}
                   >
                     {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                   </Button>

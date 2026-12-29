@@ -959,3 +959,122 @@ test("A18: overlapping prepares can follow a known earlier AI save but never a m
   }
   `);
 });
+
+test("A19: recheckNoChangeRepairResult respects chapterGenerationAttemptGuard before and during recheck", () => {
+  runSqliteScenario("repair-no-change-guard", String.raw`
+  const { ChapterRepairStreamRuntime } = require("./dist/services/novel/runtime/repair/ChapterRepairStreamRuntime");
+  const { isSupersededGenerationError } = require("./dist/services/novel/runtime/lifecycle");
+
+  const lifecycle = new ChapterLifecycleService();
+  const baseContextPackage = {
+    chapter: { id: "ch-a19", order: 1, title: "A19" },
+    openAuditIssues: [],
+    pendingReviewProposalCount: 0,
+    nextAction: "repair",
+  };
+  const noopHelpers = { writeFrame() {} };
+
+  // Case 1: Active generation already tracked before recheckNoChangeRepairResult starts.
+  await prisma.chapter.create({
+    data: { id: "ch-a19-1", novelId: "novel-1", order: 1, title: "A19-1", content: "原稿内容不变", chapterStatus: "generating" },
+  });
+  const activeAttempt1 = chapterGenerationAttemptGuard.register("ch-a19-1");
+  activeAttempt1.activate();
+  let finalizeCalls1 = 0;
+  let assessCalls1 = 0;
+  const runtime1 = new ChapterRepairStreamRuntime({
+    auditService: { auditChapter: async () => ({ issues: [] }) },
+    artifactSyncService: { syncChapterArtifacts: async () => ({ status: "completed", contentHash: "h", completedArtifacts: [] }) },
+    contentFinalizationService: {
+      finalizeChapterContent: async () => {
+        finalizeCalls1 += 1;
+        throw new Error("should not run");
+      },
+    },
+    lifecycleService: lifecycle,
+    recordQualityAssessment: async () => {
+      assessCalls1 += 1;
+    },
+  });
+  try {
+    await assert.rejects(
+      () => runtime1.recheckNoChangeRepairResult({
+        novelId: "novel-1",
+        chapterId: "ch-a19-1",
+        chapterOrder: 1,
+        options: {},
+        content: "原稿内容不变",
+        reason: "无需修改",
+        expectedContentHash: hashChapterContent("原稿内容不变"),
+        contextPackage: { ...baseContextPackage, chapter: { id: "ch-a19-1", order: 1, title: "A19-1" } },
+        helpers: noopHelpers,
+      }),
+      (error) => isSupersededGenerationError(error),
+    );
+  } finally {
+    activeAttempt1.dispose();
+  }
+  assert.equal(finalizeCalls1, 0, "A19-1: must not call finalizeChapterContent when generation already active");
+  assert.equal(assessCalls1, 0, "A19-1: must not record quality assessment when generation already active");
+  const row1 = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a19-1" } });
+  assert.equal(row1.chapterStatus, "generating");
+
+  // Case 2: New generation preempts mid-recheck while DB content hash remains identical.
+  await prisma.chapter.create({
+    data: { id: "ch-a19-2", novelId: "novel-1", order: 2, title: "A19-2", content: "原稿内容不变", chapterStatus: "needs_repair" },
+  });
+  let assessCalls2 = 0;
+  let newAttempt2 = null;
+  const runtime2 = new ChapterRepairStreamRuntime({
+    auditService: { auditChapter: async () => ({ issues: [] }) },
+    artifactSyncService: { syncChapterArtifacts: async () => ({ status: "completed", contentHash: "h", completedArtifacts: [] }) },
+    contentFinalizationService: {
+      finalizeChapterContent: async ({ assertExecutionOwnership }) => {
+        newAttempt2 = chapterGenerationAttemptGuard.register("ch-a19-2");
+        newAttempt2.activate();
+        await prisma.chapter.update({
+          where: { id: "ch-a19-2" },
+          data: { chapterStatus: "generating" },
+        });
+        await assertExecutionOwnership();
+        return {
+          needsRepair: false,
+          runtimePackage: {
+            audit: { score: { coherence: 90, repetition: 90, pacing: 90, voice: 90, engagement: 90, overall: 90 }, reports: [], openIssues: [] },
+            replanRecommendation: { recommended: false, reason: "", blockingIssueIds: [], affectedChapterOrders: [] },
+          },
+        };
+      },
+      commitFinalizedChapterContent: async () => {
+        throw new Error("should not commit when superseded");
+      },
+    },
+    lifecycleService: lifecycle,
+    recordQualityAssessment: async () => {
+      assessCalls2 += 1;
+    },
+  });
+
+  await assert.rejects(
+    () => runtime2.recheckNoChangeRepairResult({
+      novelId: "novel-1",
+      chapterId: "ch-a19-2",
+      chapterOrder: 2,
+      options: {},
+      content: "原稿内容不变",
+      reason: "无需修改",
+      expectedContentHash: hashChapterContent("原稿内容不变"),
+      contextPackage: { ...baseContextPackage, chapter: { id: "ch-a19-2", order: 2, title: "A19-2" } },
+      helpers: noopHelpers,
+    }),
+    (error) => isSupersededGenerationError(error),
+  );
+  assert.equal(assessCalls2, 0, "A19-2: superseded recheck must not record quality assessment");
+  assert.equal(await prisma.auditReport.count({ where: { novelId: "novel-1", chapterId: "ch-a19-2" } }), 0);
+  const row2 = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a19-2" } });
+  assert.equal(row2.chapterStatus, "generating", "A19-2: must not overwrite new generation's status");
+  assert.ok(newAttempt2?.isCurrent(), "A19-2: new attempt must retain ownership");
+  newAttempt2.dispose();
+  assert.equal(chapterGenerationAttemptGuard.getTrackedChapterCount(), 0);
+  `);
+});

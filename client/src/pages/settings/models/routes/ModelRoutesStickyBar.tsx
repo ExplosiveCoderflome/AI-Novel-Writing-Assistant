@@ -1,7 +1,7 @@
 import { Loader2, RotateCcw, Save } from "lucide-react";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
-import { i18n as uiI18n, toUiText as uiTextValue, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, toUiText as uiTextValue, useTranslation as useUiTranslation } from "@/i18n";
 import { MODEL_ROUTE_LABELS } from "../../modelRouteLabels";
 
 interface ModelRoutesStickyBarProps {
@@ -25,7 +25,7 @@ export function ModelRoutesStickyBar({
   const previewNames = dirtyTaskTypes
     .slice(0, 3)
     .map((taskType) => MODEL_ROUTE_LABELS[taskType]?.title ?? taskType)
-    .join("、");
+    .join(getLocale() === "en" ? ", " : "、");
   const extraCount = dirtyTaskTypes.length - 3;
 
   return (

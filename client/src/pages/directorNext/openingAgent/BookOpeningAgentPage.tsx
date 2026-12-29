@@ -109,7 +109,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   useUiTranslation("directorNext");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { requireCreationSetup } = useCreationSetup();
+  const { loading: creationSetupLoading, readyForCreation: creationSetupReady, requireCreationSetup } = useCreationSetup();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const refAnalysisIdFromUrl = searchParams.get("referenceBookAnalysisId")?.trim() || "";
@@ -469,7 +469,14 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   });
 
   useEffect(() => {
-    if (!initialInspirationContext.autoInspire || autoInspiredRef.current || turns.length > 0) return;
+    const waitingForCreationSetup = creationSetupLoading && !creationSetupReady;
+    if (
+      !initialInspirationContext.autoInspire
+      || autoInspiredRef.current
+      || waitingForCreationSetup
+      || sessionQuery.isPending
+      || turns.length > 0
+    ) return;
     autoInspiredRef.current = true;
     if (searchParams.get("inspire")) {
       setSearchParams(previous => {
@@ -481,7 +488,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     if (!requireCreationSetup()) return;
     setIdeaInspirationsError(null);
     ideaInspirationMutation.mutate();
-  }, [initialInspirationContext.autoInspire, turns.length]);
+  }, [initialInspirationContext.autoInspire, creationSetupLoading, creationSetupReady, sessionQuery.isPending, turns.length]);
 
   const isBusy = sessionQuery.isPending || Boolean(runningTurn) || sendMutation.isPending
     || Boolean(submittedTurnId && !submittedTurn);

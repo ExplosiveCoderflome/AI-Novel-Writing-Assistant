@@ -349,7 +349,7 @@ export default {
   "enterAWholeNumberOfMinutesFromTo": "请输入 {{minMinutes}} 到 {{maxMinutes}} 分钟之间的整数。",
   "allowedMinutesTo": "可设置 {{minMinutes}} 到 {{maxMinutes}} 分钟。",
   "aiDirector": "自动导演",
-  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "设置单章 Token 预算和问题处理规则；每本书开始后会按当时设置保留自己的执行规则。",
+  "configureIssueHandlingAutomaticConfirmationAndWritingNotificationsEach": "设置单章 Token 预算、浏览器暂停提醒和问题处理规则；每本书开始后会按当时设置保留自己的执行规则。",
   "knowledgeAndStyles": "知识库与写法",
   "theseOptionalFeaturesHelpAiUnderstandYourReferenceMaterial": "这些增强项会帮助 AI 理解你的资料和写法，不影响你先开始创作。",
   "knowledgeRetrieval": "知识库检索",

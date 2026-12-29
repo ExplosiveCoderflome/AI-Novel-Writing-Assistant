@@ -71,11 +71,14 @@ export interface QuickSwitchOptions {
   maxTokens?: string;
 }
 
+export const DEFAULT_QUICK_SWITCH_TEMPERATURE = "0.7";
+
 export function buildQuickProviderSwitchDrafts(
   options: QuickSwitchOptions,
 ): Record<string, RouteDraft> {
   const trimmedPrimary = options.primaryModel.trim();
   const trimmedLightweight = options.lightweightModel?.trim() || "";
+  const trimmedTemperature = options.temperature?.trim() ?? "";
   const next: Record<string, RouteDraft> = {};
 
   for (const taskType of options.targetTaskTypes) {
@@ -86,7 +89,7 @@ export function buildQuickProviderSwitchDrafts(
     const providerChanged = current.provider !== options.provider;
     const temperature = options.preserveTuning
       ? current.temperature
-      : (options.temperature ?? current.temperature);
+      : (trimmedTemperature || DEFAULT_QUICK_SWITCH_TEMPERATURE);
     const maxTokens = options.preserveTuning
       ? current.maxTokens
       : (options.maxTokens ?? "");

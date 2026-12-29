@@ -199,6 +199,7 @@ test("the director uses the work language for reference borrowing and hands off 
     assert.equal(h.language().value, "en");
     await h.change(h.language(), "zh-CN");
     await h.flush(() => h.button("Suggest a few ideas").click());
+    await h.flush();
     assert.equal(h.dom.window.location.pathname, "/novels/opening-chat");
     const carryover = h.calls.filter(req => req.path === carryoverPath);
     assert.deepEqual(carryover.map(req => req.body.writingLanguage), ["en", "zh-CN"]);

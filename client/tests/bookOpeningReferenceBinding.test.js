@@ -15,6 +15,9 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 function harness(options = {}) {
   let params = new URLSearchParams(options.url ?? "sessionId=A"), frame, cursor, changed, tree, mutations, activeSessionKey;
   let listPending = options.listPending ?? false;
+  let creationSetupLoading = options.creationSetupLoading ?? false;
+  let creationSetupReady = options.creationSetupReady ?? true;
+  let requireSetupCalls = 0;
   const frames = new Map(), effects = [], pending = [], sent = [], launched = [], inspirations = [];
   const brief = { workingTitle: "A", logline: "Story A", referenceBookAnalysisId: "ref-A",
     referenceBookTitle: "Book A", referenceClosenessMode: "same_genre_skeleton", referenceCarryoverSummary: "Old A plan" };
@@ -98,7 +101,16 @@ function harness(options = {}) {
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": {},
     "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
-    "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
+    "@/components/onboarding/CreationSetupContext": {
+      useCreationSetup: () => ({
+        loading: creationSetupLoading,
+        readyForCreation: creationSetupReady,
+        requireCreationSetup: () => {
+          requireSetupCalls += 1;
+          return creationSetupReady;
+        },
+      }),
+    },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
     "@/store/llmStore": { useLLMStore: (selector) => selector({ provider: "", model: "", temperature: 0.7 }) },
@@ -152,8 +164,10 @@ function harness(options = {}) {
   render();
   return { sent, launched, inspirations, sessions, render, select, panel, findAll,
     get params() { return params; },
+    get requireSetupCalls() { return requireSetupCalls; },
     async flushPending() { await Promise.all(pending.splice(0)); render(); },
     finishSessionList() { listPending = false; render(); },
+    finishCreationSetup(ready) { creationSetupLoading = false; creationSetupReady = ready; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
     switchSession(id) {
       find(node => node.type === "AssistantSessionBar").props.onSelectSession(id); render();
@@ -264,4 +278,22 @@ test("inspire entry creates a fresh session and auto-generates AI ideas with for
   assert.equal(h.inspirations[0].writingLanguage, "zh-CN");
   assert.equal(h.inspirations[0].genreLabel, "悬疑");
   assert.equal(h.inspirations[0].primaryStoryModeLabel, "智斗推演");
+});
+
+test("inspire entry waits for creation setup status before consuming inspire=1", async () => {
+  const h = harness({
+    url: "inspire=1&writingLanguage=zh-CN",
+    creationSetupLoading: true,
+    creationSetupReady: false,
+  });
+  assert.equal(h.requireSetupCalls, 0);
+  assert.equal(h.params.get("inspire"), "1");
+  assert.equal(h.inspirations.length, 0);
+
+  h.finishCreationSetup(true);
+  await h.flushPending();
+  assert.equal(h.requireSetupCalls, 1);
+  assert.equal(h.params.get("inspire"), null);
+  assert.equal(h.inspirations.length, 1);
+  assert.equal(h.inspirations[0].writingLanguage, "zh-CN");
 });

@@ -5,6 +5,7 @@ import {
   saveAutoDirectorIssuePolicy,
 } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
+import { AutoDirectorBrowserNotificationSettingsCard } from "./AutoDirectorBrowserNotificationSettingsCard";
 import { AutoDirectorIssuePolicyCard } from "./AutoDirectorIssuePolicyCard";
 import { ChapterBudgetSettingsSection } from "./director/ChapterBudgetSettingsSection";
 
@@ -34,6 +35,7 @@ export default function AutoDirectorSettingsSection(props: {
   return (
     <>
       <ChapterBudgetSettingsSection />
+      <AutoDirectorBrowserNotificationSettingsCard onActionResult={onActionResult} />
       <AutoDirectorIssuePolicyCard
         policy={issuePolicyQuery.data?.data}
         isLoading={issuePolicyQuery.isLoading}
