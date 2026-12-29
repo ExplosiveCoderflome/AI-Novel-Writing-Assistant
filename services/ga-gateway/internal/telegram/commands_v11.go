@@ -160,6 +160,30 @@ func (c *Client) observerBaseURL() string {
 	return "http://" + strings.TrimRight(addr, "/")
 }
 
+func (c *Client) observerGet(path string, timeout time.Duration) ([]byte, error) {
+	cli := &http.Client{Timeout: timeout}
+	req, err := http.NewRequest(http.MethodGet, c.observerBaseURL()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if tok := c.controlToken(); tok != "" {
+		req.Header.Set("X-GA-Token", tok)
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("observer HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return body, nil
+}
+
 func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bool, error) {
 	switch cmd {
 	case "/remember":
@@ -330,14 +354,12 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 			FeedsAdded    int    `json:"feeds_added"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&pr)
-		bResp, bErr := cli.Get(c.observerBaseURL() + "/brief?limit=5")
 		digest := ""
-		if bErr == nil {
-			defer bResp.Body.Close()
+		if bBody, bErr := c.observerGet("/brief?limit=5", 5*time.Second); bErr == nil {
 			var b struct {
 				Digest string `json:"digest"`
 			}
-			if json.NewDecoder(bResp.Body).Decode(&b) == nil {
+			if json.Unmarshal(bBody, &b) == nil {
 				digest = b.Digest
 			}
 		}
@@ -348,13 +370,10 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 		return header, true, nil
 
 	case "/brief":
-		cli := &http.Client{Timeout: 5 * time.Second}
-		resp, err := cli.Get(c.observerBaseURL() + "/brief?limit=5")
+		body, err := c.observerGet("/brief?limit=5", 5*time.Second)
 		if err != nil {
 			return envelope.FormatPyramid("Brief unavailable", err.Error(), "Check observer :18792"), true, err
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
 		var b struct {
 			Digest string `json:"digest"`
 		}

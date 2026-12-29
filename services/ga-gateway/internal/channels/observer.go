@@ -219,6 +219,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 	})
 
 	mux.HandleFunc("/observations", func(w http.ResponseWriter, r *http.Request) {
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
 		limit := 20
 		if q, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && q > 0 && q <= 100 {
 			limit = q
@@ -227,6 +231,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 	})
 
 	mux.HandleFunc("/brief", func(w http.ResponseWriter, r *http.Request) {
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
 		limit := 5
 		if q, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && q > 0 && q <= 15 {
 			limit = q

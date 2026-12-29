@@ -1,0 +1,83 @@
+# GeneralAgent — Canonical Architecture Baseline
+
+> Single in-repo reference consolidated from the earlier session artifact `general-agent-architecture.md` (v1.1) and updated through **v1.2.1** (verified) plus **v1.3** (planned).
+> Detailed stage & release notes live in:
+> - [stage1-runtime-contracts.md](./stage1-runtime-contracts.md)
+> - [stage2-privacy-gateway-odco.md](./stage2-privacy-gateway-odco.md)
+> - [stage3-missions-runtime.md](./stage3-missions-runtime.md)
+> - [stage4-rsi-flywheel.md](./stage4-rsi-flywheel.md)
+> - [v1.1-always-on-pillars.md](./v1.1-always-on-pillars.md)
+> - [v1.2-xagent-hardening.md](./v1.2-xagent-hardening.md)
+> - [v1.3-context-runtime-plan.md](./v1.3-context-runtime-plan.md)
+
+## 1. Core Axioms, Three Constitutional Walls & Attention Economics
+
+### Core Axioms
+- **Evidence-First**: No completion claim is accepted on model self-report; invariants and artifacts require deterministic or visual verification.
+- **Knowledge-to-Action**: Knowledge bases exist to drive grounded local execution, not sit as passive archives.
+- **Deterministic Boundaries**: Keep safety, permissions, and state integrity in deterministic code outside LLMs.
+
+### Three Fail-Closed Constitutional Walls (Enforced in `crates/ga-core`)
+1. **Zero Deletion (Append-Only + Lesson Learned)**: Never physically delete historical data, logs, skills, preferences, failed trajectories, or DB records. Obsolete entries are marked `archived`/`superseded` with lineage preserved.
+2. **Zero Payment / Finance Isolation**: Block all payment, transfer, checkout, trading, wallet, billing, and money-moving operations (fail-closed on timeout/error/ambiguity).
+3. **Read-Only Social Observer & Email Drafter**: Observe social feeds and read/draft email only. Never send external emails or post/comment/like/message third parties. The owner is the sole authorized push recipient.
+
+### Attention Economics (`A = T + O`)
+- Own engineering-optimal decisions (`O`) autonomously and document the rationale; escalate only high-leverage target/taste/risk decisions (`T`) via plain-language Telegram 1-tap cards.
+- Interruption threshold: decision value + waiting cost must outweigh human flow-recovery cost.
+
+## 2. Hardware & Node Topology
+- **Machine A (Primary Always-On Host & Local Eval Center)**: Intel Core i9-14900KF, 63.8 GB RAM, NVIDIA GeForce RTX 4090 (24 GB VRAM). Runs local Ollama pool (`gemma4:e4b`, `nimble-v3:9b-q8_0`, `embeddinggemma-2:latest`, `ovisocr3:latest`), `presidio-worker`, `ga-daemon`, `ga-gateway`, `ga-tray`, and encrypted Google Drive cold backup target.
+- **Machine B (Remote VPN Execution Node — `Z:\ca-ts`)**: Deferred from core Stage 0–3; decoupled via atomic `.runner/` queue (`scripts/machine_b_runner.mjs`). Calls enterprise `ica` model inside VPN and writes immutable evidence bundles back for Machine A local verification.
+
+## 3. Six-Layer Main Architecture + L3 Internet Base
+
+### Layer 01 — Entry & Interaction Protocol
+- **Dual-mode control**: Synchronous local Control Room (`http://127.0.0.1:18790`), `ga-cli.exe`, and Win32 native tray (`ga-tray.exe`, global hotkey `Ctrl+Alt+Shift+H`, Startup `.lnk`); asynchronous Telegram bot (`@winnerineast_bot`) with owner-only allowlist, `InlineKeyboardMarkup` 1-tap approvals, and plain-Chinese replies.
+- **Command vs. Untrusted Observation isolation**: External feeds/emails are purified (`purify.go`), tagged `tainted=true`, and injection-flagged items are quarantined in `quarantine_observations.jsonl` (excluded from `/brief`).
+- **Local Control-Plane Auth (v1.2 / v1.2.1)**: `.ga-data/control.token` enforces loopback `Host`, same-origin `Origin`, and constant-time `X-GA-Token` across all daemon mutating/read endpoints and gateway routes (`GET /brief`, `GET /observations`, and all `POST` endpoints).
+- **Tamper-Evident Flight Recorder & Encrypted Cold Backup**: Append-only SHA-256 hash-chained `flight_recorder.jsonl` verified via `ga-cli.exe verify-log`; scheduled `zstd` + `AES-256-GCM` `.gabak` archives uploaded to Google Drive with strict exclusion of `control.token`, `backup.key`, `approval_hmac.key`, `vault_map*`, and `corp_terms.local.txt`.
+
+### Layer 02 — Memory & Federated Knowledge Base
+- **Embedded Hot Memory (`memory.sqlite`)**: `prefs`, `lessons` (with `hit_count` and duplicate consolidation), and lossless `raw_turns`. Anti-bloat bypass prevents trivial greetings from polluting memory.
+- **Local FTS5 KB Index (`kb_index.sqlite`)**: Incrementally indexes `C:\Users\lilin\xagent\kb` (4,799 docs verified live), combined with optional `embeddinggemma-2:latest` RRF hybrid re-ranking.
+- **Federated KB Bridge (`odco_client.rs`)**: Read-only adapter design compatible with `Z:\OntologyAgent` (`ACT-247/248`).
+- **Hot -> Warm Lifecycle**: Nightly maintenance (`nightly-memory-maintenance`) decays stale items, consolidates duplicate lessons, and incrementally syncs `xagent`.
+
+### Layer 03 — Model Routing & Privacy Cognitive Relay
+- **Three-Lane Routing**:
+  - **Lane A (Public Fast Path)**: Verified public prompts routed cleanly via `VirtualModelAdapter`.
+  - **Lane B (Privacy-Stripped Relay)**: `Presidio CPU NER` + Rust Aho-Corasick (`.ga-data/corp_terms.local.txt`) + deterministic secret/path scanners (`C:/Users/...`, `Z:\`, `Z:/`, `Y:\`, `Y:/`) + **Pass-2 global vault consistency sweep (v1.2.1)** -> local encrypted `VaultMap` -> fail-closed `egress_dlp_check` -> online frontier (`agy.EXE v1.6.4` primary, `claude`/`codex` failover) -> local `VaultMap` restoration.
+  - **Lane C (Local-Only Heavy Armor)**: `corp_confidential`, `force_local: true`, or `纯本地:`/`local:` prompts execute strictly on RTX 4090 `OllamaHttp` (`gemma4:e4b`) through a `<= 500`-token `AnchorCard` with zero outbound network egress.
+
+### Layer 04 — Adaptive Harness, Capability Bus & Anti-Cheating Verifier
+- `ConstitutionGate` runtime enforcement (`seed_loop::guard_shell_command` + static `POST /autonomy/target` validation).
+- `SkillSpector` static scanner gating mutations to `skills/`.
+- NOCA HMAC-SHA256 `ApprovalToken` (10-minute TTL + SQLite `consumed_approval_nonces` anti-replay) bound to `patch_sha256`.
+- `ContextModeSandbox` pruning `> 4 KB` tool/eval outputs into SQLite FTS5 `ctx://` handles; `git worktree` isolation and `Env Scrub`.
+- **v1.3 Target**: Elevate scattered context helpers into a unified `ContextManager` + `ContextFrame` + 3-tier Progressive Disclosure (`L0 -> L1 -> L2`) — see [v1.3-context-runtime-plan.md](./v1.3-context-runtime-plan.md).
+
+### Layer 05 — Always-On Control Plane & Process Boundary
+- **Pure deterministic FSM microkernel** (`crates/ga-core/src/fsm.rs`), epoch-fenced leases, and SQLite WAL persistence.
+- **Persistent `event_inbox`** (`/steer` persisted and consumed asynchronously) + bounded worker pool (max 2 concurrent threads).
+- **Windows resilience**: Isolated SMB timeout handling for `Z:\`, post-wake grace window, and `ga-tray.exe` watchdog with `.lkg.exe` auto-rollback (3 crashes in 30s).
+- **Active Host Process Boundary on Machine A**: `ga-tray.exe` supervising `ga-daemon.exe` (`:18790`), `presidio-worker` (`:18791`), and `services\ga-gateway\ga-gateway.exe` (`:18792`), backed by existing `ollama.exe` (`:11434`).
+
+### Layer 06 — Dual-Target RSI & Regression Control
+- **Target A (GeneralAgent self-improvement)**: `seed_loop.rs` surgical search-replace `edits`, `rejected_diffs` feedback, `RrsiRegularizer` anti-bloat gate, and Brier calibration brake.
+- **Target B (`Z:\ca-ts`)**: Decoupled remote runner evolution loop across PPTX, iSBD, and native TypeScript `tra-deck-generator` port.
+- **Separation of powers**: Physical read-only `eval/` split (`dev/` + `blind_holdout/`), deterministic/visual evaluators, and `refuted_hypothesis` retention (zero deletion).
+
+### L3 — Internet Research Base (Read-Only)
+- Read-only `bg-feeds.exe` observer (X logged in; WeChat MP awaiting owner login and `sources.yaml`).
+- Standby IMAP read-only / draft-only adapter and RSS poller (awaiting `GA_IMAP_*` / `GA_FEED_URLS`).
+- `JevGPT` citation extraction and CAPTCHA hard-stop guard.
+
+## 4. Release & Milestone Lineage
+- **v1.0** — Always-On v1 architecture freeze + core Rust/Go runtime.
+- **v1.1** (`80242855`) — Standalone `ga-tray.exe` hosting + `.lnk` autostart, L2 memory + `xagent` FTS5 index, autonomy scheduler, Google Drive encrypted backup.
+- **v1.1.1** (`33e6c0c0`) — Hardened Win32 tray icon/menu, L2/xagent injection into `seed_loop`, real `ca_ts_evolve`/`seed_evolve` executors, `bg-feeds.exe` integration.
+- **v1.1.2** (`7803a024` / `2395e5d3`) — Plain-Chinese Telegram 1-tap `InlineKeyboardMarkup` decision cards, callback audit fix, SMB boot grace period, gate dedup.
+- **v1.2** (`3a36fca0`) — `xagent`-grounded deep hardening: local `X-GA-Token` auth, runtime `ConstitutionGate`, `SkillSpector`, NOCA HMAC anti-replay, `purify.go`, real RTX 4090 Lane C, hybrid RRF memory, persistent `event_inbox`, nightly maintenance, quiet hours.
+- **v1.2.1** — Red-team self-verification script (`scripts/redteam_verify.ps1`, `14 PASS | 0 FAIL | 0 WARN | 0 SKIP`), gateway `GET /brief` & `/observations` token auth + Telegram header forwarding, and `VaultMap` Pass-2 global consistency sweep.
+- **v1.3 (Planned)** — Unified `ContextManager` + `ContextFrame`, orthogonal 2D context classification, `L0/L1/L2` progressive disclosure, durable `TaskStateCard`, and `eval/context_stress_test`.
