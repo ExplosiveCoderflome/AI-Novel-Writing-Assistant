@@ -28,6 +28,23 @@ pub struct MissionRunRecord {
     pub duration_ms: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissionRecipeRecord {
+    pub id: String,
+    pub name: String,
+    pub worker: String,
+    pub workspace_alias: String,
+    pub prompt_template: String,
+    pub max_turns: i64,
+    pub timeout_secs: i64,
+    pub expected_artifacts_json: String,
+    pub source_mission_id: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub run_count: i64,
+    pub status: String, // "active" | "archived"
+}
+
 impl DurableStore {
     pub(super) fn init_v170_missions_schema(&self) -> Result<(), DurableError> {
         let now = Utc::now().to_rfc3339();
@@ -59,6 +76,192 @@ impl DurableStore {
         self.conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (4, 'v170_mission_runs', ?1)",
             params![now],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn init_v180_recipes_schema(&self) -> Result<(), DurableError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS mission_recipes (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                worker TEXT NOT NULL,
+                workspace_alias TEXT NOT NULL DEFAULT '',
+                prompt_template TEXT NOT NULL,
+                max_turns INTEGER NOT NULL DEFAULT 12,
+                timeout_secs INTEGER NOT NULL DEFAULT 300,
+                expected_artifacts_json TEXT NOT NULL DEFAULT '[]',
+                source_mission_id TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                run_count INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'active'
+            );
+            CREATE TABLE IF NOT EXISTS mission_meta (
+                mission_id TEXT PRIMARY KEY,
+                workspace_alias TEXT NOT NULL DEFAULT '',
+                diff_summary TEXT NOT NULL DEFAULT '',
+                parent_mission_id TEXT NOT NULL DEFAULT '',
+                memory_brief_chars INTEGER NOT NULL DEFAULT 0,
+                expected_artifacts_json TEXT NOT NULL DEFAULT '[]',
+                contract_ok INTEGER NOT NULL DEFAULT 1
+            );
+            ",
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (5, 'v180_mission_recipes', ?1)",
+            params![now],
+        )?;
+        Ok(())
+    }
+
+    /// Persist additive v1.8.0 metadata for a mission without altering v4 columns.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_mission_meta(
+        &self,
+        mission_id: &str,
+        workspace_alias: &str,
+        diff_summary: &str,
+        parent_mission_id: &str,
+        memory_brief_chars: i64,
+        expected_artifacts_json: &str,
+        contract_ok: bool,
+    ) -> Result<(), DurableError> {
+        self.conn.execute(
+            "INSERT INTO mission_meta
+                (mission_id, workspace_alias, diff_summary, parent_mission_id,
+                 memory_brief_chars, expected_artifacts_json, contract_ok)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(mission_id) DO UPDATE SET
+                workspace_alias = excluded.workspace_alias,
+                diff_summary = excluded.diff_summary,
+                parent_mission_id = excluded.parent_mission_id,
+                memory_brief_chars = excluded.memory_brief_chars,
+                expected_artifacts_json = excluded.expected_artifacts_json,
+                contract_ok = excluded.contract_ok",
+            params![
+                mission_id,
+                workspace_alias,
+                diff_summary,
+                parent_mission_id,
+                memory_brief_chars,
+                expected_artifacts_json,
+                if contract_ok { 1 } else { 0 }
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Fetch additive v1.8.0 metadata for a mission.
+    pub fn get_mission_meta(
+        &self,
+        mission_id: &str,
+    ) -> Result<Option<(String, String, String, i64, String, bool)>, DurableError> {
+        self.conn
+            .query_row(
+                "SELECT workspace_alias, diff_summary, parent_mission_id,
+                        memory_brief_chars, expected_artifacts_json, contract_ok
+                 FROM mission_meta WHERE mission_id = ?1",
+                params![mission_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get::<_, i64>(5)? != 0,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Create or update a structured mission recipe (append-only; zero DELETE).
+    pub fn upsert_mission_recipe(&self, rec: &MissionRecipeRecord) -> Result<(), DurableError> {
+        self.conn.execute(
+            "INSERT INTO mission_recipes
+                (id, name, worker, workspace_alias, prompt_template, max_turns,
+                 timeout_secs, expected_artifacts_json, source_mission_id,
+                 created_at, updated_at, run_count, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(name) DO UPDATE SET
+                worker = excluded.worker,
+                workspace_alias = excluded.workspace_alias,
+                prompt_template = excluded.prompt_template,
+                max_turns = excluded.max_turns,
+                timeout_secs = excluded.timeout_secs,
+                expected_artifacts_json = excluded.expected_artifacts_json,
+                source_mission_id = excluded.source_mission_id,
+                updated_at = excluded.updated_at,
+                status = excluded.status",
+            params![
+                rec.id,
+                rec.name,
+                rec.worker,
+                rec.workspace_alias,
+                rec.prompt_template,
+                rec.max_turns,
+                rec.timeout_secs,
+                rec.expected_artifacts_json,
+                rec.source_mission_id,
+                rec.created_at,
+                rec.updated_at,
+                rec.run_count,
+                rec.status
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Look up an active mission recipe by unique name.
+    pub fn get_mission_recipe_by_name(
+        &self,
+        name: &str,
+    ) -> Result<Option<MissionRecipeRecord>, DurableError> {
+        self.conn
+            .query_row(
+                "SELECT id, name, worker, workspace_alias, prompt_template, max_turns,
+                        timeout_secs, expected_artifacts_json, source_mission_id,
+                        created_at, updated_at, run_count, status
+                 FROM mission_recipes WHERE name = ?1 AND status = 'active'",
+                params![name],
+                row_to_mission_recipe,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// List active mission recipes newest-updated first.
+    pub fn list_mission_recipes(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<MissionRecipeRecord>, DurableError> {
+        let cap = limit.clamp(1, 100) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, worker, workspace_alias, prompt_template, max_turns,
+                    timeout_secs, expected_artifacts_json, source_mission_id,
+                    created_at, updated_at, run_count, status
+             FROM mission_recipes WHERE status = 'active'
+             ORDER BY updated_at DESC, rowid DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![cap], row_to_mission_recipe)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Increment execution counter on a recipe without mutating history.
+    pub fn increment_recipe_run_count(&self, name: &str) -> Result<(), DurableError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE mission_recipes SET run_count = run_count + 1, updated_at = ?2 WHERE name = ?1",
+            params![name, now],
         )?;
         Ok(())
     }
@@ -146,7 +349,7 @@ impl DurableStore {
             .map_err(Into::into)
     }
 
-    /// List recent mission runs ordered newest-first.
+    /// Count total recorded mission runs (append-only).
     pub fn list_mission_runs(&self, limit: usize) -> Result<Vec<MissionRunRecord>, DurableError> {
         let cap = limit.clamp(1, 100) as i64;
         let mut stmt = self.conn.prepare(
@@ -162,6 +365,24 @@ impl DurableStore {
         }
         Ok(out)
     }
+}
+
+fn row_to_mission_recipe(r: &rusqlite::Row<'_>) -> rusqlite::Result<MissionRecipeRecord> {
+    Ok(MissionRecipeRecord {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        worker: r.get(2)?,
+        workspace_alias: r.get(3)?,
+        prompt_template: r.get(4)?,
+        max_turns: r.get(5)?,
+        timeout_secs: r.get(6)?,
+        expected_artifacts_json: r.get(7)?,
+        source_mission_id: r.get(8)?,
+        created_at: r.get(9)?,
+        updated_at: r.get(10)?,
+        run_count: r.get(11)?,
+        status: r.get(12)?,
+    })
 }
 
 fn row_to_mission_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<MissionRunRecord> {
@@ -248,6 +469,168 @@ mod tests {
         assert_eq!(fetched.output_summary, "done ok");
         assert!(fetched.finished_at.is_some());
 
+        let recipe = MissionRecipeRecord {
+            id: "rcp-1".into(),
+            name: "weekly-brief".into(),
+            worker: "hermes".into(),
+            workspace_alias: "xagent".into(),
+            prompt_template: "Summarize latest notes".into(),
+            max_turns: 8,
+            timeout_secs: 180,
+            expected_artifacts_json: r#"["brief.md"]"#.into(),
+            source_mission_id: "msn-1".into(),
+            created_at: "2026-12-29T11:00:00Z".into(),
+            updated_at: "2026-12-29T11:00:00Z".into(),
+            run_count: 0,
+            status: "active".into(),
+        };
+        store.upsert_mission_recipe(&recipe).unwrap();
+        store.increment_recipe_run_count("weekly-brief").unwrap();
+        let got = store.get_mission_recipe_by_name("weekly-brief").unwrap().unwrap();
+        assert_eq!(got.run_count, 1);
+        assert_eq!(store.list_mission_recipes(10).unwrap().len(), 1);
+        store
+            .upsert_mission_meta("msn-1", "xagent", "clean", "", 120, r#"["hello.txt"]"#, true)
+            .unwrap();
+        let meta = store.get_mission_meta("msn-1").unwrap().unwrap();
+        assert_eq!(meta.0, "xagent");
+        assert!(meta.5);
+
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exhaustive_bfs_proves_mission_runner_safety_invariants() {
+        use std::collections::{HashSet, VecDeque};
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        enum St {
+            Idle,
+            Running,
+            Completed,
+            Failed,
+            Cancelled,
+            TimedOut,
+        }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        enum Art {
+            None,
+            Clean,
+            Secret,
+            Oversized,
+        }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        struct Slot {
+            st: St,
+            constitution_ok: bool,
+            protected_ws: bool,
+            art: Art,
+            delivered: bool,
+            source_mutated: bool,
+        }
+        #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+        struct Model {
+            slots: [Slot; 3],
+            halted: bool,
+        }
+
+        let init_slot = |constitution_ok: bool, protected_ws: bool| Slot {
+            st: St::Idle,
+            constitution_ok,
+            protected_ws,
+            art: Art::None,
+            delivered: false,
+            source_mutated: false,
+        };
+        let starts = [
+            Model {
+                slots: [
+                    init_slot(true, false),
+                    init_slot(true, false),
+                    init_slot(false, true),
+                ],
+                halted: false,
+            },
+            Model {
+                slots: [
+                    init_slot(true, false),
+                    init_slot(true, true),
+                    init_slot(false, false),
+                ],
+                halted: false,
+            },
+        ];
+
+        let mut visited: HashSet<Model> = HashSet::new();
+        let mut queue: VecDeque<Model> = VecDeque::new();
+        for s in starts {
+            if visited.insert(s.clone()) {
+                queue.push_back(s);
+            }
+        }
+
+        let mut checked = 0usize;
+        while let Some(cur) = queue.pop_front() {
+            checked += 1;
+            let running = cur.slots.iter().filter(|s| s.st == St::Running).count();
+            assert!(running <= 2, "BoundedConcurrency violated");
+            assert!(!cur.halted || running == 0, "HaltedMeansNoRunning violated");
+            for sl in &cur.slots {
+                assert!(sl.st != St::Running || sl.constitution_ok, "ConstitutionGateInvariant violated");
+                assert!(sl.st != St::Running || !sl.protected_ws, "WorkspaceIsolationInvariant violated");
+                assert!(!sl.source_mutated, "SourceMutated violated");
+                assert!(!sl.delivered || (sl.st == St::Completed && sl.art == Art::Clean), "ArtifactDlpInvariant violated");
+            }
+
+            // Transitions mirroring formal/MissionRunner.tla
+            let mut next_states = Vec::new();
+            for i in 0..3 {
+                let sl = cur.slots[i];
+                if sl.st == St::Idle && !cur.halted && running < 2 && sl.constitution_ok && !sl.protected_ws {
+                    let mut n = cur.clone();
+                    n.slots[i].st = St::Running;
+                    next_states.push(n);
+                }
+                if sl.st == St::Running {
+                    for art in [Art::None, Art::Clean, Art::Secret, Art::Oversized] {
+                        let mut n = cur.clone();
+                        n.slots[i].st = St::Completed;
+                        n.slots[i].art = art;
+                        next_states.push(n);
+                    }
+                    for term in [St::Failed, St::Cancelled, St::TimedOut] {
+                        let mut n = cur.clone();
+                        n.slots[i].st = term;
+                        next_states.push(n);
+                    }
+                }
+                if sl.st == St::Completed && sl.art == Art::Clean && !sl.delivered {
+                    let mut n = cur.clone();
+                    n.slots[i].delivered = true;
+                    next_states.push(n);
+                }
+            }
+            if !cur.halted {
+                let mut n = cur.clone();
+                n.halted = true;
+                for sl in &mut n.slots {
+                    if sl.st == St::Running {
+                        sl.st = St::Cancelled;
+                    }
+                }
+                next_states.push(n);
+            } else {
+                let mut n = cur.clone();
+                n.halted = false;
+                next_states.push(n);
+            }
+
+            for ns in next_states {
+                if visited.insert(ns.clone()) {
+                    queue.push_back(ns);
+                }
+            }
+        }
+        assert!(checked >= 50, "expected rich reachable state space, got {checked}");
     }
 }

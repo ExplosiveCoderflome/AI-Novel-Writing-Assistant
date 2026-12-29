@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -144,6 +145,58 @@ func (c *Client) EditOwnerMessageText(chatID, messageID int64, newText string) e
 		"message_id": messageID,
 		"text":       newText,
 	})
+}
+
+// SendDocumentToOwner uploads a DLP-cleared local artifact to the owner (Constitution 3).
+func (c *Client) SendDocumentToOwner(chatID int64, filePath, caption string) error {
+	if chatID != c.cfg.OwnerChatID {
+		return ErrThirdPartySendBlocked
+	}
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return err
+	}
+	const maxDocBytes = 10 * 1024 * 1024
+	if info.IsDir() || info.Size() == 0 || info.Size() > maxDocBytes {
+		return fmt.Errorf("document size %d out of bounds (1..=%d)", info.Size(), maxDocBytes)
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("chat_id", fmt.Sprintf("%d", chatID))
+	if strings.TrimSpace(caption) != "" {
+		_ = mw.WriteField("caption", truncateRunes(caption, 900))
+	}
+	part, err := mw.CreateFormFile("document", filepath.Base(filePath))
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(part, f); err != nil {
+		return err
+	}
+	if err := mw.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, c.botURL("sendDocument"), &buf)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("telegram sendDocument status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 func (c *Client) postTelegram(method string, payload map[string]any) error {
@@ -339,14 +392,13 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.7.0 在线。\n" +
+		return "GeneralAgent Always-On v1.8.0 在线。\n" +
 			"直接发自然语言走 Lane B 隐私脱敏大脑（含 L2 记忆与 xagent 知识库）；开头加「纯本地:」不出网。\n" +
-			"多步任务：/do [hermes|agy] <任务> | /missions [id] | /cancel <id>\n" +
+			"多步任务：/do [@工作区] [hermes|agy] <任务> | /missions [id] | /cancel <id>\n" +
+			"配方与目录：/recipe | /run <配方名>（可用工作区如 @xagent / @generalagent）\n" +
 			"速查：/features（功能列表） | /jobs（定时任务） | /brain（大脑状态 / 待审提案）\n" +
 			"系统：/status | /security | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
-			"记忆：/profile | /remember <k=v或经验> | /recall <词>\n" +
-			"自主：/autonomy [pause|resume|run <id>] | /approve <id> | /reject <id>\n" +
-			"备份与简报：/backup | /social | /brief", nil
+			"记忆与备份：/profile | /remember | /recall | /backup | /social | /brief", nil
 	case "/status":
 		stRaw, err := c.daemonGet("/status", 3*time.Second)
 		if err != nil {

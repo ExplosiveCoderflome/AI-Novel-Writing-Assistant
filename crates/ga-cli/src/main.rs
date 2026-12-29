@@ -37,6 +37,8 @@ fn main() {
         "jobs" => cmd_jobs(rest),
         "brain" => cmd_http_get("/brain/status", rest),
         "missions" => cmd_missions(rest),
+        "recipes" => cmd_http_get("/recipes", rest),
+        "workspaces" => cmd_http_get("/workspaces", rest),
         "do" => cmd_do(rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
@@ -332,6 +334,7 @@ fn cmd_missions(args: &[String]) {
 fn cmd_do(args: &[String]) {
     let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
     let worker = flag_value(args, "--worker").unwrap_or_else(|| "auto".into());
+    let ws_alias = flag_value(args, "--workspace").unwrap_or_default();
     let mut prompt = String::new();
     let mut skip_next = false;
     for a in args {
@@ -339,7 +342,7 @@ fn cmd_do(args: &[String]) {
             skip_next = false;
             continue;
         }
-        if a == "--addr" || a == "--worker" || a == "--timeout-secs" || a == "--max-turns" {
+        if a == "--addr" || a == "--worker" || a == "--workspace" || a == "--timeout-secs" || a == "--max-turns" {
             skip_next = true;
             continue;
         }
@@ -352,12 +355,13 @@ fn cmd_do(args: &[String]) {
         prompt.push_str(a);
     }
     if prompt.trim().is_empty() {
-        eprintln!("usage: ga-cli do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--addr <host:port>]");
+        eprintln!("usage: ga-cli do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--workspace <alias>] [--addr <host:port>]");
         std::process::exit(2);
     }
     let body = serde_json::json!({
         "prompt": prompt,
         "worker": worker,
+        "workspace_alias": ws_alias,
         "source": "cli"
     })
     .to_string();
@@ -385,7 +389,8 @@ fn print_usage() {
            features [--addr 127.0.0.1:18790]\n\
            jobs [<id>] [--addr 127.0.0.1:18790]\n\
            missions [<id>] [--addr 127.0.0.1:18790]\n\
-           do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--addr 127.0.0.1:18790]\n\
+           recipes [--addr 127.0.0.1:18790] | workspaces [--addr 127.0.0.1:18790]\n\
+           do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--workspace <alias>]\n\
            brain [--addr 127.0.0.1:18790]\n\
            backup [flags] | backup-verify --archive <path> [flags]\n\
            evolve [ga-daemon evolve flags...]",

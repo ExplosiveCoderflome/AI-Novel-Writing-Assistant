@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.7.0",
+  "version": "v1.8.0",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -76,6 +76,41 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "mission-delivery-v18",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.8.0",
+      "name": "QA-Verified Mission Delivery Center (Workspaces, Recipes & DLP File Return)",
+      "name_zh": "可验证多步交付中心（白名单目录/记忆注入/文件直传/配方）",
+      "summary": "Upgrades Mission Runner with read-only L2/KB brief injection (<=1,500 chars, zero write-back), allowlisted workspaces (.ga-data/workspace_aliases.json with ro and detached git worktree isolation), pure-stdlib owner-only Telegram sendDocument gated by egress DLP (<=10 MiB), 1-tap cross-engine trajectory handoff (hermes <-> agy), and append-only structured mission_recipes verified by TLA+ formal spec, guard-mutation CI, and ablation benchmark.",
+      "summary_zh": "在多步任务中心上补齐四项硬核能力：派任务前自动带只读偏好/踩坑卡（不改写旧记忆）、白名单目录（只读参考或独立 git worktree 隔离不伤原仓库）、完事一键把脱敏校验后的结果文件直传回 Telegram、换引擎带轨迹接力与常用结构化配方一键复跑。",
+      "how_to_use": "Use /do @xagent <task>, /recipe, /run <name> in Telegram; tap card buttons for file delivery, cross-engine retry, or save recipe; or use Web Control Room and ga-cli recipes / workspaces / do --workspace <alias>.",
+      "how_to_use_zh": "在 Telegram 发「/do @xagent hermes 总结笔记写 brief.md」；完成后直接点按钮「📎 发回产物」「🔄 换引擎接力」「⭐ 存为配方」；用「/recipe」和「/run 配方名」随时复跑。",
+      "triggers": [
+        "/do @alias",
+        "/recipe",
+        "/run",
+        "常用配方",
+        "跑配方",
+        "msn:* buttons"
+      ],
+      "endpoints": [
+        "GET /workspaces",
+        "POST /workspaces",
+        "GET /recipes",
+        "POST /recipes/save",
+        "POST /recipes/run",
+        "POST /missions/retry",
+        "POST /missions/deliver"
+      ],
+      "files": [
+        "crates/ga-daemon/src/mission_workspace.rs",
+        "crates/ga-daemon/src/mission_recipes.rs",
+        "crates/ga-daemon/src/ipc_missions.rs",
+        "formal/MissionRunner.tla"
       ]
     },
     {

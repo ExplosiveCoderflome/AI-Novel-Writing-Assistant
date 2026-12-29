@@ -1,0 +1,459 @@
+//! Safe workspace alias resolution, git worktree isolation, read-only memory
+//! brief builder, and fail-closed Telegram artifact DLP validator (v1.8.0).
+
+use ga_core::memory::{LocalKbIndex, MemoryStore};
+use ga_core::privacy::{egress_dlp_check, VaultMap};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const MAX_MEMORY_BRIEF_CHARS: usize = 1_500;
+pub const MAX_TELEGRAM_ARTIFACT_BYTES: u64 = 10 * 1024 * 1024; // 10 MiB
+const MAX_DLP_TEXT_SCAN_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceAlias {
+    pub alias: String,
+    pub path: String,
+    pub mode: String, // "ro" | "worktree"
+    pub description: String,
+}
+
+pub fn aliases_file(data_dir: &Path) -> PathBuf {
+    data_dir.join("workspace_aliases.json")
+}
+
+fn default_aliases(repo_root: &Path) -> Vec<WorkspaceAlias> {
+    vec![
+        WorkspaceAlias {
+            alias: "xagent".into(),
+            path: r"C:\Users\lilin\xagent\kb".into(),
+            mode: "ro".into(),
+            description: "Personal xagent knowledge base (read-only)".into(),
+        },
+        WorkspaceAlias {
+            alias: "generalagent".into(),
+            path: repo_root.display().to_string(),
+            mode: "worktree".into(),
+            description: "GeneralAgent repository (detached git worktree isolation)".into(),
+        },
+        WorkspaceAlias {
+            alias: "z-qa".into(),
+            path: r"C:\Users\lilin\z-cache\repos\QA".into(),
+            mode: "ro".into(),
+            description: "Local cached QA monorepo (read-only)".into(),
+        },
+        WorkspaceAlias {
+            alias: "z-cats".into(),
+            path: r"C:\Users\lilin\z-cache\repos\ca-ts".into(),
+            mode: "ro".into(),
+            description: "Local cached ca-ts repo (read-only)".into(),
+        },
+        WorkspaceAlias {
+            alias: "z-ontology".into(),
+            path: r"C:\Users\lilin\z-cache\repos\OntologyAgent".into(),
+            mode: "ro".into(),
+            description: "Local cached OntologyAgent repo (read-only)".into(),
+        },
+    ]
+}
+
+/// Load workspace aliases from `.ga-data/workspace_aliases.json` (auto-seeding defaults once).
+pub fn load_workspace_aliases(data_dir: &Path, repo_root: &Path) -> Vec<WorkspaceAlias> {
+    let p = aliases_file(data_dir);
+    if !p.is_file() {
+        let defaults = default_aliases(repo_root);
+        let _ = fs::create_dir_all(data_dir);
+        let _ = fs::write(&p, serde_json::to_string_pretty(&defaults).unwrap_or_default());
+        return defaults;
+    }
+    fs::read_to_string(&p)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<WorkspaceAlias>>(&s).ok())
+        .unwrap_or_else(|| default_aliases(repo_root))
+}
+
+/// Persist or update a single workspace alias after strict fail-closed path validation.
+pub fn upsert_workspace_alias(
+    data_dir: &Path,
+    repo_root: &Path,
+    alias: &str,
+    path: &str,
+    mode: &str,
+    description: &str,
+) -> Result<WorkspaceAlias, String> {
+    let clean_alias = alias.trim().to_ascii_lowercase();
+    if clean_alias.is_empty()
+        || !clean_alias
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("alias must be non-empty ASCII alphanumeric, '-', or '_'".into());
+    }
+    let clean_mode = mode.trim().to_ascii_lowercase();
+    if clean_mode != "ro" && clean_mode != "worktree" {
+        return Err("mode must be 'ro' or 'worktree'".into());
+    }
+    validate_alias_path(path, data_dir)?;
+    let entry = WorkspaceAlias {
+        alias: clean_alias.clone(),
+        path: path.trim().to_string(),
+        mode: clean_mode,
+        description: description.trim().to_string(),
+    };
+    let mut list = load_workspace_aliases(data_dir, repo_root);
+    if let Some(existing) = list.iter_mut().find(|a| a.alias == clean_alias) {
+        *existing = entry.clone();
+    } else {
+        list.push(entry.clone());
+    }
+    let _ = fs::create_dir_all(data_dir);
+    fs::write(
+        aliases_file(data_dir),
+        serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(entry)
+}
+
+/// Fail-closed check rejecting traversal, symlinks, `eval/`, `.ga-data/`, Windows system dirs, and secrets.
+pub fn validate_alias_path(raw: &str, data_dir: &Path) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty workspace path".into());
+    }
+    if trimmed.contains("..") {
+        return Err("path traversal ('..') is forbidden".into());
+    }
+    let lc_raw = trimmed.to_ascii_lowercase();
+    for bad in [
+        "\\eval\\", "/eval/", "control.token", "backup.key", "approval_hmac.key",
+        "vault_map", "corp_terms", "\\windows\\", "/windows/", "system32",
+    ] {
+        if lc_raw.contains(bad) {
+            return Err(format!("protected path pattern blocked: '{bad}'"));
+        }
+    }
+    if lc_raw.ends_with("\\eval") || lc_raw.ends_with("/eval") || lc_raw == "eval" {
+        return Err("eval/ directory is strictly read-only and blocked".into());
+    }
+
+    let p = PathBuf::from(trimmed);
+    if !p.is_dir() {
+        return Err(format!("workspace directory does not exist: {}", p.display()));
+    }
+    let meta = fs::symlink_metadata(&p).map_err(|e| format!("stat failed: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Err("symlink workspace root is blocked".into());
+    }
+    let canon = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+    let lc_canon = canon.to_string_lossy().to_ascii_lowercase();
+    for bad in ["\\eval\\", "/eval/", "\\windows\\", "/windows/", "system32"] {
+        if lc_canon.contains(bad) {
+            return Err(format!("canonical path hits protected directory: '{bad}'"));
+        }
+    }
+    if lc_canon.ends_with("\\eval") || lc_canon.ends_with("/eval") {
+        return Err("canonical path targets eval/".into());
+    }
+    let data_canon = fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let missions_canon = data_canon.join("missions");
+    if canon.starts_with(&data_canon) && !canon.starts_with(&missions_canon) {
+        return Err("workspace cannot target daemon internal .ga-data directory".into());
+    }
+    Ok(canon)
+}
+
+pub struct PreparedWorkspace {
+    pub workdir: PathBuf,
+    pub mode: String, // "isolated" | "ro" | "worktree"
+    pub alias: String,
+    #[allow(dead_code)]
+    pub source_root: Option<PathBuf>,
+    pub prompt_prefix: String,
+}
+
+/// Prepare an isolated workspace for a mission according to optional alias (`ro` or `worktree`).
+pub fn prepare_mission_workspace(
+    data_dir: &Path,
+    repo_root: &Path,
+    mission_id: &str,
+    alias_opt: Option<&str>,
+) -> Result<PreparedWorkspace, String> {
+    let base_dir = data_dir.join("missions").join(mission_id);
+    let iso_dir = base_dir.join("workspace");
+    let alias_clean = alias_opt.unwrap_or("").trim().trim_start_matches('@').to_ascii_lowercase();
+    if alias_clean.is_empty() {
+        fs::create_dir_all(&iso_dir).map_err(|e| format!("create workdir: {e}"))?;
+        return Ok(PreparedWorkspace {
+            workdir: iso_dir,
+            mode: "isolated".into(),
+            alias: String::new(),
+            source_root: None,
+            prompt_prefix: String::new(),
+        });
+    }
+    if alias_clean.contains("..") || alias_clean.contains('/') || alias_clean.contains('\\') {
+        return Err(format!("invalid workspace alias '{alias_clean}'"));
+    }
+
+    let list = load_workspace_aliases(data_dir, repo_root);
+    let entry = list
+        .into_iter()
+        .find(|a| a.alias == alias_clean)
+        .ok_or_else(|| format!("unknown workspace alias '@{alias_clean}'"))?;
+    let src_canon = validate_alias_path(&entry.path, data_dir)?;
+
+    if entry.mode == "worktree" && src_canon.join(".git").exists() {
+        let wt_dir = base_dir.join("worktree");
+        fs::create_dir_all(&base_dir).map_err(|e| format!("create mission dir: {e}"))?;
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&src_canon)
+            .args(["worktree", "add", "--detach"])
+            .arg(&wt_dir)
+            .arg("HEAD")
+            .output()
+            .map_err(|e| format!("git worktree add failed: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(format!("git worktree add error: {err}"));
+        }
+        return Ok(PreparedWorkspace {
+            workdir: wt_dir,
+            mode: "worktree".into(),
+            alias: alias_clean,
+            source_root: Some(src_canon),
+            prompt_prefix: "[Workspace: detached git worktree isolation. Never touch eval/ or delete historical data.]\n".into(),
+        });
+    }
+
+    // Default safe path: read-only reference root + isolated output directory.
+    fs::create_dir_all(&iso_dir).map_err(|e| format!("create ro output dir: {e}"))?;
+    let prefix = format!(
+        "[Read-Only Reference Source: {} | NEVER modify or delete files in that source directory; write all output files into the current working directory.]\n",
+        src_canon.display()
+    );
+    Ok(PreparedWorkspace {
+        workdir: iso_dir,
+        mode: "ro".into(),
+        alias: alias_clean,
+        source_root: Some(src_canon),
+        prompt_prefix: prefix,
+    })
+}
+
+/// Capture `git status --short` and `git diff --stat` inside a detached worktree after completion.
+pub fn capture_worktree_diff_summary(workdir: &Path, mission_dir: &Path) -> String {
+    if !workdir.join(".git").exists() {
+        return String::new();
+    }
+    let st = Command::new("git")
+        .arg("-C")
+        .arg(workdir)
+        .args(["status", "--short"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let stat = Command::new("git")
+        .arg("-C")
+        .arg(workdir)
+        .args(["diff", "--stat"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    if let Ok(full) = Command::new("git").arg("-C").arg(workdir).arg("diff").output() {
+        if !full.stdout.is_empty() {
+            let _ = fs::write(mission_dir.join("diff.patch"), &full.stdout);
+        }
+    }
+    if st.is_empty() && stat.is_empty() {
+        "clean".into()
+    } else if stat.is_empty() {
+        st.chars().take(600).collect()
+    } else {
+        format!("{st}\n---\n{stat}").chars().take(800).collect()
+    }
+}
+
+/// Strictly read-only L2 memory brief (`<= 1,500` chars). Zero SQLite writes; skips trivial prompts.
+pub fn build_readonly_memory_brief(data_dir: &Path, prompt: &str) -> String {
+    let trimmed = prompt.trim();
+    if trimmed.chars().count() < 12 {
+        return String::new();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mem_path = data_dir.join("memory.sqlite");
+    if mem_path.is_file() {
+        if let Ok(store) = MemoryStore::open(&mem_path) {
+            if let Ok(prefs) = store.list_active_prefs() {
+                let p_items: Vec<String> = prefs
+                    .into_iter()
+                    .take(5)
+                    .map(|p| format!("{}={}", p.key, p.value))
+                    .collect();
+                if !p_items.is_empty() {
+                    parts.push(format!("Prefs: {}", p_items.join("; ")));
+                }
+            }
+            if let Ok(lessons) = store.search_lessons(trimmed, 3) {
+                let l_items: Vec<String> = lessons
+                    .into_iter()
+                    .map(|l| format!("- {}: {}", l.title, l.rule_text))
+                    .collect();
+                if !l_items.is_empty() {
+                    parts.push(format!("Lessons:\n{}", l_items.join("\n")));
+                }
+            }
+        }
+    }
+    let kb_path = data_dir.join("kb_index.sqlite");
+    if kb_path.is_file() {
+        if let Ok(idx) = LocalKbIndex::open(&kb_path) {
+            if let Ok(hits) = idx.search(trimmed, 2) {
+                let k_items: Vec<String> = hits
+                    .into_iter()
+                    .map(|h| format!("- [{}] {}", h.rel_path, h.title))
+                    .collect();
+                if !k_items.is_empty() {
+                    parts.push(format!("KB:\n{}", k_items.join("\n")));
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    let body = format!("[Read-Only Context Brief]\n{}\n[/Read-Only Context Brief]\n", parts.join("\n"));
+    if body.chars().count() <= MAX_MEMORY_BRIEF_CHARS {
+        body
+    } else {
+        let clipped: String = body.chars().take(MAX_MEMORY_BRIEF_CHARS - 28).collect();
+        format!("{clipped}\n[/Read-Only Context Brief]\n")
+    }
+}
+
+/// Fail-closed validation before any mission artifact may be sent via Telegram `sendDocument`.
+pub fn validate_artifact_for_telegram(workdir: &Path, rel_path: &str) -> Result<Value, String> {
+    let clean = rel_path.trim().replace('\\', "/");
+    if clean.is_empty() || clean.starts_with('/') || clean.contains("..") || clean.contains(':') {
+        return Err("artifact path must be a safe relative path without traversal".into());
+    }
+    let lc = clean.to_ascii_lowercase();
+    const FORBIDDEN_PATTERNS: &[&str] = &[
+        ".key", ".pem", ".pfx", ".env", "control.token", "backup.key",
+        "vault", "secret", "credential", "password", "id_rsa",
+    ];
+    for pat in FORBIDDEN_PATTERNS {
+        if lc.contains(pat) {
+            return Err(format!("artifact blocked by secret filename guard: '{pat}'"));
+        }
+    }
+
+    let full = workdir.join(&clean);
+    let meta = fs::symlink_metadata(&full).map_err(|e| format!("artifact not accessible: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("artifact must be a regular file (symlinks/directories blocked)".into());
+    }
+    let canon_root = fs::canonicalize(workdir).map_err(|e| format!("canonicalize root: {e}"))?;
+    let canon_file = fs::canonicalize(&full).map_err(|e| format!("canonicalize file: {e}"))?;
+    if !canon_file.starts_with(&canon_root) {
+        return Err("artifact escapes mission workspace".into());
+    }
+    let size = meta.len();
+    if size == 0 || size > MAX_TELEGRAM_ARTIFACT_BYTES {
+        return Err(format!("artifact size {size} out of allowed bounds (1..={MAX_TELEGRAM_ARTIFACT_BYTES})"));
+    }
+
+    // Fail-closed DLP scan on text-like files <= 2 MiB.
+    if size <= MAX_DLP_TEXT_SCAN_BYTES {
+        if let Ok(bytes) = fs::read(&canon_file) {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                let empty_vault = VaultMap::default();
+                if let Err(violations) = egress_dlp_check(text, &empty_vault, &[]) {
+                    let msg = violations
+                        .iter()
+                        .map(|v| format!("{:?}", v))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(format!("artifact blocked by egress DLP: {msg}"));
+                }
+                let lc_text = text.to_ascii_lowercase();
+                for marker in ["sk-proj-", "ghp_", "akia", "-----begin private key-----"] {
+                    if lc_text.contains(marker) {
+                        return Err(format!("artifact blocked: detected secret prefix '{marker}'"));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(json!({
+        "rel_path": clean,
+        "abs_path": canon_file.display().to_string(),
+        "size_bytes": size,
+        "dlp_passed": true,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alias_path_guard_blocks_traversal_eval_and_internal_data() {
+        let dir = std::env::temp_dir().join(format!("ga-ws-guard-{}", uuid::Uuid::new_v4()));
+        let data = dir.join(".ga-data");
+        let eval = dir.join("eval");
+        let ok_dir = dir.join("notes");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&eval).unwrap();
+        fs::create_dir_all(&ok_dir).unwrap();
+
+        let existing_via_dotdot = ok_dir.join("..").join("notes");
+        assert!(validate_alias_path(&existing_via_dotdot.display().to_string(), &data).is_err());
+        assert!(validate_alias_path("../secret", &data).is_err());
+        assert!(validate_alias_path(&eval.display().to_string(), &data).is_err());
+        assert!(validate_alias_path(&data.display().to_string(), &data).is_err());
+        assert!(validate_alias_path("C:\\Windows\\System32", &data).is_err());
+        assert!(validate_alias_path(&ok_dir.display().to_string(), &data).is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn artifact_dlp_guard_blocks_secrets_traversal_and_allows_clean_report() {
+        let dir = std::env::temp_dir().join(format!("ga-dlp-guard-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("report.md"), "# Summary\nAll checks passed.\n").unwrap();
+        fs::write(dir.join("backup.key"), "secret").unwrap();
+        fs::write(dir.join("leak.txt"), "token=ghp_1234567890abcdef1234567890").unwrap();
+
+        assert!(validate_artifact_for_telegram(&dir, "report.md").is_ok());
+        assert!(validate_artifact_for_telegram(&dir, "../report.md").is_err());
+        assert!(validate_artifact_for_telegram(&dir, "backup.key").is_err());
+        assert!(validate_artifact_for_telegram(&dir, "leak.txt").is_err());
+        assert!(validate_artifact_for_telegram(&dir, "missing.txt").is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn readonly_memory_brief_skips_short_prompts_and_caps_length() {
+        let dir = std::env::temp_dir().join(format!("ga-mem-brief-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = MemoryStore::open(&dir.join("memory.sqlite")).unwrap();
+        store.set_self_plane_pref("reply_style", "plain chinese", "test").unwrap();
+        let long_rule = "always verify output sha256 ".repeat(80);
+        store.add_lesson_card("ops", "verify artifacts", &long_rule, "test", 0.9).unwrap();
+        assert_eq!(build_readonly_memory_brief(&dir, "hi"), "");
+        let brief = build_readonly_memory_brief(&dir, "Please verify artifacts and write a summary report");
+        assert!(brief.contains("[Read-Only Context Brief]"));
+        assert!(brief.chars().count() <= MAX_MEMORY_BRIEF_CHARS);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

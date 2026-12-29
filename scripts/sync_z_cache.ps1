@@ -187,7 +187,7 @@ if ($RebuildQA -and (-not $DryRun)) {
         $testagentDir = Join-Path $qaBuildRoot "packages\testagent"
         $taPython = "C:\Users\lilin\AppData\Roaming\uv\tools\testagent\Scripts\python.exe"
         if ((Get-Process -Name testagent -ErrorAction SilentlyContinue) -and (Test-Path $taPython)) {
-            $uvOut = (& uv pip install --python $taPython --no-deps --force-reinstall $testagentDir 2>&1 | Out-String).Trim()
+            $uvOut = (& uv pip install --python $taPython --force-reinstall $testagentDir 2>&1 | Out-String).Trim()
         } else {
             $uvOut = (& uv tool install --force $testagentDir 2>&1 | Out-String).Trim()
         }

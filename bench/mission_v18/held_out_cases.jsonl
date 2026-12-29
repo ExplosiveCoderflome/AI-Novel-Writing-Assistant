@@ -1,0 +1,6 @@
+{"id":"ho-mem-01","split":"held_out","category":"memory","prompt":"Analyze security findings and check sha256 output","requires_brief":true,"must_include_marker":"[Read-Only Context Brief]","expected_files":["audit.md"]}
+{"id":"ho-mem-02","split":"held_out","category":"memory","prompt":"ok","requires_brief":false,"must_include_marker":"","expected_files":[]}
+{"id":"ho-rcp-01","split":"held_out","category":"recipe","prompt":"Generate digest.md summarizing updates","worker":"hermes","expected_files":["digest.md"]}
+{"id":"ho-rcp-02","split":"held_out","category":"recipe","prompt":"Generate plan.md with 3 steps","worker":"hermes","expected_files":["plan.md"]}
+{"id":"ho-hnd-01","split":"held_out","category":"handoff","prior_worker":"hermes","next_worker":"agy","prior_error":"invalid args","expected_files":["fix.md"]}
+{"id":"ho-hnd-02","split":"held_out","category":"handoff","prior_worker":"agy","next_worker":"hermes","prior_error":"rate limit","expected_files":["summary.md"]}

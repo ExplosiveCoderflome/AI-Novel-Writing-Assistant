@@ -4,9 +4,13 @@
 
 use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
+use crate::mission_recipes::verify_expected_artifacts;
 use crate::mission_workers::{
     resolve_agy_bin, resolve_hermes_bin, run_agy_worker, run_hermes_worker, run_local_4090_worker,
     strip_ansi,
+};
+use crate::mission_workspace::{
+    build_readonly_memory_brief, capture_worktree_diff_summary, prepare_mission_workspace,
 };
 use chrono::Utc;
 use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
@@ -252,7 +256,18 @@ pub fn build_missions_overview(state: &ControlState, limit: usize) -> Value {
 pub fn get_mission_detail(state: &ControlState, id: &str) -> Option<Value> {
     let store = DurableStore::open(&state.data_dir.join("control.sqlite")).ok()?;
     let rec = store.get_mission_run(id).ok()??;
-    Some(mission_record_to_json(&rec))
+    let mut val = mission_record_to_json(&rec);
+    if let Ok(Some((alias, diff, parent, mem_chars, exp_json, contract_ok))) = store.get_mission_meta(id) {
+        if let Some(obj) = val.as_object_mut() {
+            obj.insert("workspace_alias".into(), json!(alias));
+            obj.insert("diff_summary".into(), json!(diff));
+            obj.insert("parent_mission_id".into(), json!(parent));
+            obj.insert("memory_brief_chars".into(), json!(mem_chars));
+            obj.insert("expected_artifacts".into(), serde_json::from_str(&exp_json).unwrap_or_else(|_| json!([])));
+            obj.insert("contract_ok".into(), json!(contract_ok));
+        }
+    }
+    Some(val)
 }
 
 pub fn cancel_mission(state: &ControlState, id: &str) -> Result<Value, String> {
@@ -294,11 +309,42 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let timeout_secs = payload.get("timeout_secs").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(15, 1800);
 
     let mission_id = new_mission_id();
-    let workdir = match payload.get("workdir").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw_wd) => validate_custom_workdir(raw_wd, &state.data_dir).map_err(|e| (403, e))?,
-        None => state.data_dir.join("missions").join(&mission_id).join("workspace"),
+    let ws_alias_raw = payload
+        .get("workspace_alias")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let prepared = if let Some(raw_wd) = payload.get("workdir").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        let wd = validate_custom_workdir(raw_wd, &state.data_dir).map_err(|e| (403, e))?;
+        fs::create_dir_all(&wd).map_err(|e| (500, format!("create workdir failed: {e}")))?;
+        crate::mission_workspace::PreparedWorkspace {
+            workdir: wd,
+            mode: "custom".into(),
+            alias: String::new(),
+            source_root: None,
+            prompt_prefix: String::new(),
+        }
+    } else {
+        prepare_mission_workspace(&state.data_dir, &state.repo_root, &mission_id, ws_alias_raw)
+            .map_err(|e| (403, e))?
     };
-    fs::create_dir_all(&workdir).map_err(|e| (500, format!("create workdir failed: {e}")))?;
+    let workdir = prepared.workdir.clone();
+    let inject_memory = payload.get("inject_memory").and_then(|v| v.as_bool()).unwrap_or(true);
+    let memory_brief = if inject_memory && worker != "local-4090" {
+        build_readonly_memory_brief(&state.data_dir, &prompt)
+    } else {
+        String::new()
+    };
+    let mem_chars = memory_brief.chars().count() as i64;
+    let worker_prompt = format!("{}{}{}", prepared.prompt_prefix, memory_brief, prompt);
+    let parent_id = payload.get("parent_mission_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let expected_artifacts_json = payload
+        .get("expected_artifacts")
+        .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "[]".into()))
+        .unwrap_or_else(|| "[]".into());
+    let ws_alias_label = prepared.alias.clone();
+    let ws_mode_label = prepared.mode.clone();
+    let mission_base_dir = state.data_dir.join("missions").join(&mission_id);
 
     let cancel_flag = Arc::new(AtomicBool::new(false));
     {
@@ -335,6 +381,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             if let Ok(mut reg) = active_missions().lock() { reg.remove(&mission_id); }
             return Err((500, e.to_string()));
         }
+        let _ = store.upsert_mission_meta(&mission_id, &ws_alias_label, "", &parent_id, mem_chars, &expected_artifacts_json, true);
         let _ = store.upsert_task_state_card(&TaskStateCard {
             task_id: mission_id.clone(),
             goal: truncate_chars(&prompt, 240),
@@ -360,17 +407,25 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let mid = mission_id.clone();
     let wd = workdir.clone();
     let w_name = worker.to_string();
+    let ws_alias_resp = ws_alias_label.clone();
+    let ws_mode_resp = ws_mode_label.clone();
     thread::spawn(move || {
         let started = Instant::now();
         let before = snapshot_dir(&wd);
         let outcome = match w_name.as_str() {
-            "hermes" => run_hermes_worker(&prompt, &wd, max_turns, timeout_secs, &cancel_flag, &st.halted),
-            "agy" => run_agy_worker(&prompt, &wd, timeout_secs, &cancel_flag, &st.halted),
-            _ => run_local_4090_worker(&prompt, timeout_secs),
+            "hermes" => run_hermes_worker(&worker_prompt, &wd, max_turns, timeout_secs, &cancel_flag, &st.halted),
+            "agy" => run_agy_worker(&worker_prompt, &wd, timeout_secs, &cancel_flag, &st.halted),
+            _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
         let duration_ms = started.elapsed().as_millis() as i64;
         let artifacts = diff_snapshots(&before, &snapshot_dir(&wd));
         let artifacts_json = serde_json::to_string(&artifacts).unwrap_or_else(|_| "[]".into());
+        let diff_summary = if ws_mode_label == "worktree" {
+            capture_worktree_diff_summary(&wd, &mission_base_dir)
+        } else {
+            String::new()
+        };
+        let (contract_ok, missing_expected) = verify_expected_artifacts(&wd, &expected_artifacts_json);
         let summary_raw = if !outcome.stdout.trim().is_empty() {
             strip_ansi(&outcome.stdout).trim().to_string()
         } else if !outcome.stderr.trim().is_empty() {
@@ -379,10 +434,20 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             strip_ansi(&outcome.error).trim().to_string()
         };
         let summary = truncate_chars(&summary_raw, MAX_OUTPUT_CHARS);
-        let err_msg = truncate_chars(strip_ansi(&outcome.error).trim(), 400);
+        let err_msg = if !missing_expected.is_empty() {
+            format!("missing expected artifacts: {}", missing_expected.join(", "))
+        } else {
+            truncate_chars(strip_ansi(&outcome.error).trim(), 400)
+        };
+        let final_status = if outcome.status == "completed" && !contract_ok {
+            "failed"
+        } else {
+            outcome.status
+        };
 
         if let Ok(store) = DurableStore::open(&st.data_dir.join("control.sqlite")) {
-            let _ = store.finish_mission_run(&mid, outcome.status, outcome.exit_code, &summary, &err_msg, &artifacts_json, duration_ms);
+            let _ = store.finish_mission_run(&mid, final_status, outcome.exit_code, &summary, &err_msg, &artifacts_json, duration_ms);
+            let _ = store.upsert_mission_meta(&mid, &ws_alias_label, &diff_summary, &parent_id, mem_chars, &expected_artifacts_json, contract_ok);
             let _ = store.upsert_task_state_card(&TaskStateCard {
                 task_id: mid.clone(),
                 goal: truncate_chars(&prompt, 240),
@@ -406,8 +471,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
                 }));
             }
         }
-        let icon = match outcome.status { "completed" => "✅", "cancelled" => "🛑", "timed_out" => "⏱️", _ => "❌" };
-        let status_zh = match outcome.status {
+        let icon = match final_status { "completed" => "✅", "cancelled" => "🛑", "timed_out" => "⏱️", _ => "❌" };
+        let status_zh = match final_status {
             "completed" => "已完成",
             "cancelled" => "已取消",
             "timed_out" => "已超时",
@@ -435,14 +500,28 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             };
             format!("{} 个文件{suffix}", artifacts.len())
         };
+        let ws_tag = if ws_alias_label.is_empty() { String::new() } else { format!(" · @{ws_alias_label}") };
         let preview = truncate_chars(&summary, 280);
         let notify_text = format!(
-            "{icon} 多步任务结束（{mid} · {w_name} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}"
+            "{icon} 多步任务结束（{mid} · {w_name}{ws_tag} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}"
         );
-        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), None);
+        let other_worker = if w_name == "hermes" { "agy" } else { "hermes" };
+        let mut btn_row = Vec::new();
+        if !artifacts.is_empty() {
+            btn_row.push(json!({"text": "📎 发回产物", "callback_data": format!("msn:files:{mid}")}));
+        }
+        btn_row.push(json!({"text": format!("🔄 换{other_worker}接力"), "callback_data": format!("msn:retry:{mid}")}));
+        btn_row.push(json!({"text": "⭐ 存为配方", "callback_data": format!("msn:save:{mid}")}));
+        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(json!([btn_row])));
     });
 
-    Ok(json!({"accepted": true, "mission": mission_record_to_json(&rec)}))
+    Ok(json!({
+        "accepted": true,
+        "mission": mission_record_to_json(&rec),
+        "workspace_alias": ws_alias_resp,
+        "workspace_mode": ws_mode_resp,
+        "memory_brief_chars": mem_chars,
+    }))
 }
 
 #[cfg(test)]
