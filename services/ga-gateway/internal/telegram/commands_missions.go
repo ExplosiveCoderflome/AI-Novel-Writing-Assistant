@@ -105,6 +105,22 @@ func (c *Client) handleMissionCommand(cmd, text string, fields []string) (string
 			return "用法：/run <配方名>（先发 /recipe 查看列表）", true, nil
 		}
 		return c.runRecipeByName(strings.TrimSpace(fields[1]))
+	case "/schedule":
+		name := ""
+		cadence := "daily"
+		if len(fields) >= 2 {
+			name = strings.TrimSpace(fields[1])
+		}
+		if len(fields) >= 3 {
+			cadence = strings.TrimSpace(fields[2])
+		}
+		return c.scheduleRecipeCommand(name, cadence)
+	case "/unschedule":
+		name := ""
+		if len(fields) >= 2 {
+			name = strings.TrimSpace(fields[1])
+		}
+		return c.unscheduleRecipeCommand(name)
 	}
 	return "", false, nil
 }
@@ -120,6 +136,25 @@ func (c *Client) tryPlainMissionLookup(text string) (string, bool, error) {
 	for _, p := range []string{"跑配方 ", "跑配方：", "跑配方:"} {
 		if strings.HasPrefix(trimmed, p) {
 			return c.runRecipeByName(strings.TrimSpace(strings.TrimPrefix(trimmed, p)))
+		}
+	}
+	for _, p := range []string{"定时配方 ", "定时配方：", "定时配方:"} {
+		if strings.HasPrefix(trimmed, p) {
+			parts := strings.Fields(strings.TrimSpace(strings.TrimPrefix(trimmed, p)))
+			name := ""
+			cadence := "daily"
+			if len(parts) >= 1 {
+				name = parts[0]
+			}
+			if len(parts) >= 2 {
+				cadence = parts[1]
+			}
+			return c.scheduleRecipeCommand(name, cadence)
+		}
+	}
+	for _, p := range []string{"取消定时配方 ", "取消定时配方：", "取消定时配方:"} {
+		if strings.HasPrefix(trimmed, p) {
+			return c.unscheduleRecipeCommand(strings.TrimSpace(strings.TrimPrefix(trimmed, p)))
 		}
 	}
 	for _, p := range []string{"帮我做 ", "帮我做：", "帮我做:", "执行任务 ", "执行任务：", "执行任务:"} {
@@ -352,7 +387,10 @@ func (c *Client) handleMissionCallback(cb *CallbackQuery, env envelope.Envelope)
 		}
 		_ = json.Unmarshal(raw, &out)
 		_ = c.AnswerCallbackQuery(cb.ID, "⭐ 已存为配方："+out.Recipe.Name)
-		_ = c.SendToOwner(c.cfg.OwnerChatID, 0, fmt.Sprintf("⭐ 已保存结构化配方「%s」，以后发 /run %s 即可一键复跑。", out.Recipe.Name, out.Recipe.Name))
+		btns := [][]InlineButton{{{Text: "⏰ 设为每天自动跑", CallbackData: "msn:sched:" + out.Recipe.Name}}}
+		_ = c.SendToOwnerWithButtons(c.cfg.OwnerChatID, 0, fmt.Sprintf("⭐ 已保存结构化配方「%s」，以后发 /run %s 即可一键复跑。", out.Recipe.Name, out.Recipe.Name), btns)
+	case "cancel", "diff", "export", "go", "chat", "sched":
+		return c.handleMissionUxCallback(op, mid, cb, env)
 	default:
 		_ = c.AnswerCallbackQuery(cb.ID, "未知任务操作")
 	}

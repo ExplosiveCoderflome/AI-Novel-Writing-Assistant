@@ -188,6 +188,32 @@ pub fn notify_owner_via_gateway(
     req.send_json(payload).is_ok()
 }
 
+/// Best-effort loopback call to `ga-gateway /deliver/file` (owner-only DLP-cleared artifact push).
+pub fn deliver_file_via_gateway(
+    gateway_notify_url: &str,
+    abs_path: &str,
+    caption: &str,
+    control_token: Option<&str>,
+) -> Result<(), String> {
+    let url = if let Some(base) = gateway_notify_url.strip_suffix("/notify/owner") {
+        format!("{base}/deliver/file")
+    } else {
+        "http://127.0.0.1:18792/deliver/file".to_string()
+    };
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(15))
+        .build();
+    let mut req = agent.post(&url);
+    if let Some(tok) = control_token {
+        if !tok.is_empty() {
+            req = req.set("X-GA-Token", tok);
+        }
+    }
+    req.send_json(json!({"abs_path": abs_path, "caption": caption}))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 pub fn build_autonomy_status(state: &ControlState) -> Value {
     let store = DurableStore::open(&state.data_dir.join("control.sqlite")).ok();
     let targets = store

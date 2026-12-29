@@ -261,12 +261,18 @@ func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
 	}
 	ackMs := float64(time.Since(t0).Microseconds()) / 1000.0
 
-	reply, routeErr := c.routeOwnerCommand(env)
+	reply, buttons, routeErr := c.routeOwnerCommandWithButtons(env)
 	if len([]rune(reply)) > envelope.MaxPyramidRunes {
 		reply = truncateRunes(reply, envelope.MaxPyramidRunes)
 	}
-	if err := c.SendToOwner(msg.Chat.ID, msg.MessageID, reply); err != nil {
-		return ackMs, env, err
+	var sendErr error
+	if len(buttons) > 0 {
+		sendErr = c.SendToOwnerWithButtons(msg.Chat.ID, msg.MessageID, reply, buttons)
+	} else {
+		sendErr = c.SendToOwner(msg.Chat.ID, msg.MessageID, reply)
+	}
+	if sendErr != nil {
+		return ackMs, env, sendErr
 	}
 	return ackMs, env, routeErr
 }
@@ -355,6 +361,11 @@ func (c *Client) daemonPost(path string, payload any, timeout time.Duration) ([]
 }
 
 func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
+	reply, _, err := c.routeOwnerCommandWithButtons(env)
+	return reply, err
+}
+
+func (c *Client) routeOwnerCommandWithButtons(env envelope.Envelope) (string, [][]InlineButton, error) {
 	text := strings.TrimSpace(env.Body)
 	fields := strings.Fields(text)
 	cmd := ""
@@ -363,39 +374,47 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 	}
 
 	if reply, handled, err := c.handleV11Command(cmd, text, fields); handled {
-		return reply, err
+		return reply, nil, err
 	}
 	if reply, handled, err := c.handleMissionCommand(cmd, text, fields); handled {
-		return reply, err
+		return reply, nil, err
 	}
 	if cmd == "" {
 		if text == "安全体检" || text == "安全状态" {
 			reply, _, err := c.formatSecurityStatus()
-			return reply, err
+			return reply, nil, err
 		}
 		if reply, handled, err := c.tryPlainFeatureLookup(text); handled {
-			return reply, err
+			return reply, nil, err
 		}
 		if reply, handled, err := c.tryPlainJobLookup(text); handled {
-			return reply, err
+			return reply, nil, err
 		}
 		if reply, handled, err := c.tryPlainBrainLookup(text); handled {
-			return reply, err
+			return reply, nil, err
 		}
 		if reply, handled, err := c.tryPlainMissionLookup(text); handled {
-			return reply, err
+			return reply, nil, err
 		}
 		if reply, handled, err := c.tryPlainGateDecision(text, env.InReplyTo); handled {
-			return reply, err
+			return reply, nil, err
+		}
+		if reply, btns, handled, err := c.tryNaturalMissionDispatch(text); handled {
+			return reply, btns, err
 		}
 	}
 
+	reply, err := c.routeStandardOwnerCommand(cmd, text, fields, env)
+	return reply, nil, err
+}
+
+func (c *Client) routeStandardOwnerCommand(cmd, text string, fields []string, env envelope.Envelope) (string, error) {
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.8.0 在线。\n" +
-			"直接发自然语言走 Lane B 隐私脱敏大脑（含 L2 记忆与 xagent 知识库）；开头加「纯本地:」不出网。\n" +
+		return "GeneralAgent Always-On v1.9.0 在线。\n" +
+			"直接说人话可自动识别多步任务派单（或走 Lane B 脱敏对话）；开头加「纯本地:」不出网。\n" +
 			"多步任务：/do [@工作区] [hermes|agy] <任务> | /missions [id] | /cancel <id>\n" +
-			"配方与目录：/recipe | /run <配方名>（可用工作区如 @xagent / @generalagent）\n" +
+			"配方与定时：/recipe | /run <配方名> | /schedule <配方名> [daily|weekly|12h] | /unschedule <配方名>\n" +
 			"速查：/features（功能列表） | /jobs（定时任务） | /brain（大脑状态 / 待审提案）\n" +
 			"系统：/status | /security | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
 			"记忆与备份：/profile | /remember | /recall | /backup | /social | /brief", nil

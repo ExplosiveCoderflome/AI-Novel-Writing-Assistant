@@ -2,9 +2,16 @@
 //! `/missions*`, `/recipes*`, and `/workspaces*`.
 
 use crate::ipc::{write_json, ControlState};
-use crate::mission_recipes::{build_handoff_prompt, list_recipes_json, run_recipe, save_mission_as_recipe};
+use crate::mission_recipes::{
+    build_handoff_prompt, list_recipes_json, run_recipe, save_mission_as_recipe, schedule_recipe,
+    unschedule_recipe,
+};
 use crate::mission_runner::{
     build_missions_overview, cancel_mission, get_mission_detail, start_mission,
+};
+use crate::mission_ux::{
+    classify_natural_intent, confirm_pending_proposal, export_mission_worktree_branch,
+    get_mission_diff,
 };
 use crate::mission_workspace::{
     load_workspace_aliases, upsert_workspace_alias, validate_artifact_for_telegram,
@@ -54,6 +61,36 @@ pub fn try_handle_missions(
             match cancel_mission(state, id) {
                 Ok(out) => Some(write_json(stream, 200, out)),
                 Err(msg) => Some(write_json(stream, 404, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/missions/classify") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let text = val.get("text").or_else(|| val.get("prompt")).and_then(|v| v.as_str()).unwrap_or("");
+            Some(write_json(stream, 200, classify_natural_intent(state, text)))
+        }
+        ("POST", "/missions/confirm") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let pid = val.get("proposal_id").and_then(|v| v.as_str()).unwrap_or("");
+            let action = val.get("action").and_then(|v| v.as_str()).unwrap_or("execute");
+            match confirm_pending_proposal(state, pid, action) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("GET", "/missions/diff") => {
+            let id = qparam(query, "id").unwrap_or_default();
+            match get_mission_diff(state, &id) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/missions/export-branch") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let id = val.get("mission_id").or_else(|| val.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+            let branch = val.get("branch_name").or_else(|| val.get("branch")).and_then(|v| v.as_str());
+            match export_mission_worktree_branch(state, id, branch) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
             }
         }
         ("POST", "/missions/retry") => {
@@ -142,6 +179,20 @@ pub fn try_handle_missions(
         ("POST", "/recipes/run") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
             match run_recipe(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/recipes/schedule") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match schedule_recipe(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/recipes/unschedule") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match unschedule_recipe(state, &val) {
                 Ok(out) => Some(write_json(stream, 200, out)),
                 Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
             }
