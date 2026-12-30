@@ -669,3 +669,193 @@ test("Stage 1C-3 & 1C-4: unified configured maxContext feeds director/short-stor
   assert.equal(afterRefresh.requestProtocol, "openai_responses");
   assert.equal(afterRefresh.maxTokens, 64_000);
 });
+
+test("Stage 1C-5 (P1 regression): built-in providers with default baseURL, explicit official URL, env baseURL, and custom relay share exact identity across save, preflight, runtime, director, and short-story", async (t) => {
+  const prevEnvWindows = process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
+  const prevDeepseekBase = process.env.DEEPSEEK_BASE_URL;
+  delete process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
+  delete process.env.DEEPSEEK_BASE_URL;
+  t.after(() => {
+    if (prevEnvWindows === undefined) delete process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
+    else process.env.PRODUCTION_KERNEL_MODEL_WINDOWS = prevEnvWindows;
+    if (prevDeepseekBase === undefined) delete process.env.DEEPSEEK_BASE_URL;
+    else process.env.DEEPSEEK_BASE_URL = prevDeepseekBase;
+  });
+
+  await saveUseProviderDefaultOutputLimit(false);
+
+  const { baseUrl, close } = await startApp((app) => {
+    registerModelCompatibilityRoutes(app);
+  });
+  t.after(close);
+
+  // 1. Built-in OpenAI with blank/null baseURL in DB (user left API URL blank -> uses default official URL)
+  await prisma.aPIKey.upsert({
+    where: { provider: "openai" },
+    create: {
+      provider: "openai",
+      key: "sk-openai-default",
+      model: "gpt-5",
+      baseURL: null,
+      authMode: "bearer",
+      isActive: true,
+    },
+    update: {
+      key: "sk-openai-default",
+      model: "gpt-5",
+      baseURL: null,
+      isActive: true,
+    },
+  });
+  await factory.reloadProviderSecretCache("openai");
+
+  const putOpenAi = await fetch(`${baseUrl}/model-compat/openai`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "gpt-5",
+      capacityOverride: { maxContext: 1_000_000, maxOutputTokens: 4_096 },
+    }),
+  });
+  assert.equal(putOpenAi.status, 200);
+  compat.invalidateCapabilityCache();
+
+  // Verify ALL readers agree when DB baseURL is null (default URL)
+  const openaiPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "openai",
+    model: "gpt-5",
+    maxTokens: null,
+  });
+  const openaiRuntime = await factory.resolveLLMClientOptions("openai", { model: "gpt-5", fresh: true });
+  const openaiDirectorWindow = await resolveConfiguredModelContextWindow("openai", "gpt-5", { fresh: true });
+  const openaiShortStoryWindow = await resolveShortStoryConfiguredContextWindow("openai", "gpt-5");
+  const openaiPolicy = await captureKernelModelPolicy({
+    novelId: "novel-openai-default",
+    modelConfig: { route: "openai", model: "gpt-5" },
+  });
+
+  assert.equal(openaiPreflight.effectiveSummary.contextWindow, 1_000_000);
+  assert.equal(openaiPreflight.effectiveSummary.effectiveMaxTokens, 4_096);
+  assert.equal(openaiPreflight.effectiveSummary.effectiveMaxTokens, openaiRuntime.maxTokens);
+  assert.equal(openaiPreflight.effectiveSummary.budgetSource, "endpoint_cap");
+  assert.equal(openaiDirectorWindow, 1_000_000);
+  assert.equal(openaiShortStoryWindow, 1_000_000);
+  assert.equal(openaiPolicy.windows[0].contextWindow, 1_000_000);
+
+  // 2. Explicit official default URL produces the exact same identity & readback
+  await prisma.aPIKey.update({
+    where: { provider: "openai" },
+    data: { baseURL: "https://api.openai.com/v1" },
+  });
+  await factory.reloadProviderSecretCache("openai");
+  compat.invalidateCapabilityCache();
+
+  const openaiExplicitPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "openai",
+    model: "gpt-5",
+    maxTokens: null,
+  });
+  assert.equal(openaiExplicitPreflight.effectiveSummary.contextWindow, 1_000_000);
+  assert.equal(openaiExplicitPreflight.effectiveSummary.effectiveMaxTokens, 4_096);
+  assert.equal(await resolveConfiguredModelContextWindow("openai", "gpt-5", { fresh: true }), 1_000_000);
+
+  // 3. Built-in DeepSeek with env-specified DEEPSEEK_BASE_URL (DB baseURL is null)
+  process.env.DEEPSEEK_BASE_URL = "https://env-deepseek-relay.invalid/v1";
+  await prisma.aPIKey.upsert({
+    where: { provider: "deepseek" },
+    create: {
+      provider: "deepseek",
+      key: "sk-ds-env",
+      model: "deepseek-pro",
+      baseURL: null,
+      authMode: "bearer",
+      isActive: true,
+    },
+    update: {
+      key: "sk-ds-env",
+      model: "deepseek-pro",
+      baseURL: null,
+      isActive: true,
+    },
+  });
+  await factory.reloadProviderSecretCache("deepseek");
+
+  const putDs = await fetch(`${baseUrl}/model-compat/deepseek`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "deepseek-pro",
+      capacityOverride: { maxContext: 512_000, maxOutputTokens: 8_192 },
+    }),
+  });
+  assert.equal(putDs.status, 200);
+  compat.invalidateCapabilityCache();
+
+  const dsPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "deepseek",
+    model: "deepseek-pro",
+    maxTokens: null,
+  });
+  const dsRuntime = await factory.resolveLLMClientOptions("deepseek", { model: "deepseek-pro", fresh: true });
+  assert.equal(dsPreflight.effectiveSummary.contextWindow, 512_000);
+  assert.equal(dsPreflight.effectiveSummary.effectiveMaxTokens, 8_192);
+  assert.equal(dsRuntime.maxTokens, 8_192);
+  assert.equal(await resolveConfiguredModelContextWindow("deepseek", "deepseek-pro", { fresh: true }), 512_000);
+  assert.equal(await resolveShortStoryConfiguredContextWindow("deepseek", "deepseek-pro"), 512_000);
+
+  // 4. Built-in Anthropic with default URL (baseURL null) + custom relay isolation
+  await prisma.aPIKey.upsert({
+    where: { provider: "anthropic" },
+    create: {
+      provider: "anthropic",
+      key: "sk-ant-default",
+      model: "claude-sonnet-4-5",
+      baseURL: null,
+      authMode: "x-api-key",
+      isActive: true,
+    },
+    update: {
+      key: "sk-ant-default",
+      model: "claude-sonnet-4-5",
+      baseURL: null,
+      isActive: true,
+    },
+  });
+  await factory.reloadProviderSecretCache("anthropic");
+
+  const putAnt = await fetch(`${baseUrl}/model-compat/anthropic`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-5",
+      capacityOverride: { maxContext: 800_000, maxOutputTokens: 6_144 },
+    }),
+  });
+  assert.equal(putAnt.status, 200);
+  compat.invalidateCapabilityCache();
+
+  const antPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "anthropic",
+    model: "claude-sonnet-4-5",
+    maxTokens: null,
+  });
+  assert.equal(antPreflight.effectiveSummary.contextWindow, 800_000);
+  assert.equal(antPreflight.effectiveSummary.effectiveMaxTokens, 6_144);
+  assert.equal(await resolveConfiguredModelContextWindow("anthropic", "claude-sonnet-4-5", { fresh: true }), 800_000);
+  assert.equal(await resolveShortStoryConfiguredContextWindow("anthropic", "claude-sonnet-4-5"), 800_000);
+
+  // Custom relay URL for same model stays isolated from official Anthropic host
+  const customRelayPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "anthropic",
+    model: "claude-sonnet-4-5",
+    baseURL: "https://other-anthropic-relay.invalid",
+    maxTokens: null,
+  });
+  assert.equal(customRelayPreflight.effectiveSummary.contextWindow, null);
+  assert.equal(customRelayPreflight.effectiveSummary.effectiveMaxTokens, 16_384);
+});

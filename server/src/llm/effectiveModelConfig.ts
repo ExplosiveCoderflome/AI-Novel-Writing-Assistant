@@ -26,6 +26,7 @@ import {
 } from "./modelCapabilities";
 import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { normalizeTaskType } from "./modelRouter";
+import { resolveProviderBaseUrl } from "./providers";
 import { getRouteFallbackChainForTask, getRouteFallbackSettings } from "./routeFallbackSettings";
 import { resolveStructuredFallbackPlan } from "./structuredFallbackPlan";
 
@@ -69,7 +70,12 @@ export async function resolveEffectiveModelRoutePreflight(
     select: { baseURL: true, authMode: true, isActive: true },
   });
   const activeProviderKey = providerKey?.isActive !== false ? providerKey : null;
-  const effectiveBaseUrl = input.baseURL ?? activeProviderKey?.baseURL ?? undefined;
+  const dbBaseUrl = activeProviderKey?.baseURL ?? undefined;
+  const effectiveBaseUrl = resolveProviderBaseUrl(
+    input.provider,
+    input.baseURL ?? dbBaseUrl,
+    dbBaseUrl,
+  );
   const effectiveAuthMode: ProviderAuthMode | undefined = input.authMode
     ?? (activeProviderKey?.authMode === "x-api-key" || activeProviderKey?.authMode === "none" || activeProviderKey?.authMode === "bearer"
       ? activeProviderKey.authMode
@@ -194,15 +200,15 @@ export async function resolveConfiguredModelContextWindow(
 ): Promise<number | null> {
   if (!provider.trim() || !model.trim()) return null;
 
-  let resolvedBaseURL = options?.baseURL;
-  if (resolvedBaseURL === undefined) {
+  let dbBaseUrl: string | undefined;
+  if (options?.baseURL === undefined) {
     try {
       const keyRow = await prisma.aPIKey.findUnique({
         where: { provider },
         select: { baseURL: true, isActive: true },
       });
       if (keyRow?.isActive !== false && keyRow?.baseURL) {
-        resolvedBaseURL = keyRow.baseURL;
+        dbBaseUrl = keyRow.baseURL;
       }
     } catch (error) {
       if (!isPrismaMissingTableError(error)) {
@@ -210,6 +216,11 @@ export async function resolveConfiguredModelContextWindow(
       }
     }
   }
+  const resolvedBaseURL = resolveProviderBaseUrl(
+    provider,
+    options?.baseURL ?? dbBaseUrl,
+    dbBaseUrl,
+  );
 
   try {
     await loadCapability({ provider, model, baseURL: resolvedBaseURL }, { fresh: options?.fresh ?? true });
