@@ -15,6 +15,7 @@ import {
   POV_OPTIONS,
   PROJECT_MODE_OPTIONS,
   PROJECT_STATUS_OPTIONS,
+  PROMPT_CONSTRAINT_MODE_OPTIONS,
   PUBLICATION_STATUS_OPTIONS,
   WRITING_MODE_OPTIONS,
   WRITING_PLATFORM_OPTIONS,
@@ -412,6 +413,20 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
                     option={option}
                     selected={basicForm.projectMode === option.value}
                     onSelect={(value) => onFormChange({ projectMode: value })}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <FieldLabel hint={BASIC_INFO_FIELD_HINTS.promptConstraintMode}>{uiI18n.t("promptConstraintMode", {ns: "novelBasicInfoForm"})}</FieldLabel>
+              <div className="grid gap-3 md:grid-cols-2">
+                {PROMPT_CONSTRAINT_MODE_OPTIONS.map((option) => (
+                  <SelectionCard
+                    key={option.value}
+                    option={option}
+                    selected={basicForm.promptConstraintMode === option.value}
+                    onSelect={(value) => onFormChange({ promptConstraintMode: value })}
                   />
                 ))}
               </div>

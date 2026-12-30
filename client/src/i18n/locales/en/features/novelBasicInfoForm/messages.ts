@@ -80,6 +80,7 @@ export default {
   "aiCollaboration": "AI collaboration",
   "chooseHowYouAndAiShareTheWorkAnd": "Choose how you and AI share the work and how far the system can proceed automatically.",
   "projectMode": "Project mode",
+  "promptConstraintMode": "Prose prompt mode",
   "aiFreedom": "AI freedom",
   "resourceReadiness": "Resource self-assessment",
   "meansJustStartingMeansTheSettingCharactersAndPlans": "0 means just starting; 100 means the setting, characters and plans are well prepared.",

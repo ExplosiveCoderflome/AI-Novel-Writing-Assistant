@@ -1,4 +1,5 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import type { PromptConstraintMode } from "@ai-novel/shared/types/novel";
 import type { PromptAsset } from "../../core/promptTypes";
 import {renderCacheContextSections} from "../../core/cache";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
@@ -19,6 +20,7 @@ export interface ChapterWriterPromptInput {
   chapterOrder: number;
   chapterTitle: string;
   mode?: "draft" | "continue";
+  promptConstraintMode?: PromptConstraintMode;
   targetWordCount?: number | null;
   minWordCount?: number | null;
   maxWordCount?: number | null;
@@ -222,8 +224,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     const antiClicherCopy = slots?.text("writer.antiCliché")
       ?? "避免以下网文套路：秘境/新副本突然出现打断情节、角色当场进行长串系统介绍、主角出场必打脸、每章结尾靠「突破了」作为唯一高潮。";
     const wordCountHint = slots?.token("writer.wordCountHint") ?? "3000 字左右";
-    const relaxedPacing = isCommercialPacingRelaxedProfile();
-    const unifiedTiering = isUnifiedTieredConstraintProfile();
+    const isFreeMode = input.promptConstraintMode === "free";
+    const relaxedPacing = isFreeMode || isCommercialPacingRelaxedProfile();
+    const unifiedTiering = isFreeMode || isUnifiedTieredConstraintProfile();
 
     const hasTarget = typeof input.targetWordCount === "number" && input.targetWordCount > 0;
     const lengthBlock = mode === "continue" && input.continuationBudget
@@ -234,16 +237,18 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
           "接近追加上限时自然收束，禁止为了加强钩子反复新增事件或场景。",
         ].join("\n")
       : hasTarget
-      ? [
-          `本章目标长度：约 ${input.targetWordCount} 字。`,
-          typeof input.minWordCount === "number" && typeof input.maxWordCount === "number"
-            ? `可接受区间：${input.minWordCount}-${input.maxWordCount} 字。`
-            : "",
-          "这是写作阶段的硬性篇幅提示：正文必须尽量落在可接受区间内，不得明显低于目标，也不得明显超过上限。",
-          "篇幅不够时必须继续推进新的有效情节、冲突、对话和动作，而不是草率收尾。",
-          "禁止靠重复回顾、空泛心理独白、无信息量描写硬凑字数。",
-        ].filter(Boolean).join("\n")
-      : `若上下文给出目标长度，必须尽量贴近，不得明显过短或明显超长。默认参考长度：${wordCountHint}。`;
+      ? isFreeMode
+        ? `本章篇幅参考约 ${input.targetWordCount} 字。以自然写完本场戏与人物互动为准，不必为凑字数硬加新冲突或重复回顾。`
+        : [
+            `本章目标长度：约 ${input.targetWordCount} 字。`,
+            typeof input.minWordCount === "number" && typeof input.maxWordCount === "number"
+              ? `可接受区间：${input.minWordCount}-${input.maxWordCount} 字。`
+              : "",
+            "这是写作阶段的硬性篇幅提示：正文必须尽量落在可接受区间内，不得明显低于目标，也不得明显超过上限。",
+            "篇幅不够时必须继续推进新的有效情节、冲突、对话和动作，而不是草率收尾。",
+            "禁止靠重复回顾、空泛心理独白、无信息量描写硬凑字数。",
+          ].filter(Boolean).join("\n")
+      : `默认篇幅参考：${wordCountHint}。`;
 
     const continuationBlock = mode === "continue"
       ? [
@@ -256,6 +261,59 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
             : "",
         ].filter(Boolean).join("\n")
       : "";
+
+    if (isFreeMode) {
+      const freeSystemLines = [
+        "你是长篇小说写作助手（自由创作模式）。",
+        "你的任务是围绕当前章节意图，自然写出可直接阅读的高质量正文。",
+        "",
+        "【叙事视角】",
+        povCopy,
+        "",
+        "【输出边界】",
+        "只输出章节正文，不输出标题、提纲、解释、AI 自述、占位符或任何工程/系统说明。",
+        "",
+        "【必须守住的硬底线（不可违背）】",
+        "1. 已发生事实优先：以 recent_chapters 上一章已保存正文、distant_prose_evidence 远期原文回读与已完成里程碑（completedMilestones）为准；不得改写既有物品载体、归属、时间、位置，不得重复追求已完成目标，不得提前泄露未来章节事件。",
+        "2. 人物与认知边界：严格遵守 character_hard_facts（身份、立场、战力、位置与可用性）及 character_epistemic_boundaries / protected_reveals；严禁让角色提前获知他人秘密、未揭露真相或未来真名。",
+        "3. 作者硬禁区与本章必达项：严格遵守 book_contract 禁区、author_preferences 已确认偏好，以及 obligation_contract 中的 mustHitNow、forbiddenCrossings 与 payoff directives 的禁止项；不得引入与上下文冲突的核心新角色或世界规则。",
+        "4. 若上下文包含 Scene pattern blacklist，避免重复黑名单中时间+地点+动作完全相同的场景模式。",
+        "",
+        "【自由创作原则】",
+        "1. 自然推进与呼吸感：围绕本章核心意图展开具体动作、对话、感官细节与人物互动；允许日常、铺垫、沉默与克制留白，不要为了迎合商业套路强塞对抗、爽点、反转或模板悬念。",
+        mode === "continue"
+          ? "2. 结尾承接：当前为补写模式，直接衔接已有正文尾句自然收束，不再追加新钩子或第二次结尾。"
+          : isCustomEndingHookPreference(endingHook)
+            ? `2. 开头与收尾：开头顺应前文气口自然切入；收尾优先尊重已生效章末偏好：${endingHook}`
+            : "2. 开头与收尾：开头顺应前文气口自然切入，收尾贴合本章情绪与事件自然落点，避免空洞总结句或生硬套路。",
+        `3. 表达质感：${tonePreference} ${antiAiRules} 常规标点（如破折号、省略号等）按自然语感使用即可，避免空泛概述与机械排比。`,
+        context.blocks.some((block) => block.group === "style_contract")
+          ? "4. 若提供了 style_contract，优先对齐其语感与对话质感。"
+          : "",
+        context.blocks.some((block) => block.group === "adaptation_carryover")
+          ? "5. 若提供了 adaptation_carryover，参考其开篇方向，同时以硬底线与本章意图优先。"
+          : "",
+        antiClicherEnabled ? `\n【额外套路禁区】\n${antiClicherCopy}` : "",
+        "",
+        "【篇幅与模式】",
+        [lengthBlock, continuationBlock].filter(Boolean).join("\n\n"),
+      ].filter((line) => line !== "").join("\n");
+
+      return [
+        new SystemMessage(freeSystemLines),
+        new HumanMessage([`小说：${input.novelTitle}`, stable].filter(Boolean).join("\n\n")),
+        new HumanMessage([
+          `章节：第 ${input.chapterOrder} 章 ${input.chapterTitle}`,
+          mode === "continue" ? "任务模式：补写当前章节，自然补足未完场景。" : "任务模式：自由创作本章正文。",
+          "",
+          "【写作上下文】",
+          dynamic,
+          ...(excerpt ? ["", "【已写正文末段】", excerpt.content, "【末段结束】只续写最后一句之后的新内容。"] : []),
+          "",
+          "只输出章节正文。",
+        ].join("\n")),
+      ];
+    }
 
     // NOTE(#196): 严格 Jinja 聊天模板要求 system 消息必须在首位，
     // 因此所有系统指令合并到单个 SystemMessage，禁止出现第二个 SystemMessage。

@@ -21,13 +21,17 @@ import { NovelContinuationService } from "./NovelContinuationService";
 import { assertChapterContentNotEmpty } from "./runtime/chapterEmptyContentError";
 import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
-import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import {
+  normalizePromptConstraintMode,
+  normalizeWritingLanguage,
+  type PromptConstraintMode,
+} from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
 import { buildContinuationBudget, continuationAfterOverlap, draftTail } from "./runtime/writing";
 
-async function loadWritingPlatformBlock(novelId: string) {
+async function loadWritingPlatformBlock(novelId: string, promptConstraintMode: PromptConstraintMode = "strict") {
   const [novel, directives] = await Promise.all([
     prisma.novel.findUnique({
       where: { id: novelId },
@@ -35,6 +39,16 @@ async function loadWritingPlatformBlock(novelId: string) {
     }),
     readBookSteeringDirectives(novelId),
   ]);
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
+    directives,
+    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
+  );
+  if (promptConstraintMode === "free") {
+    if (!steeringBlock) {
+      return null;
+    }
+    return createContextBlock({ id: "writing_platform", group: "writing_platform", priority: 105, required: true, content: steeringBlock });
+  }
   let content = "沿用通用中文商业网文写法，保持情节推进、人物主动、因果清晰和章节回报。";
   if (novel?.writingPlatformSnapshotJson) {
     try {
@@ -42,10 +56,6 @@ async function loadWritingPlatformBlock(novelId: string) {
       content = `${snapshot.label}（配置版本 ${snapshot.profileVersion}）：${snapshot.guidance.drafting}`;
     } catch { /* 旧数据继续使用通用合同。 */ }
   }
-  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
-    directives,
-    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
-  );
   if (steeringBlock) {
     content = `${content}\n\n${steeringBlock}`;
   }
@@ -308,7 +318,14 @@ export class ChapterWritingGraph {
       ),
     };
 
-    const builtBlocks = [await loadWritingPlatformBlock(input.novelId), ...buildChapterWriterContextBlocks(writeContext)];
+    const promptConstraintMode = normalizePromptConstraintMode(
+      writeContext.promptConstraintMode ?? input.contextPackage.promptConstraintMode,
+    );
+    const platformBlock = await loadWritingPlatformBlock(input.novelId, promptConstraintMode);
+    const builtBlocks = [
+      ...(platformBlock ? [platformBlock] : []),
+      ...buildChapterWriterContextBlocks(writeContext),
+    ];
     const sanitized = sanitizeWriterContextBlocks([
       createContextBlock({
         id: "current_draft_excerpt",
@@ -349,6 +366,7 @@ export class ChapterWritingGraph {
         chapterOrder: input.chapter.order,
         chapterTitle: input.chapter.title,
         mode: "continue" as const,
+        promptConstraintMode,
         targetWordCount: lengthGoal.targetWordCount,
         minWordCount: lengthGoal.minWordCount,
         maxWordCount: lengthGoal.maxWordCount,
@@ -474,8 +492,15 @@ export class ChapterWritingGraph {
       throw new Error("Chapter runtime context is required before chapter generation.");
     }
     const contextPackage = input.contextPackage;
+    const promptConstraintMode = normalizePromptConstraintMode(
+      chapterWriteContext.promptConstraintMode ?? contextPackage.promptConstraintMode,
+    );
     const targetRange = resolveTargetWordRange(chapterWriteContext.chapterMission.targetWordCount);
-    const builtBlocks = [await loadWritingPlatformBlock(input.novelId), ...buildChapterWriterContextBlocks(chapterWriteContext)];
+    const platformBlock = await loadWritingPlatformBlock(input.novelId, promptConstraintMode);
+    const builtBlocks = [
+      ...(platformBlock ? [platformBlock] : []),
+      ...buildChapterWriterContextBlocks(chapterWriteContext),
+    ];
     const sanitized = sanitizeWriterContextBlocks(builtBlocks);
     if (sanitized.removedBlockIds.length > 0) {
       this.deps.logWarn("Writer context blocks removed by guard", {
@@ -505,6 +530,7 @@ export class ChapterWritingGraph {
         chapterOrder: input.chapter.order,
         chapterTitle: input.chapter.title,
         mode: "draft",
+        promptConstraintMode,
         targetWordCount: chapterWriteContext.chapterMission.targetWordCount ?? null,
         minWordCount: targetRange.minWordCount,
         maxWordCount: targetRange.maxWordCount,

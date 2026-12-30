@@ -1,5 +1,10 @@
 import { extractRedLineTexts, parseScopedRedLines } from "@ai-novel/shared/types/bookContractRedLines";
-import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import {
+  normalizePromptConstraintMode,
+  normalizeWritingLanguage,
+  type PromptConstraintMode,
+  type WritingLanguage,
+} from "@ai-novel/shared/types/novel";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -49,6 +54,7 @@ export interface CreateNovelInput {
   styleTone?: string;
   emotionIntensity?: "low" | "medium" | "high";
   aiFreedom?: "low" | "medium" | "high";
+  promptConstraintMode?: PromptConstraintMode;
   postGenerationStyleReviewEnabled?: boolean;
   defaultChapterLength?: number;
   estimatedChapterCount?: number;
@@ -87,6 +93,7 @@ export interface UpdateNovelInput {
   styleTone?: string | null;
   emotionIntensity?: "low" | "medium" | "high" | null;
   aiFreedom?: "low" | "medium" | "high" | null;
+  promptConstraintMode?: PromptConstraintMode;
   postGenerationStyleReviewEnabled?: boolean;
   defaultChapterLength?: number | null;
   estimatedChapterCount?: number | null;
@@ -319,6 +326,7 @@ export const DEFAULT_ESTIMATED_CHAPTER_COUNT = 80;
 
 export function normalizeNovelOutput<T extends {
   writingLanguage?: string | null;
+  promptConstraintMode?: string | null;
   continuationBookAnalysisSections?: string | null;
   referenceBookAnalysisSections?: string | null;
   commercialTagsJson?: string | null;
@@ -359,14 +367,16 @@ export function normalizeNovelOutput<T extends {
   } | null;
 }>(
   novel: T,
-): Omit<T, "writingLanguage" | "continuationBookAnalysisSections" | "referenceBookAnalysisSections" | "commercialTagsJson"> & {
+): Omit<T, "writingLanguage" | "promptConstraintMode" | "continuationBookAnalysisSections" | "referenceBookAnalysisSections" | "commercialTagsJson"> & {
   writingLanguage: WritingLanguage;
+  promptConstraintMode: PromptConstraintMode;
   continuationBookAnalysisSections: BookAnalysisSectionKey[] | null;
   referenceBookAnalysisSections: BookAnalysisSectionKey[] | null;
   commercialTags: string[];
 } {
   const {
     writingLanguage,
+    promptConstraintMode,
     continuationBookAnalysisSections,
     referenceBookAnalysisSections,
     commercialTagsJson,
@@ -375,6 +385,7 @@ export function normalizeNovelOutput<T extends {
   return {
     ...rest,
     writingLanguage: normalizeWritingLanguage(writingLanguage),
+    promptConstraintMode: normalizePromptConstraintMode(promptConstraintMode),
     continuationBookAnalysisSections: parseContinuationBookAnalysisSections(continuationBookAnalysisSections),
     referenceBookAnalysisSections: parseContinuationBookAnalysisSections(referenceBookAnalysisSections),
     commercialTags: parseCommercialTagsJson(commercialTagsJson),

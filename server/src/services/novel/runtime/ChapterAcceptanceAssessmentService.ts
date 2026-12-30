@@ -1,4 +1,10 @@
-import type { AuditReport, AuditType, QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
+import {
+  normalizePromptConstraintMode,
+  type AuditReport,
+  type AuditType,
+  type QualityScore,
+  type ReviewIssue,
+} from "@ai-novel/shared/types/novel";
 import type {
   ChapterExecutionMissingObligation,
   GenerationContextPackage,
@@ -752,8 +758,21 @@ export class ChapterAcceptanceAssessmentService {
     await retryBudget.recordResult(scope, !assessment.riskTags.some(tag => tag === "acceptance_gate_unavailable" || tag === "style_review_unavailable"));
     const styleReviewReport = buildAcceptanceStyleReport(input.contextPackage, assessment);
     const controlledAssessment = applyAcceptanceStyleRepairPolicy(input.contextPackage, assessment);
+    const isFreeMode = normalizePromptConstraintMode(
+      input.contextPackage.promptConstraintMode ?? input.contextPackage.chapterWriteContext?.promptConstraintMode,
+    ) === "free";
     const proseQuality = detectProseQuality(input.content);
-    const proseIssues = proseQuality.findings.slice(0, 5).map((finding) => ({
+    const FREE_MODE_BLOCKING_PROSE_CODES = new Set([
+      "prose_ai_self_reference",
+      "prose_placeholder_leak",
+      "prose_engineering_term_leak",
+      "prose_truncation",
+      "prose_verbatim_repeat",
+    ]);
+    const blockingProseFindings = isFreeMode
+      ? proseQuality.findings.filter((finding) => FREE_MODE_BLOCKING_PROSE_CODES.has(finding.code))
+      : proseQuality.findings;
+    const proseIssues = blockingProseFindings.slice(0, 5).map((finding) => ({
       severity: finding.severity,
       category: "voice" as const,
       code: finding.code,
