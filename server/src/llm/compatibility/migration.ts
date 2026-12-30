@@ -1,4 +1,4 @@
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { isPrismaMissingTableError } from "../../db/prismaErrors";
 import { resolveProviderBaseUrl } from "../providers";
@@ -12,6 +12,7 @@ import {
   defaultCapabilityProtocol,
   modelHost,
   type ModelCapabilityProfile,
+  type ModelCapacityOverride,
 } from "./profile";
 import { clearProbeStatusCache } from "./probe";
 import { invalidateCapabilityCache } from "./store";
@@ -19,6 +20,7 @@ import { invalidateCapabilityCache } from "./store";
 const CAPABILITY_PREFIX = "modelCompatibility.v1.";
 const PROBE_PREFIX = "modelCompatibility.probe.";
 const PROFILE_SUFFIXES = [".probed", ".user_override"] as const;
+const CAPACITY_SUFFIX = ".capacity_override";
 
 export const LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION = "migration.modelCompatibility.protocolKeysV1";
 
@@ -51,14 +53,51 @@ function isAnthropicOnlyCapabilityProfile(profile: ModelCapabilityProfile): bool
   return profile.structuredModes.every((mode) => mode === "prompt_only") && profile.failedModes.length === 0;
 }
 
+function isExplicitProtocol(value: string): value is ProviderRequestProtocol {
+  return value === "anthropic" || value === "openai_responses" || value === "openai_compatible";
+}
+
+function routeLookupKey(provider: string, model: string): string {
+  return `${provider}\0${model}`;
+}
+
+function resolveMigrationTargetForProfile(input: {
+  suffix: (typeof PROFILE_SUFFIXES)[number];
+  profile: ModelCapabilityProfile;
+  siblingProbed: ModelCapabilityProfile | undefined;
+  defaultProtocol: ProviderRequestProtocol;
+  activeProtocols: Set<ProviderRequestProtocol>;
+}): ProviderRequestProtocol | null {
+  const { suffix, profile, siblingProbed, defaultProtocol, activeProtocols } = input;
+  const profileIsAnthropicOnly = isAnthropicOnlyCapabilityProfile(profile);
+  const siblingProbedIsAnthropicOnly = siblingProbed ? isAnthropicOnlyCapabilityProfile(siblingProbed) : null;
+  const treatAsAnthropicOnly = profileIsAnthropicOnly && siblingProbedIsAnthropicOnly !== false;
+
+  if (treatAsAnthropicOnly) {
+    if (defaultProtocol === "anthropic") return null;
+    if (activeProtocols.has("anthropic")) return "anthropic";
+    if (suffix === ".probed" || siblingProbedIsAnthropicOnly === true) return null;
+    if (activeProtocols.size === 1 && activeProtocols.has("openai_responses")) return "openai_responses";
+    return null;
+  }
+
+  const nonAnthropicTargets = [...activeProtocols].filter(
+    (protocol): protocol is "openai_compatible" | "openai_responses" => protocol !== "anthropic",
+  );
+  if (nonAnthropicTargets.length !== 1) return null;
+  const target = nonAnthropicTargets[0];
+  return target === defaultProtocol ? null : target;
+}
+
 /**
  * One-time safe migration for pre-upgrade 3-tuple capability cache keys.
- * - Built-in `anthropic` keeps its canonical 3-tuple key when using `anthropic`, so no move is needed.
- * - `.capacity_override` intentionally remains protocol-independent on 3-tuple keys.
- * - Non-`anthropic` providers configured with `openai_responses` move their 3-tuple `.probed`, `.user_override`,
- *   and probe status rows to 4-tuple keys and delete the old 3-tuple rows so `openai_compatible` cannot misread them.
- * - Non-`anthropic` providers configured with `anthropic` only move Anthropic-only profiles (`prompt_only`, empty
- *   `failedModes`); OpenAI-compatible profiles stay on 3-tuple keys so Anthropic never misreads them.
+ * - Combines provider-level protocol settings with per-model `ModelRouteConfig.requestProtocol` overrides.
+ * - Built-in `anthropic` keeps its canonical 3-tuple key for Anthropic-only records even when switched.
+ * - `.capacity_override` intentionally remains protocol-independent on 3-tuple keys; any legacy `.user_override`
+ *   capacity fields are merged into `.capacity_override` without overwriting existing explicit values.
+ * - Non-Anthropic profiles never move to `anthropic`, Anthropic-only probes never move to `openai_responses`,
+ *   sibling `.probed`/`.user_override` pairs stay consistent, and mixed `openai_compatible` + `openai_responses`
+ *   routes stay safely on 3-tuple keys.
  */
 export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
   migratedKeys: string[];
@@ -73,37 +112,123 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       return { migratedKeys: [], skipped: true };
     }
 
-    const [apiKeys, savedProtocols, profileRows, probeRows] = await Promise.all([
-      prisma.aPIKey.findMany({ select: { provider: true, baseURL: true } }),
+    const routesPromise = prisma.modelRouteConfig?.findMany
+      ? prisma.modelRouteConfig.findMany({
+        select: { provider: true, model: true, requestProtocol: true },
+      }).catch((error) => {
+        if (isPrismaMissingTableError(error)) return [];
+        throw error;
+      })
+      : Promise.resolve([]);
+
+    const [apiKeys, savedProtocols, profileRows, probeRows, routes] = await Promise.all([
+      prisma.aPIKey.findMany({ select: { provider: true, baseURL: true, model: true } }),
       listProviderRequestProtocols(),
       prisma.appSetting.findMany({ where: { key: { startsWith: CAPABILITY_PREFIX } } }),
       prisma.appSetting.findMany({ where: { key: { startsWith: PROBE_PREFIX } } }),
+      routesPromise,
     ]);
 
     const apiKeyMap = new Map(apiKeys.map((row) => [row.provider, row]));
+    const routesByProviderModel = new Map<string, Array<{ requestProtocol: string }>>();
+    for (const route of routes) {
+      const provider = route.provider.trim();
+      const model = route.model.trim().toLowerCase();
+      if (!provider || !model) continue;
+      const key = routeLookupKey(provider, model);
+      const list = routesByProviderModel.get(key) ?? [];
+      list.push({ requestProtocol: route.requestProtocol });
+      routesByProviderModel.set(key, list);
+    }
+
+    const capacityByLegacyId = new Map<string, ModelCapacityOverride>();
+    const probedByLegacyId = new Map<string, ModelCapabilityProfile>();
+    for (const row of profileRows) {
+      if (row.key.endsWith(CAPACITY_SUFFIX)) {
+        const legacyId = row.key.slice(CAPABILITY_PREFIX.length, row.key.length - CAPACITY_SUFFIX.length);
+        if (!decodeLegacyTuple(legacyId)) continue;
+        try {
+          const parsed = capacityOverrideSchema.safeParse(JSON.parse(row.value));
+          if (parsed.success) capacityByLegacyId.set(legacyId, parsed.data);
+        } catch {
+          // Ignore malformed rows.
+        }
+      } else if (row.key.endsWith(".probed")) {
+        const legacyId = row.key.slice(CAPABILITY_PREFIX.length, row.key.length - ".probed".length);
+        if (!decodeLegacyTuple(legacyId)) continue;
+        try {
+          const parsed = capabilityProfileSchema.safeParse(JSON.parse(row.value));
+          if (parsed.success) probedByLegacyId.set(legacyId, parsed.data);
+        } catch {
+          // Ignore malformed rows.
+        }
+      }
+    }
+
     const existingKeys = new Set([
       ...profileRows.map((row) => row.key),
       ...probeRows.map((row) => row.key),
     ]);
     const migratedKeys: string[] = [];
-    const migratedProbedLegacyIds = new Set<string>();
+    const migratedProbedTargetByLegacyId = new Map<string, ProviderRequestProtocol>();
 
-    const resolveTarget = (provider: string, host: string) => {
+    const preserveLegacyCapacityOverride = async (legacyId: string, profile: ModelCapabilityProfile) => {
+      if (profile.maxContext == null && profile.maxOutputTokens == null) return;
+      const existing = capacityByLegacyId.get(legacyId);
+      const nextMaxContext = existing?.maxContext ?? profile.maxContext;
+      const nextMaxOutputTokens = existing?.maxOutputTokens ?? profile.maxOutputTokens;
+      const addedContext = existing?.maxContext == null && nextMaxContext != null;
+      const addedOutput = existing?.maxOutputTokens == null && nextMaxOutputTokens != null;
+      if (!addedContext && !addedOutput) return;
+
+      const capKey = CAPABILITY_PREFIX + legacyId + CAPACITY_SUFFIX;
+      const merged = capacityOverrideSchema.parse({
+        ...(nextMaxContext != null ? { maxContext: nextMaxContext } : {}),
+        ...(nextMaxOutputTokens != null ? { maxOutputTokens: nextMaxOutputTokens } : {}),
+        updatedAt: existing?.updatedAt ?? profile.updatedAt,
+      });
+      await prisma.appSetting.upsert({
+        where: { key: capKey },
+        create: { key: capKey, value: JSON.stringify(merged) },
+        update: { value: JSON.stringify(merged) },
+      });
+      capacityByLegacyId.set(legacyId, merged);
+      existingKeys.add(capKey);
+    };
+
+    const resolveActiveProtocols = (provider: string, model: string, host: string) => {
       const apiKey = apiKeyMap.get(provider);
       const configuredBaseURL = resolveProviderBaseUrl(
         provider,
         apiKey?.baseURL ?? undefined,
         apiKey?.baseURL ?? undefined,
       );
-      const targetProtocol = resolveEffectiveProviderProtocol(
+      const configuredHost = safeHost(configuredBaseURL);
+      if (host && configuredHost && host !== configuredHost) return null;
+
+      const defaultProtocol = defaultCapabilityProtocol(provider as LLMProvider);
+      const providerProtocol = resolveEffectiveProviderProtocol(
         provider,
         savedProtocols.get(provider),
         configuredBaseURL,
       );
-      if (targetProtocol === defaultCapabilityProtocol(provider as LLMProvider)) return null;
-      const configuredHost = safeHost(configuredBaseURL);
-      if (host && configuredHost && host !== configuredHost) return null;
-      return targetProtocol;
+      const matchingRoutes = routesByProviderModel.get(routeLookupKey(provider, model)) ?? [];
+      const activeProtocols = new Set<ProviderRequestProtocol>();
+      if (matchingRoutes.length > 0) {
+        for (const route of matchingRoutes) {
+          activeProtocols.add(isExplicitProtocol(route.requestProtocol) ? route.requestProtocol : providerProtocol);
+        }
+        if (
+          providerProtocol !== defaultProtocol
+          && (apiKey?.model?.trim().toLowerCase() ?? "") === model
+        ) {
+          activeProtocols.add(providerProtocol);
+        }
+      } else {
+        activeProtocols.add(providerProtocol);
+      }
+      if ([...activeProtocols].every((protocol) => protocol === defaultProtocol)) return null;
+      return { defaultProtocol, activeProtocols };
     };
 
     for (const row of profileRows) {
@@ -113,8 +238,8 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       const tuple = decodeLegacyTuple(legacyId);
       if (!tuple) continue;
       const [provider, model, host] = tuple;
-      const targetProtocol = resolveTarget(provider, host);
-      if (!targetProtocol) continue;
+      const active = resolveActiveProtocols(provider, model, host);
+      if (!active) continue;
 
       let parsedValue: unknown;
       try {
@@ -125,30 +250,18 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       const parsed = capabilityProfileSchema.safeParse(parsedValue);
       if (!parsed.success) continue;
 
-      if (targetProtocol === "anthropic" && !isAnthropicOnlyCapabilityProfile(parsed.data)) {
-        // Keep OpenAI-compatible records under the 3-tuple key so Anthropic never misreads them.
-        // Preserve any explicit capacity fields into `.capacity_override` on the 3-tuple key.
-        if (
-          suffix === ".user_override"
-          && (parsed.data.maxContext != null || parsed.data.maxOutputTokens != null)
-        ) {
-          const capKey = CAPABILITY_PREFIX + legacyId + ".capacity_override";
-          if (!existingKeys.has(capKey)) {
-            const capOverride = capacityOverrideSchema.parse({
-              ...(parsed.data.maxContext != null ? { maxContext: parsed.data.maxContext } : {}),
-              ...(parsed.data.maxOutputTokens != null ? { maxOutputTokens: parsed.data.maxOutputTokens } : {}),
-              updatedAt: parsed.data.updatedAt,
-            });
-            await prisma.appSetting.upsert({
-              where: { key: capKey },
-              create: { key: capKey, value: JSON.stringify(capOverride) },
-              update: { value: JSON.stringify(capOverride) },
-            });
-            existingKeys.add(capKey);
-          }
-        }
-        continue;
+      if (suffix === ".user_override") {
+        await preserveLegacyCapacityOverride(legacyId, parsed.data);
       }
+
+      const targetProtocol = resolveMigrationTargetForProfile({
+        suffix,
+        profile: parsed.data,
+        siblingProbed: probedByLegacyId.get(legacyId),
+        defaultProtocol: active.defaultProtocol,
+        activeProtocols: active.activeProtocols,
+      });
+      if (!targetProtocol) continue;
 
       const targetId = encodeURIComponent(JSON.stringify([provider, model, host, targetProtocol]));
       const targetKey = CAPABILITY_PREFIX + targetId + suffix;
@@ -164,7 +277,7 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       existingKeys.delete(row.key);
       migratedKeys.push(targetKey);
       if (suffix === ".probed") {
-        migratedProbedLegacyIds.add(legacyId);
+        migratedProbedTargetByLegacyId.set(legacyId, targetProtocol);
       }
     }
 
@@ -173,11 +286,21 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       const tuple = decodeLegacyTuple(legacyId);
       if (!tuple) continue;
       const [provider, model, host] = tuple;
-      const targetProtocol = resolveTarget(provider, host);
-      if (!targetProtocol) continue;
-      if (targetProtocol === "anthropic" && !migratedProbedLegacyIds.has(legacyId)) {
-        continue;
+
+      let targetProtocol: ProviderRequestProtocol | null = migratedProbedTargetByLegacyId.get(legacyId) ?? null;
+      if (!targetProtocol) {
+        if (probedByLegacyId.has(legacyId)) continue;
+        const active = resolveActiveProtocols(provider, model, host);
+        if (
+          active
+          && active.activeProtocols.size === 1
+          && active.activeProtocols.has("openai_responses")
+          && active.defaultProtocol !== "openai_responses"
+        ) {
+          targetProtocol = "openai_responses";
+        }
       }
+      if (!targetProtocol) continue;
 
       const targetId = encodeURIComponent(JSON.stringify([provider, model, host, targetProtocol]));
       const targetKey = PROBE_PREFIX + targetId;

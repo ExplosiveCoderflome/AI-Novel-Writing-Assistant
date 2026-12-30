@@ -646,6 +646,7 @@ test("legacy 3-tuple capability keys remain compatible for built-in anthropic an
   } = require("../dist/llm/compatibility/probing.js");
   const origApiKeyFindMany = prisma.aPIKey.findMany;
   const origApiKeyFindUnique = prisma.aPIKey.findUnique;
+  const origModelRouteFindMany = prisma.modelRouteConfig.findMany;
   const apiKeyRows = [
     { provider: "anthropic", baseURL: "https://api.anthropic.com/v1" },
     { provider: "custom_resp_mig", baseURL: "https://resp-mig.invalid/v1" },
@@ -654,6 +655,7 @@ test("legacy 3-tuple capability keys remain compatible for built-in anthropic an
   ];
   prisma.aPIKey.findMany = async () => apiKeyRows;
   prisma.aPIKey.findUnique = async ({ where }) => apiKeyRows.find((r) => r.provider === where?.provider) ?? null;
+  prisma.modelRouteConfig.findMany = async () => [];
 
   const legacyKey = (provider, model, baseURL) => encodeURIComponent(
     JSON.stringify([provider, model.trim().toLowerCase(), baseURL ? new URL(baseURL).host.toLowerCase() : ""]),
@@ -665,6 +667,7 @@ test("legacy 3-tuple capability keys remain compatible for built-in anthropic an
   t.after(async () => {
     prisma.aPIKey.findMany = origApiKeyFindMany;
     prisma.aPIKey.findUnique = origApiKeyFindUnique;
+    prisma.modelRouteConfig.findMany = origModelRouteFindMany;
     rows.delete(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION);
     rows.delete("provider.requestProtocol.custom_resp_mig");
     rows.delete("provider.requestProtocol.custom_anth_mig");
@@ -886,4 +889,233 @@ test("Spark MaaS stays prompt_only even when requestProtocol is openai_responses
   );
   assert.deepEqual(filtered.compatible.map((c) => c.model), ["gpt-resp-ok"]);
   assert.deepEqual(filtered.skipped.map((s) => s.candidate.model), ["spark-x2.6"]);
+});
+
+test("legacy 3-tuple migration handles route-level protocols, bidirectional isolation, sibling consistency, and lossless capacity merging", async (t) => {
+  const { prisma } = require("../dist/db/prisma.js");
+  const {
+    deleteProviderCapabilities,
+    migrateLegacyCapabilityProtocolKeys,
+    LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION,
+    probeStatus,
+  } = require("../dist/llm/compatibility/probing.js");
+  const origApiKeyFindMany = prisma.aPIKey.findMany;
+  const origApiKeyFindUnique = prisma.aPIKey.findUnique;
+  const origModelRouteFindMany = prisma.modelRouteConfig.findMany;
+
+  const apiKeyRows = [
+    { provider: "anthropic", baseURL: "https://api.anthropic.com/v1", model: "claude-switched" },
+    { provider: "custom_route_resp", baseURL: "https://route-resp.invalid/v1", model: "default-model" },
+    { provider: "custom_route_anth", baseURL: "https://route-anth.invalid/v1", model: "default-model" },
+    { provider: "custom_sibling_mix", baseURL: "https://sibling-mix.invalid/anthropic", model: "mix-model" },
+    { provider: "custom_mixed_routes", baseURL: "https://mixed-routes.invalid/v1", model: "dual-model" },
+    { provider: "custom_preexist_4t", baseURL: "https://preexist-4t.invalid/v1", model: "resp-model" },
+    { provider: "custom_anth_probe_on_resp", baseURL: "https://anth-on-resp.invalid/v1", model: "claude-via-proxy" },
+  ];
+  const routeRows = [
+    // 1. Single-model route override to openai_responses (provider stays default openai_compatible)
+    { provider: "custom_route_resp", model: "resp-only", requestProtocol: "openai_responses" },
+    // 2. Single-model route override to anthropic (provider stays default openai_compatible)
+    { provider: "custom_route_anth", model: "anth-only", requestProtocol: "anthropic" },
+    { provider: "custom_route_anth", model: "openai-on-anth-route", requestProtocol: "openai_compatible" },
+    { provider: "custom_route_anth", model: "openai-on-anth-route", requestProtocol: "anthropic" },
+    // 5. Same (provider, model) actively using BOTH openai_compatible (auto -> default) and openai_responses
+    { provider: "custom_mixed_routes", model: "dual-model", requestProtocol: "auto" },
+    { provider: "custom_mixed_routes", model: "dual-model", requestProtocol: "openai_responses" },
+  ];
+  prisma.aPIKey.findMany = async () => apiKeyRows;
+  prisma.aPIKey.findUnique = async ({ where }) => apiKeyRows.find((r) => r.provider === where?.provider) ?? null;
+  prisma.modelRouteConfig.findMany = async () => routeRows;
+
+  const legacyKey = (provider, model, baseURL) => encodeURIComponent(
+    JSON.stringify([provider, model.trim().toLowerCase(), baseURL ? new URL(baseURL).host.toLowerCase() : ""]),
+  );
+  const protoKey = (provider, model, baseURL, protocol) => encodeURIComponent(
+    JSON.stringify([provider, model.trim().toLowerCase(), baseURL ? new URL(baseURL).host.toLowerCase() : "", protocol]),
+  );
+
+  const providers = apiKeyRows.map((row) => row.provider);
+  t.after(async () => {
+    prisma.aPIKey.findMany = origApiKeyFindMany;
+    prisma.aPIKey.findUnique = origApiKeyFindUnique;
+    prisma.modelRouteConfig.findMany = origModelRouteFindMany;
+    rows.delete(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION);
+    rows.delete("provider.requestProtocol.anthropic");
+    rows.delete("provider.requestProtocol.custom_sibling_mix");
+    rows.delete("provider.requestProtocol.custom_preexist_4t");
+    rows.delete("provider.requestProtocol.custom_anth_probe_on_resp");
+    for (const provider of providers) {
+      await deleteProviderCapabilities(provider);
+    }
+    compat.invalidateCapabilityCache();
+  });
+
+  rows.delete(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION);
+  compat.invalidateCapabilityCache();
+
+  const openAiProfile = (source, extra = {}) => ({
+    family: "openai",
+    structuredModes: ["json_schema", "json_object", "prompt_only"],
+    failedModes: ["json_schema"],
+    thinkingToggle: { supported: false, control: "none", effort: true },
+    reasoningField: "reasoning",
+    source,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...extra,
+  });
+  const anthropicOnlyProfile = (source, extra = {}) => ({
+    family: "anthropic",
+    structuredModes: ["prompt_only"],
+    failedModes: [],
+    thinkingToggle: { supported: true, control: "thinking", effort: false },
+    reasoningField: "reasoning",
+    source,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...extra,
+  });
+
+  // Case 1: Single-model route override to openai_responses
+  const routeRespLegacyId = legacyKey("custom_route_resp", "resp-only", "https://route-resp.invalid/v1");
+  const routeRespTargetId = protoKey("custom_route_resp", "resp-only", "https://route-resp.invalid/v1", "openai_responses");
+  rows.set(`modelCompatibility.v1.${routeRespLegacyId}.probed`, JSON.stringify(openAiProfile("probed")));
+  rows.set(`modelCompatibility.v1.${routeRespLegacyId}.user_override`, JSON.stringify(openAiProfile("user_override", {
+    maxContext: 192_000,
+    maxOutputTokens: 16_000,
+  })));
+  rows.set(`modelCompatibility.probe.${routeRespLegacyId}`, JSON.stringify({ state: "succeeded", message: "route resp" }));
+
+  // Case 2a: Single-model route override to anthropic with Anthropic-only profile -> migrates to anthropic 4-tuple
+  const routeAnthOnlyLegacyId = legacyKey("custom_route_anth", "anth-only", "https://route-anth.invalid/v1");
+  const routeAnthOnlyTargetId = protoKey("custom_route_anth", "anth-only", "https://route-anth.invalid/v1", "anthropic");
+  rows.set(`modelCompatibility.v1.${routeAnthOnlyLegacyId}.probed`, JSON.stringify(anthropicOnlyProfile("probed")));
+  rows.set(`modelCompatibility.probe.${routeAnthOnlyLegacyId}`, JSON.stringify({ state: "succeeded", message: "route anth" }));
+
+  // Case 2b: Single-model route override to anthropic with OpenAI-compatible profile -> stays on 3-tuple, capacity preserved
+  const routeAnthOpenAiLegacyId = legacyKey("custom_route_anth", "openai-on-anth-route", "https://route-anth.invalid/v1");
+  const routeAnthOpenAiTargetId = protoKey("custom_route_anth", "openai-on-anth-route", "https://route-anth.invalid/v1", "anthropic");
+  rows.set(`modelCompatibility.v1.${routeAnthOpenAiLegacyId}.probed`, JSON.stringify(openAiProfile("probed")));
+  rows.set(`modelCompatibility.v1.${routeAnthOpenAiLegacyId}.user_override`, JSON.stringify(openAiProfile("user_override", {
+    maxContext: 128_000,
+  })));
+
+  // Case 3: Built-in anthropic switched to openai_compatible -> Anthropic-only 3-tuple stays on 3-tuple, capacity preserved
+  rows.set("provider.requestProtocol.anthropic", "openai_compatible");
+  const builtInAnthLegacyId = legacyKey("anthropic", "claude-switched", "https://api.anthropic.com/v1");
+  const builtInAnthOpenAiId = protoKey("anthropic", "claude-switched", "https://api.anthropic.com/v1", "openai_compatible");
+  rows.set(`modelCompatibility.v1.${builtInAnthLegacyId}.probed`, JSON.stringify(anthropicOnlyProfile("probed")));
+  rows.set(`modelCompatibility.v1.${builtInAnthLegacyId}.user_override`, JSON.stringify(anthropicOnlyProfile("user_override", {
+    maxContext: 200_000,
+  })));
+  rows.set(`modelCompatibility.probe.${builtInAnthLegacyId}`, JSON.stringify({ state: "succeeded", message: "builtin anth" }));
+
+  // Case 4: Sibling OpenAI-compatible .probed + prompt_only .user_override + partial .capacity_override on anthropic provider
+  rows.set("provider.requestProtocol.custom_sibling_mix", "anthropic");
+  const siblingLegacyId = legacyKey("custom_sibling_mix", "mix-model", "https://sibling-mix.invalid/anthropic");
+  const siblingAnthId = protoKey("custom_sibling_mix", "mix-model", "https://sibling-mix.invalid/anthropic", "anthropic");
+  rows.set(`modelCompatibility.v1.${siblingLegacyId}.probed`, JSON.stringify(openAiProfile("probed")));
+  rows.set(`modelCompatibility.v1.${siblingLegacyId}.user_override`, JSON.stringify(anthropicOnlyProfile("user_override", {
+    maxContext: 300_000,
+    maxOutputTokens: 32_000,
+  })));
+  rows.set(`modelCompatibility.v1.${siblingLegacyId}.capacity_override`, JSON.stringify({
+    maxOutputTokens: 8_192,
+    updatedAt: "2026-12-02T00:00:00.000Z",
+  }));
+  rows.set(`modelCompatibility.probe.${siblingLegacyId}`, JSON.stringify({ state: "succeeded", message: "sibling openai" }));
+
+  // Case 5: Mixed openai_compatible (auto) + openai_responses routes on same (provider, model) -> stays on 3-tuple, capacity preserved
+  const mixedLegacyId = legacyKey("custom_mixed_routes", "dual-model", "https://mixed-routes.invalid/v1");
+  const mixedRespId = protoKey("custom_mixed_routes", "dual-model", "https://mixed-routes.invalid/v1", "openai_responses");
+  rows.set(`modelCompatibility.v1.${mixedLegacyId}.probed`, JSON.stringify(openAiProfile("probed")));
+  rows.set(`modelCompatibility.v1.${mixedLegacyId}.user_override`, JSON.stringify(openAiProfile("user_override", {
+    maxContext: 400_000,
+  })));
+
+  // Case 6: Pre-existing 4-tuple .user_override (no capacity) + legacy 3-tuple .user_override (with maxContext)
+  rows.set("provider.requestProtocol.custom_preexist_4t", "openai_responses");
+  const preexistLegacyId = legacyKey("custom_preexist_4t", "resp-model", "https://preexist-4t.invalid/v1");
+  const preexistTargetId = protoKey("custom_preexist_4t", "resp-model", "https://preexist-4t.invalid/v1", "openai_responses");
+  const existingTargetOverride = openAiProfile("user_override", { structuredModes: ["json_object", "prompt_only"], failedModes: [] });
+  rows.set(`modelCompatibility.v1.${preexistTargetId}.user_override`, JSON.stringify(existingTargetOverride));
+  rows.set(`modelCompatibility.v1.${preexistLegacyId}.user_override`, JSON.stringify(openAiProfile("user_override", {
+    structuredModes: ["json_schema", "prompt_only"],
+    maxContext: 512_000,
+  })));
+
+  // Case 7: Anthropic-only .probed on non-anthropic provider configured as openai_responses -> MUST NOT move to openai_responses
+  rows.set("provider.requestProtocol.custom_anth_probe_on_resp", "openai_responses");
+  const anthOnRespLegacyId = legacyKey("custom_anth_probe_on_resp", "claude-via-proxy", "https://anth-on-resp.invalid/v1");
+  const anthOnRespTargetId = protoKey("custom_anth_probe_on_resp", "claude-via-proxy", "https://anth-on-resp.invalid/v1", "openai_responses");
+  rows.set(`modelCompatibility.v1.${anthOnRespLegacyId}.probed`, JSON.stringify(anthropicOnlyProfile("probed")));
+  rows.set(`modelCompatibility.probe.${anthOnRespLegacyId}`, JSON.stringify({ state: "succeeded", message: "anth probe" }));
+
+  const res = await migrateLegacyCapabilityProtocolKeys();
+  assert.equal(res.skipped, false);
+
+  // Assert Case 1: route-level openai_responses migrated + capacity preserved across protocols
+  assert.equal(rows.has(`modelCompatibility.v1.${routeRespLegacyId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeRespLegacyId}.user_override`), false);
+  assert.equal(rows.has(`modelCompatibility.probe.${routeRespLegacyId}`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeRespTargetId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeRespTargetId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.probe.${routeRespTargetId}`), true);
+  const routeRespIdentity = { provider: "custom_route_resp", model: "resp-only", baseURL: "https://route-resp.invalid/v1", requestProtocol: "openai_responses" };
+  assert.equal((await compat.loadCapability(routeRespIdentity, { fresh: true })).source, "user_override");
+  assert.equal((await probeStatus(routeRespIdentity)).message, "route resp");
+  const routeRespAsCompat = await compat.loadCapability({ ...routeRespIdentity, requestProtocol: "openai_compatible" }, { fresh: true });
+  assert.equal(routeRespAsCompat.source, "builtin_default");
+  assert.equal(routeRespAsCompat.maxContext, 192_000);
+  assert.equal(routeRespAsCompat.maxOutputTokens, 16_000);
+
+  // Assert Case 2a & 2b: route-level anthropic
+  assert.equal(rows.has(`modelCompatibility.v1.${routeAnthOnlyLegacyId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.probe.${routeAnthOnlyLegacyId}`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeAnthOnlyTargetId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.probe.${routeAnthOnlyTargetId}`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeAnthOpenAiLegacyId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeAnthOpenAiLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${routeAnthOpenAiTargetId}.probed`), false);
+  const routeAnthOpenAiCap = JSON.parse(rows.get(`modelCompatibility.v1.${routeAnthOpenAiLegacyId}.capacity_override`));
+  assert.equal(routeAnthOpenAiCap.maxContext, 128_000);
+
+  // Assert Case 3: built-in anthropic stays on 3-tuple and is not misread as openai_compatible
+  assert.equal(rows.has(`modelCompatibility.v1.${builtInAnthLegacyId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${builtInAnthLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.probe.${builtInAnthLegacyId}`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${builtInAnthOpenAiId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${builtInAnthOpenAiId}.user_override`), false);
+  const builtInAnthAsOpenAi = await compat.loadCapability({ provider: "anthropic", model: "claude-switched", baseURL: "https://api.anthropic.com/v1", requestProtocol: "openai_compatible" }, { fresh: true });
+  assert.equal(builtInAnthAsOpenAi.source, "builtin_default");
+  assert.equal(builtInAnthAsOpenAi.maxContext, 200_000);
+
+  // Assert Case 4: sibling consistency + partial capacity merge (keeps existing maxOutputTokens, adds missing maxContext)
+  assert.equal(rows.has(`modelCompatibility.v1.${siblingLegacyId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${siblingLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.probe.${siblingLegacyId}`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${siblingAnthId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${siblingAnthId}.user_override`), false);
+  const siblingCap = JSON.parse(rows.get(`modelCompatibility.v1.${siblingLegacyId}.capacity_override`));
+  assert.equal(siblingCap.maxContext, 300_000);
+  assert.equal(siblingCap.maxOutputTokens, 8_192, "existing explicit capacity field must not be overwritten");
+
+  // Assert Case 5: mixed openai_compatible + openai_responses stays on 3-tuple, capacity preserved
+  assert.equal(rows.has(`modelCompatibility.v1.${mixedLegacyId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${mixedLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${mixedRespId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.v1.${mixedRespId}.user_override`), false);
+  const mixedAsResp = await compat.loadCapability({ provider: "custom_mixed_routes", model: "dual-model", baseURL: "https://mixed-routes.invalid/v1", requestProtocol: "openai_responses" }, { fresh: true });
+  assert.equal(mixedAsResp.source, "builtin_default");
+  assert.equal(mixedAsResp.maxContext, 400_000);
+
+  // Assert Case 6: pre-existing 4-tuple .user_override is not overwritten, legacy 3-tuple deleted, capacity preserved
+  assert.equal(rows.has(`modelCompatibility.v1.${preexistLegacyId}.user_override`), false);
+  assert.deepEqual(JSON.parse(rows.get(`modelCompatibility.v1.${preexistTargetId}.user_override`)).structuredModes, ["json_object", "prompt_only"]);
+  const preexistCap = JSON.parse(rows.get(`modelCompatibility.v1.${preexistLegacyId}.capacity_override`));
+  assert.equal(preexistCap.maxContext, 512_000);
+
+  // Assert Case 7: Anthropic-only .probed on openai_responses provider stays on 3-tuple
+  assert.equal(rows.has(`modelCompatibility.v1.${anthOnRespLegacyId}.probed`), true);
+  assert.equal(rows.has(`modelCompatibility.probe.${anthOnRespLegacyId}`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${anthOnRespTargetId}.probed`), false);
+  assert.equal(rows.has(`modelCompatibility.probe.${anthOnRespTargetId}`), false);
 });
