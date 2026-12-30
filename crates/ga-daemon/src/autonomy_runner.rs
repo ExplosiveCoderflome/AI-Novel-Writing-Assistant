@@ -15,6 +15,61 @@ use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
+fn clip_card_text(s: &str, max_chars: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= max_chars {
+        return t.to_string();
+    }
+    let head: String = t.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{head}…")
+}
+
+/// Format a decision-ready daily curator card listing item titles, categories, and scores.
+pub fn format_curator_digest_card(parsed: &Value) -> String {
+    let added = parsed.get("added_total").and_then(|v| v.as_u64()).unwrap_or(0);
+    let rejected = parsed.get("rejected_count").and_then(|v| v.as_u64()).unwrap_or(0);
+    let by = parsed.get("added_by_source").cloned().unwrap_or_else(|| json!({}));
+    let a = by.get("arxiv").and_then(|v| v.as_u64()).unwrap_or(0);
+    let hf = by.get("huggingface").and_then(|v| v.as_u64()).unwrap_or(0);
+    let gh = by.get("github").and_then(|v| v.as_u64()).unwrap_or(0);
+    let x = by.get("x").and_then(|v| v.as_u64()).unwrap_or(0);
+    let dur = parsed
+        .get("stage_ms")
+        .and_then(|s| s.get("total_ms"))
+        .and_then(|v| v.as_f64())
+        .map(|ms| format!(" · 耗时 {:.1}s", ms / 1000.0))
+        .unwrap_or_default();
+
+    let mut lines = vec![
+        format!("📚 每日知识库精选入库（新增 {added} 条 · 4090 拒收 {rejected} 条）"),
+        format!("来源：arXiv {a} | HF {hf} | GitHub {gh} | X {x}{dur}"),
+    ];
+    if let Some(items) = parsed.get("added_items").and_then(|v| v.as_array()) {
+        for (i, it) in items.iter().take(8).enumerate() {
+            let plat_label = match it.get("platform").and_then(|v| v.as_str()).unwrap_or("") {
+                "arxiv" => "arXiv",
+                "huggingface" => "HF",
+                "github" => "GitHub",
+                "x" => "X",
+                other => other,
+            };
+            let score_tag = it
+                .get("score")
+                .and_then(|v| v.as_u64())
+                .map(|s| format!("·{s}分"))
+                .unwrap_or_default();
+            let title = clip_card_text(it.get("title").and_then(|v| v.as_str()).unwrap_or(""), 72);
+            let cat = it.get("category").and_then(|v| v.as_str()).unwrap_or("未分类");
+            lines.push(format!("{}. [{plat_label}{score_tag}] {title}\n   分类：{cat}", i + 1));
+        }
+        if items.len() > 8 {
+            lines.push(format!("…其余 {} 条已同步至 xagent/kb。", items.len() - 8));
+        }
+    }
+    lines.push("看完上面清单再点按钮反馈本轮质量：".into());
+    clip_card_text(&lines.join("\n"), 1800)
+}
+
 /// Run a single bounded cycle for `target_id` (default trigger source: `"manual"`).
 pub fn run_target_cycle(state: &Arc<ControlState>, target_id: &str, dry_run: bool) -> Result<Value, String> {
     let source = if dry_run { "dry_run" } else { "manual" };
@@ -312,14 +367,7 @@ pub fn run_target_cycle_with_source(
                 }
             }
             if !dry_run && added > 0 && !is_quiet_hours(qs, qe) {
-                let by = parsed.get("added_by_source").cloned().unwrap_or_else(|| json!({}));
-                let msg = format!(
-                    "【每日知识库精选入库】新增 {added} 条\narXiv={} | HF={} | GitHub={} | X={}\n已自动分类并经本地 4090 提纯，同步至 xagent/kb。",
-                    by.get("arxiv").and_then(|v| v.as_u64()).unwrap_or(0),
-                    by.get("huggingface").and_then(|v| v.as_u64()).unwrap_or(0),
-                    by.get("github").and_then(|v| v.as_u64()).unwrap_or(0),
-                    by.get("x").and_then(|v| v.as_u64()).unwrap_or(0),
-                );
+                let msg = format_curator_digest_card(&parsed);
                 let batch_id = format!("batch-{now}");
                 let buttons = json!([[
                     {"text": "👍 本轮质量好", "callback_data": format!("kb:up:{batch_id}")},
@@ -505,4 +553,34 @@ pub fn run_target_cycle_with_source(
     );
     state.autonomy.cycles_completed.fetch_add(1, Ordering::SeqCst);
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_curator_digest_card_with_items_scores_and_overflow() {
+        let items: Vec<Value> = (1..=10)
+            .map(|i| json!({
+                "platform": if i % 2 == 0 { "huggingface" } else { "arxiv" },
+                "score": 8,
+                "title": format!("Paper Title #{i} on Agent Context"),
+                "category": "01-AI-Agents-与工作流"
+            }))
+            .collect();
+        let card = format_curator_digest_card(&json!({
+            "added_total": 10,
+            "rejected_count": 3,
+            "added_by_source": {"arxiv": 5, "huggingface": 5, "github": 0, "x": 0},
+            "stage_ms": {"total_ms": 84841},
+            "added_items": items
+        }));
+        assert!(card.contains("新增 10 条 · 4090 拒收 3 条"));
+        assert!(card.contains("耗时 84.8s"));
+        assert!(card.contains("[arXiv·8分] Paper Title #1"));
+        assert!(card.contains("[HF·8分] Paper Title #2"));
+        assert!(card.contains("分类：01-AI-Agents-与工作流"));
+        assert!(card.contains("…其余 2 条已同步至 xagent/kb。"));
+    }
 }
