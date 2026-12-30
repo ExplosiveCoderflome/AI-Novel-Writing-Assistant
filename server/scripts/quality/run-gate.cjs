@@ -38,6 +38,8 @@ const tests = [
   "tests/serverDependencyBoundaries.test.js",
   "tests/timelineFinalizationClaims.test.js",
   "tests/novelReadModels.test.js",
+  "tests/novelListWorkflowSummary.test.js",
+  "tests/novelExportService.test.js",
   "tests/stateCommitService.test.js",
   "tests/stateProposalReviewPersistence.test.js",
   "tests/characterResourceValidationService.test.js",

@@ -237,6 +237,14 @@ function buildStructuredSummary(section: NovelExportStructuredSection): string[]
 
 function buildChapterSummary(section: NovelExportChapterSection): string[] {
   const lines: string[] = [];
+  if (section.shortStory) {
+    addBullet(lines, "作品形式", "短篇");
+    addBullet(lines, "分段总数", section.shortStory.segmentCount);
+    addBullet(lines, "已有正文分段", section.shortStory.nonEmptySegmentCount);
+    addBullet(lines, "正文字数", section.shortStory.wordCount);
+    addParagraph(lines, "短篇正文", section.shortStory.content || null);
+    return lines;
+  }
   const generatedCount = section.chapters.filter((chapter) => hasMeaningfulText(chapter.content)).length;
   addBullet(lines, "章节总数", section.chapters.length);
   addBullet(lines, "已有正文章节", generatedCount);
@@ -254,8 +262,14 @@ function buildChapterSummary(section: NovelExportChapterSection): string[] {
 
 function buildPipelineSummary(section: NovelExportPipelineSection): string[] {
   const lines: string[] = [];
-  addBullet(lines, "总体质量分", section.qualityReport.summary.overall);
-  addBullet(lines, "质量报告数", section.qualityReport.totalReports ?? section.qualityReport.chapterReports.length);
+  const totalReports = section.qualityReport.totalReports ?? section.qualityReport.chapterReports.length;
+  const hasQualityReport = section.qualityReport.hasQualityReport && section.qualityReport.summary != null;
+  if (hasQualityReport && section.qualityReport.summary) {
+    addBullet(lines, "总体质量分", section.qualityReport.summary.overall);
+  } else {
+    addBullet(lines, "质量状态", "未评估（暂无质量报告）");
+  }
+  addBullet(lines, "质量报告数", totalReports);
   addBullet(lines, "审计报告数", section.chapterAuditReports.length);
   addBullet(lines, "情节点数", section.plotBeats.length);
   addBullet(lines, "伏笔账本项数", section.payoffLedger?.items.length ?? 0);

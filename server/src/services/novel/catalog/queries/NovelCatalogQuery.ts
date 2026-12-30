@@ -1,4 +1,8 @@
 import type { NovelAutoDirectorTaskSummary } from "@ai-novel/shared/types/novel";
+import {
+  aggregateNovelWorkbenchSummary,
+  type NovelListWorkbenchSummary,
+} from "@ai-novel/shared/types/novelListSummary";
 import { prisma } from "../../../../db/prisma";
 import { mapNovelAutoDirectorTaskSummary } from "../../../task/novelWorkflowTaskSummary";
 import { getArchivedTaskIdSet } from "../../../task/taskArchive";
@@ -6,7 +10,8 @@ import { listNovelTokenUsageByNovelIds } from "../../novelTokenUsageSummary";
 import { toImageAsset } from "../../../image/imageGenerationMappers";
 import { normalizeNovelOutput, type PaginationInput } from "../../novelCoreShared";
 import { catalogSearch, rankBySavedProse, savedProseRatio } from "./NovelCatalogOrder";
-import {readNovelBookProgress} from "./NovelBookProgressQuery";
+import { readNovelBookProgress } from "./NovelBookProgressQuery";
+import { computeCatalogWorkbenchSummary } from "./NovelWorkbenchSummaryQuery";
 
 export async function listNovels({ page, limit, search, status, narrativeForm, writingMode, sort = "updated" }: PaginationInput) {
   const normalizedSearch = search?.trim();
@@ -89,8 +94,11 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
   }
 
   const novelIds = items.map((item) => item.id);
+  const v1Epochs = new Map(items
+    .filter((book) => book.narrativeForm !== "short_story" && book.directorVersion !== "v2")
+    .map((book) => [book.id, book.directorEpoch ?? 0]));
   const [latestAutoDirectorTaskByNovelId, latestCreationStudioTaskByNovelId, tokenUsageByNovelId, coverAssets, coverTasks, bookProgress] = await Promise.all([
-    listLatestVisibleAutoDirectorTasksByNovelIds(novelIds),
+    listLatestVisibleAutoDirectorTasksByNovelIds([...v1Epochs.keys()], v1Epochs),
     listLatestCreationStudioTasksByNovelIds(novelIds),
     listNovelTokenUsageByNovelIds(novelIds),
     prisma.imageAsset.findMany({
@@ -119,37 +127,44 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
     if (task.novelId && !coverTaskByNovelId.has(task.novelId)) coverTaskByNovelId.set(task.novelId, task);
   }
 
+  const mappedItems = items.map((item) => {
+    const activeCount=activeManuscriptCounts.get(item.id);
+    const { shortStoryPlan, ...book } = item;
+    const normalized = normalizeNovelOutput(activeCount===undefined?book:{...book,_count:{...item._count,chapters:activeCount}});
+    const world = normalized.world ?? (normalized.novelWorld
+      ? {
+        id: normalized.novelWorld.sourceWorld?.id ?? normalized.novelWorld.id,
+        name: normalized.novelWorld.sourceWorld?.name ?? normalized.novelWorld.title ?? "本书世界",
+        worldType: normalized.novelWorld.sourceWorld?.worldType ?? null,
+      }
+      : null);
+    return {
+      ...normalized,
+      world,
+      latestAutoDirectorTask: item.directorVersion === "v2" || bookProgress.get(item.id)?.director
+        ? null : latestAutoDirectorTaskByNovelId.get(item.id) ?? null,
+      bookProgress: bookProgress.get(item.id)!,
+      completionRatio: savedProseRatio(item, bookProgress.get(item.id)!),
+      latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(item.id) ?? null,
+      tokenUsage: tokenUsageByNovelId.get(item.id) ?? null,
+      primaryCover: primaryCoverByNovelId.get(item.id) ?? null,
+      coverGeneration: coverTaskByNovelId.has(item.id)
+        ? { taskId: coverTaskByNovelId.get(item.id)!.id, status: coverTaskByNovelId.get(item.id)!.status }
+        : null,
+    };
+  });
+
+  const workbenchSummary: NovelListWorkbenchSummary = total <= mappedItems.length
+    ? aggregateNovelWorkbenchSummary(mappedItems)
+    : await computeCatalogWorkbenchSummary(where, mappedItems);
+
   return {
-    items: items.map((item) => {
-      const activeCount=activeManuscriptCounts.get(item.id);
-      const { shortStoryPlan, ...book } = item;
-      const normalized = normalizeNovelOutput(activeCount===undefined?book:{...book,_count:{...item._count,chapters:activeCount}});
-      const world = normalized.world ?? (normalized.novelWorld
-        ? {
-          id: normalized.novelWorld.sourceWorld?.id ?? normalized.novelWorld.id,
-          name: normalized.novelWorld.sourceWorld?.name ?? normalized.novelWorld.title ?? "本书世界",
-          worldType: normalized.novelWorld.sourceWorld?.worldType ?? null,
-        }
-        : null);
-      return {
-        ...normalized,
-        world,
-        latestAutoDirectorTask: item.directorVersion === "v2" || bookProgress.get(item.id)?.director
-          ? null : latestAutoDirectorTaskByNovelId.get(item.id) ?? null,
-        bookProgress: bookProgress.get(item.id)!,
-        completionRatio: savedProseRatio(item, bookProgress.get(item.id)!),
-        latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(item.id) ?? null,
-        tokenUsage: tokenUsageByNovelId.get(item.id) ?? null,
-        primaryCover: primaryCoverByNovelId.get(item.id) ?? null,
-        coverGeneration: coverTaskByNovelId.has(item.id)
-          ? { taskId: coverTaskByNovelId.get(item.id)!.id, status: coverTaskByNovelId.get(item.id)!.status }
-          : null,
-      };
-    }),
+    items: mappedItems,
     page,
     limit,
     total,
     totalPages: Math.max(1, Math.ceil(total / limit)),
+    workbenchSummary,
   };
 }
 
@@ -194,7 +209,7 @@ export async function listLatestCreationStudioTasksByNovelIds(
 
 export async function listLatestVisibleAutoDirectorTasksByNovelIds(
   novelIds: string[],
-  expectedEpochByNovelId?: ReadonlyMap<string, number>,
+  expectedEpochByNovelId: ReadonlyMap<string, number>,
 ): Promise<Map<string, NovelAutoDirectorTaskSummary>> {
   const uniqueNovelIds = Array.from(new Set(novelIds.filter((id) => id.trim().length > 0)));
   if (uniqueNovelIds.length === 0) {
@@ -245,15 +260,8 @@ export async function listLatestVisibleAutoDirectorTasksByNovelIds(
     if (!row.novelId || archivedTaskIds.has(row.id) || seenNovelIds.has(row.novelId)) {
       continue;
     }
-    if (expectedEpochByNovelId) {
-      if (row.directorVersion && row.directorVersion !== "v1") {
-        continue;
-      }
-      const expectedEpoch = expectedEpochByNovelId.get(row.novelId);
-      if (expectedEpoch !== undefined && (row.directorEpoch ?? 0) !== expectedEpoch) {
-        continue;
-      }
-    }
+    if (row.directorVersion && row.directorVersion !== "v1") continue;
+    if ((row.directorEpoch ?? 0) !== expectedEpochByNovelId.get(row.novelId)) continue;
     visibleRows.push(row);
     seenNovelIds.add(row.novelId);
   }

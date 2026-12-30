@@ -1,6 +1,7 @@
 import { redactSensitiveText } from "@ai-novel/shared/diagnostics";
 import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
 import type { PipelineJob } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type { NovelApplicationServices } from "../../services/novel/application/NovelApplicationContracts";
 import type {
   ExportAuditIssue,
@@ -12,6 +13,8 @@ import type {
   ExportCharacter,
   ExportNovelDetail,
   ExportPlotBeat,
+  ExportQualityReport,
+  ExportShortStoryContent,
   ExportTimelineGroup,
 } from "./novelExport.types";
 
@@ -548,4 +551,52 @@ export function buildExportTimelineGroups(
     });
   }
   return Array.from(timelinesByCharacterId.values());
+}
+
+export function mapExportShortStoryContent(
+  rows: Array<{
+    id: string;
+    order: number;
+    content: string;
+    createdAt?: Date | string;
+    updatedAt?: Date | string;
+  }>,
+  writingLanguage?: string | null,
+): ExportShortStoryContent {
+  const ordered = [...rows].sort((left, right) => left.order - right.order);
+  const segments = ordered.map((row) => ({
+    id: row.id,
+    order: row.order,
+    content: row.content,
+    ...(row.createdAt ? { createdAt: toIsoString(row.createdAt) } : {}),
+    ...(row.updatedAt ? { updatedAt: toIsoString(row.updatedAt) } : {}),
+  }));
+  const nonEmptySegments = segments
+    .map((segment) => segment.content.trim())
+    .filter(Boolean);
+  const content = nonEmptySegments.join("\n\n");
+  return {
+    segments,
+    content,
+    segmentCount: segments.length,
+    nonEmptySegmentCount: nonEmptySegments.length,
+    wordCount: countShortStoryWords(content, writingLanguage),
+  };
+}
+
+export function mapExportQualityReport(raw: {
+  novelId: string;
+  summary: NonNullable<ExportQualityReport["summary"]> | null;
+  chapterReports: ExportQualityReport["chapterReports"];
+  totalReports?: number;
+}): ExportQualityReport {
+  const totalReports = raw.totalReports ?? raw.chapterReports.length;
+  const hasQualityReport = totalReports > 0 || raw.chapterReports.length > 0;
+  return {
+    novelId: raw.novelId,
+    hasQualityReport,
+    summary: hasQualityReport ? raw.summary : null,
+    chapterReports: raw.chapterReports,
+    totalReports,
+  };
 }
