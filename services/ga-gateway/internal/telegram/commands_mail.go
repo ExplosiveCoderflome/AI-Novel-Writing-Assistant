@@ -122,9 +122,14 @@ func (c *Client) formatRecentMail(includeSelf bool) (string, [][]InlineButton, e
 		return fmt.Sprintf("📬 %s 暂无新%s（仅只读查看，绝不改已读状态）。\n发 /mail all 可看含系统通知在内的全部邮件。", acct, label), btns, nil
 	}
 	lines := []string{fmt.Sprintf("📬 %s 最近邮件（共 %d 封 · 只读）", acct, len(out.Items))}
+	badges := c.triageMailBadges(out.Items, acct)
 	var draftRow []InlineButton
 	for i, it := range out.Items {
-		line := fmt.Sprintf("%d. %s\n   主题：%s", i+1, truncateRunes(it.Sender, 34), truncateRunes(it.Subject, 48))
+		tag := ""
+		if b, ok := badges[i]; ok && b != "" {
+			tag = b + " "
+		}
+		line := fmt.Sprintf("%d. %s%s\n   主题：%s", i+1, tag, truncateRunes(it.Sender, 30), truncateRunes(it.Subject, 48))
 		if strings.TrimSpace(it.Snippet) != "" {
 			line += "\n   摘要：" + truncateRunes(it.Snippet, 68)
 		}
@@ -339,4 +344,51 @@ func extractEmailAddr(sender string) string {
 		}
 	}
 	return s
+}
+
+func (c *Client) triageMailBadges(items []mailItemView, selfAddr string) map[int]string {
+	out := make(map[int]string)
+	if len(items) == 0 {
+		return out
+	}
+	payloadItems := make([]map[string]string, 0, len(items))
+	for _, it := range items {
+		payloadItems = append(payloadItems, map[string]string{
+			"sender":    it.Sender,
+			"subject":   it.Subject,
+			"snippet":   it.Snippet,
+			"self_addr": selfAddr,
+		})
+	}
+	raw, err := c.daemonPost("/reflexes/run", map[string]any{
+		"slug":  "gmail-triage-digest",
+		"input": map[string]any{"items": payloadItems},
+	}, 3*time.Second)
+	if err != nil {
+		return out
+	}
+	var res struct {
+		Outcome string `json:"outcome"`
+		Output  struct {
+			Items []struct {
+				Category string `json:"category"`
+			} `json:"items"`
+		} `json:"output"`
+	}
+	if json.Unmarshal(raw, &res) != nil || res.Outcome != "hit" {
+		return out
+	}
+	for i, row := range res.Output.Items {
+		switch row.Category {
+		case "cloud_billing_alert":
+			out[i] = "💰[云账单]"
+		case "action_required":
+			out[i] = "🔴[需处理]"
+		case "newsletter":
+			out[i] = "📰[资讯]"
+		case "self_noise":
+			out[i] = "🤖[系统]"
+		}
+	}
+	return out
 }

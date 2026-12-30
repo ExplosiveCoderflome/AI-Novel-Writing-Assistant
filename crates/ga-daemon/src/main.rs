@@ -8,6 +8,7 @@ mod backup;
 mod brain_bridge;
 mod cage;
 mod capability_bus;
+mod cognitive_bridge;
 mod context_manager;
 mod context_stress;
 mod gpu_governor;

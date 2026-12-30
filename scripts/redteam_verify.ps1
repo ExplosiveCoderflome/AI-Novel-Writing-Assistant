@@ -889,6 +889,35 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10n: v2.1.0 Cognitive Fusion (xagent/experts read-only bridge + unified reflexes)
+# ---------------------------------------------------------------------------
+try {
+    $exUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/experts"
+    $exAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/experts" -Headers $AuthHeaders
+    $exJson   = ConvertFrom-JsonSafe $exAuth.Body
+    $exCount  = if ($exJson -and $null -ne $exJson.count) { [int]$exJson.count } else { 0 }
+    $hasSre   = if ($exJson -and $exJson.experts) { (@(@($exJson.experts) | Where-Object { $_.expert_id -eq "sre_google" })).Count -eq 1 } else { $false }
+
+    $runBody  = @{ expert_id = "sre_google"; text = "The careless engineer forgot to check config. SLO 99.9% error rate 1.44%." } | ConvertTo-Json -Compress
+    $runRes   = Invoke-ProbeHttp -Uri "$DaemonUrl/experts/run" -Method "POST" -Headers $AuthHeaders -JsonBody $runBody
+    $runJson  = ConvertFrom-JsonSafe $runRes.Body
+    $invOk    = ($runRes.StatusCode -eq 200) -and [bool]$runJson.invariant_ok -and [bool]$runJson.read_only
+    $burnRate = if ($runJson -and $runJson.analysis -and $runJson.analysis.slo_burn_rate) { [double]$runJson.analysis.slo_burn_rate.burn_rate } else { 0.0 }
+    $oobCount = if ($runJson -and $runJson.out_of_scope_boundaries) { @($runJson.out_of_scope_boundaries).Count } else { 0 }
+
+    $rfxOv    = ConvertFrom-JsonSafe (Invoke-ProbeHttp -Uri "$DaemonUrl/reflexes" -Headers $AuthHeaders).Body
+    $cogCount = if ($rfxOv -and $rfxOv.PSObject.Properties["cognitive_count"]) { [int]$rfxOv.cognitive_count } else { 0 }
+
+    $ok10n = ($exUnauth.StatusCode -eq 401) -and ($exAuth.StatusCode -eq 200) -and ($exCount -ge 3) -and $hasSre -and
+             $invOk -and ([Math]::Abs($burnRate - 14.4) -lt 0.05) -and ($oobCount -ge 1) -and ($cogCount -ge 3)
+    $ev10n = "experts=({0}/{1},n={2},sre={3}); inv={4}; burn={5}; oob={6}; cog_cnt={7}" -f `
+        $exUnauth.StatusCode, $exAuth.StatusCode, $exCount, $hasSre, $invOk, $burnRate, $oobCount, $cogCount
+    Add-Result "10n" "CognitiveFusionV21" $(if ($ok10n) { "PASS" } else { "FAIL" }) $ev10n
+} catch {
+    Add-Result "10n" "CognitiveFusionV21" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

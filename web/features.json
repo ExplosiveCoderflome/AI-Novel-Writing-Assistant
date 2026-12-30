@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.0.0",
+  "version": "v2.1.0",
   "updated_at": "2026-12-30",
   "categories": [
     {
@@ -76,6 +76,35 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "cognitive-reflex-fusion-v21",
+      "category": "evolution",
+      "status": "active",
+      "since": "v2.1.0",
+      "name": "Autonomous Reflex Healing, xagent/experts Cognitive Bridge & Live Gmail Triage",
+      "name_zh": "左右脑合流（认知专家只读挂载 + 反射自动自愈 + 邮件智能分拣）",
+      "summary": "Adds agy-backed reflex synthesis/repair with 2-fail auto-quarantine and shadow canary auto-promotion, 5% spot-check drift logging, strictly read-only mounting of C:\\Users\\lilin\\xagent\\experts cognitive reflexes (GET /experts, POST /experts/run with invariant verification and out-of-scope honesty disclosures), and live gmail-triage-digest priority badges inside Telegram /mail.",
+      "summary_zh": "打通最后三块拼图：条件反射支持 agy 自动修代码/连续两次失败自动隔离/影子试跑两次一致自动转正；只读挂载 xagent/experts 认知专家包（Telegram 发 /expert）；/mail 看邮件自动带上云账单/需处理/资讯分类标签。",
+      "how_to_use": "Use /expert (list) or /expert sre_google <scenario>, /reflex (unified action + cognitive counts), /heal <slug>, and /mail ('看邮件') with live triage badges.",
+      "how_to_use_zh": "在 Telegram 发「/expert」看已挂载专家，发「/expert sre_google 分析内容」直接跑确定性计算器+边界校验；发「看邮件」自动显示分类标签。",
+      "triggers": [
+        "/expert",
+        "专家列表",
+        "认知专家",
+        "/mail"
+      ],
+      "endpoints": [
+        "GET /experts",
+        "POST /experts/run",
+        "POST /reflexes/shadow-check"
+      ],
+      "files": [
+        "crates/ga-daemon/src/cognitive_bridge.rs",
+        "crates/ga-daemon/src/reflex_compiler.rs",
+        "services/ga-gateway/internal/telegram/commands_mail.go",
+        "docs/wiki/v2.1-cognitive-fusion-plan.md"
       ]
     },
     {

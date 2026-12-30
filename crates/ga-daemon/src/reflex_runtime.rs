@@ -286,6 +286,12 @@ pub fn try_execute_active_reflex(
                 if pack.spec.spot_check_every > 0 {
                     if let Ok(Some(rec)) = store.get_compiled_reflex(&pack.spec.slug) {
                         *spot_check_due = rec.hit_count > 0 && (rec.hit_count as u64 % pack.spec.spot_check_every == 0);
+                        if *spot_check_due {
+                            let _lg = state.ledger_lock.lock();
+                            if let Ok(mut lr) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                                let _ = lr.append(&pack.spec.slug, "reflex_spot_check_due", "reflex_runtime", json!({"hit_count": rec.hit_count, "version": pack.spec.version}));
+                            }
+                        }
                     }
                 }
             }
@@ -296,10 +302,18 @@ pub fn try_execute_active_reflex(
             ReflexExecOutcome::InvariantViolation { reason, latency_ms } => {
                 let _ = store.increment_reflex_stats(&pack.spec.slug, "invariant_violation", *latency_ms as i64, 0);
                 let _ = store.record_reflex_trace(&pack.spec.slug, pack.spec.version, mode, &in_sha, "invariant_violation", *latency_ms as i64, true, reason);
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut lr) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = lr.append(&pack.spec.slug, "reflex_drift_detected", "reflex_runtime", json!({"kind": "invariant_violation", "reason": reason}));
+                }
             }
             ReflexExecOutcome::Error { reason, latency_ms } => {
                 let _ = store.increment_reflex_stats(&pack.spec.slug, "error", *latency_ms as i64, 0);
                 let _ = store.record_reflex_trace(&pack.spec.slug, pack.spec.version, mode, &in_sha, "error", *latency_ms as i64, true, reason);
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut lr) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = lr.append(&pack.spec.slug, "reflex_drift_detected", "reflex_runtime", json!({"kind": "error", "reason": reason}));
+                }
             }
         }
     }
