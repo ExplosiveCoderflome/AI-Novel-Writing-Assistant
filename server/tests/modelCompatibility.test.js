@@ -1119,3 +1119,165 @@ test("legacy 3-tuple migration handles route-level protocols, bidirectional isol
   assert.equal(rows.has(`modelCompatibility.v1.${anthOnRespTargetId}.probed`), false);
   assert.equal(rows.has(`modelCompatibility.probe.${anthOnRespTargetId}`), false);
 });
+
+test("legacy 3-tuple user_override capacity survives upgrade on default protocol and later switch to anthropic or openai_responses", async (t) => {
+  const { prisma } = require("../dist/db/prisma.js");
+  const {
+    deleteProviderCapabilities,
+    migrateLegacyCapabilityProtocolKeys,
+    LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION,
+  } = require("../dist/llm/compatibility/probing.js");
+  const origApiKeyFindMany = prisma.aPIKey.findMany;
+  const origApiKeyFindUnique = prisma.aPIKey.findUnique;
+  const origModelRouteFindMany = prisma.modelRouteConfig.findMany;
+
+  const apiKeyRows = [
+    { provider: "custom_default_then_switch", baseURL: "https://default-switch.invalid/v1", model: "default-model" },
+    { provider: "custom_default_partial_cap", baseURL: "https://default-partial.invalid/v1", model: "partial-model" },
+    { provider: "anthropic", baseURL: "https://api.anthropic.com/v1", model: "claude-default-switch" },
+  ];
+  prisma.aPIKey.findMany = async () => apiKeyRows;
+  prisma.aPIKey.findUnique = async ({ where }) => apiKeyRows.find((r) => r.provider === where?.provider) ?? null;
+  prisma.modelRouteConfig.findMany = async () => [];
+
+  const legacyKey = (provider, model, baseURL) => encodeURIComponent(
+    JSON.stringify([provider, model.trim().toLowerCase(), baseURL ? new URL(baseURL).host.toLowerCase() : ""]),
+  );
+
+  const providers = apiKeyRows.map((row) => row.provider);
+  t.after(async () => {
+    prisma.aPIKey.findMany = origApiKeyFindMany;
+    prisma.aPIKey.findUnique = origApiKeyFindUnique;
+    prisma.modelRouteConfig.findMany = origModelRouteFindMany;
+    rows.delete(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION);
+    for (const provider of providers) {
+      await deleteProviderCapabilities(provider);
+    }
+    compat.invalidateCapabilityCache();
+  });
+
+  rows.delete(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION);
+  compat.invalidateCapabilityCache();
+
+  const defaultSwitchLegacyId = legacyKey("custom_default_then_switch", "default-model", "https://default-switch.invalid/v1");
+  rows.set(`modelCompatibility.v1.${defaultSwitchLegacyId}.user_override`, JSON.stringify({
+    family: "openai",
+    structuredModes: ["json_schema", "json_object", "prompt_only"],
+    failedModes: [],
+    thinkingToggle: { supported: false, control: "none", effort: true },
+    reasoningField: "reasoning",
+    maxContext: 256_000,
+    maxOutputTokens: 16_384,
+    source: "user_override",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  }));
+
+  const defaultPartialLegacyId = legacyKey("custom_default_partial_cap", "partial-model", "https://default-partial.invalid/v1");
+  rows.set(`modelCompatibility.v1.${defaultPartialLegacyId}.user_override`, JSON.stringify({
+    family: "openai",
+    structuredModes: ["json_object", "prompt_only"],
+    failedModes: [],
+    thinkingToggle: { supported: false, control: "none", effort: false },
+    reasoningField: "none",
+    maxContext: 300_000,
+    maxOutputTokens: 24_000,
+    source: "user_override",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  }));
+  rows.set(`modelCompatibility.v1.${defaultPartialLegacyId}.capacity_override`, JSON.stringify({
+    maxOutputTokens: 8_192,
+    updatedAt: "2026-12-02T00:00:00.000Z",
+  }));
+
+  const builtInAnthLegacyId = legacyKey("anthropic", "claude-default-switch", "https://api.anthropic.com/v1");
+  rows.set(`modelCompatibility.v1.${builtInAnthLegacyId}.user_override`, JSON.stringify({
+    family: "anthropic",
+    structuredModes: ["prompt_only"],
+    failedModes: [],
+    thinkingToggle: { supported: true, control: "thinking", effort: false },
+    reasoningField: "reasoning",
+    maxContext: 200_000,
+    maxOutputTokens: 12_000,
+    source: "user_override",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  }));
+
+  const res = await migrateLegacyCapabilityProtocolKeys();
+  assert.equal(res.skipped, false);
+  assert.equal(rows.get(LEGACY_CAPABILITY_PROTOCOL_KEY_MIGRATION), "done");
+
+  // All 3 legacy 3-tuple .user_override rows remain intact
+  assert.equal(rows.has(`modelCompatibility.v1.${defaultSwitchLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${defaultPartialLegacyId}.user_override`), true);
+  assert.equal(rows.has(`modelCompatibility.v1.${builtInAnthLegacyId}.user_override`), true);
+
+  // All 3 .capacity_override rows exist with exact merged values
+  assert.deepEqual(
+    JSON.parse(rows.get(`modelCompatibility.v1.${defaultSwitchLegacyId}.capacity_override`)),
+    { maxContext: 256_000, maxOutputTokens: 16_384, updatedAt: "2026-12-01T00:00:00.000Z" },
+  );
+  assert.deepEqual(
+    JSON.parse(rows.get(`modelCompatibility.v1.${defaultPartialLegacyId}.capacity_override`)),
+    { maxContext: 300_000, maxOutputTokens: 8_192, updatedAt: "2026-12-02T00:00:00.000Z" },
+  );
+  assert.deepEqual(
+    JSON.parse(rows.get(`modelCompatibility.v1.${builtInAnthLegacyId}.capacity_override`)),
+    { maxContext: 200_000, maxOutputTokens: 12_000, updatedAt: "2026-12-01T00:00:00.000Z" },
+  );
+
+  // Simulate switching protocols after upgrade (without re-running migration)
+  const switchedToAnth = {
+    provider: "custom_default_then_switch",
+    model: "default-model",
+    baseURL: "https://default-switch.invalid/anthropic",
+    requestProtocol: "anthropic",
+  };
+  const loadedSwitchedAnth = await compat.loadCapability(switchedToAnth, { fresh: true });
+  assert.equal(loadedSwitchedAnth.source, "builtin_default");
+  assert.equal(loadedSwitchedAnth.maxContext, 256_000);
+  assert.equal(loadedSwitchedAnth.maxOutputTokens, 16_384);
+  assert.deepEqual(compat.storedCapacityOverride(switchedToAnth), {
+    maxContext: 256_000,
+    maxOutputTokens: 16_384,
+    hasAny: true,
+  });
+
+  const switchedToResp = {
+    provider: "custom_default_then_switch",
+    model: "default-model",
+    baseURL: "https://default-switch.invalid/v1",
+    requestProtocol: "openai_responses",
+  };
+  const loadedSwitchedResp = await compat.loadCapability(switchedToResp, { fresh: true });
+  assert.equal(loadedSwitchedResp.source, "builtin_default");
+  assert.equal(loadedSwitchedResp.maxContext, 256_000);
+  assert.equal(loadedSwitchedResp.maxOutputTokens, 16_384);
+  assert.deepEqual(compat.storedCapacityOverride(switchedToResp), {
+    maxContext: 256_000,
+    maxOutputTokens: 16_384,
+    hasAny: true,
+  });
+
+  const partialSwitchedResp = {
+    provider: "custom_default_partial_cap",
+    model: "partial-model",
+    baseURL: "https://default-partial.invalid/v1",
+    requestProtocol: "openai_responses",
+  };
+  const loadedPartialResp = await compat.loadCapability(partialSwitchedResp, { fresh: true });
+  assert.equal(loadedPartialResp.maxContext, 300_000);
+  assert.equal(loadedPartialResp.maxOutputTokens, 8_192);
+
+  for (const requestProtocol of ["openai_compatible", "openai_responses"]) {
+    const builtInAnthSwitched = {
+      provider: "anthropic",
+      model: "claude-default-switch",
+      baseURL: "https://api.anthropic.com/v1",
+      requestProtocol,
+    };
+    const loadedBuiltInAnth = await compat.loadCapability(builtInAnthSwitched, { fresh: true });
+    assert.equal(loadedBuiltInAnth.source, "builtin_default");
+    assert.equal(loadedBuiltInAnth.maxContext, 200_000);
+    assert.equal(loadedBuiltInAnth.maxOutputTokens, 12_000);
+  }
+});

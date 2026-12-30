@@ -237,9 +237,6 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       const legacyId = row.key.slice(CAPABILITY_PREFIX.length, row.key.length - suffix.length);
       const tuple = decodeLegacyTuple(legacyId);
       if (!tuple) continue;
-      const [provider, model, host] = tuple;
-      const active = resolveActiveProtocols(provider, model, host);
-      if (!active) continue;
 
       let parsedValue: unknown;
       try {
@@ -253,6 +250,10 @@ export async function migrateLegacyCapabilityProtocolKeys(): Promise<{
       if (suffix === ".user_override") {
         await preserveLegacyCapacityOverride(legacyId, parsed.data);
       }
+
+      const [provider, model, host] = tuple;
+      const active = resolveActiveProtocols(provider, model, host);
+      if (!active) continue;
 
       const targetProtocol = resolveMigrationTargetForProfile({
         suffix,
