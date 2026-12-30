@@ -319,3 +319,53 @@ export function isTerminalFallbackError(error: unknown, signal?: AbortSignal): b
     || nonRetryableReason === "budget_exhausted"
     || nonRetryableReason === "blocked";
 }
+
+export interface FallbackCandidateGateInput {
+  candidate: {
+    provider: string;
+    model: string;
+    strictTransportOnly?: boolean;
+  };
+  primaryProvider: string;
+  primaryCoolingDown: boolean;
+  primaryEligibility: FallbackEligibilityResult | null;
+  candidateCoolingDown: boolean;
+}
+
+/**
+ * Shared candidate-gating rule across text, streaming, and structured fallback executors (#738 Stage 3).
+ * Skips cooling-down candidates, enforces strictTransportOnly eligibility, and avoids hammering the
+ * same provider during an explicit Retry-After rate limit window.
+ */
+export function shouldSkipFallbackCandidate(input: FallbackCandidateGateInput): {
+  skip: boolean;
+  reason?: "cooling_down" | "ineligible_error" | "same_provider_rate_limited";
+} {
+  if (input.candidateCoolingDown) {
+    return { skip: true, reason: "cooling_down" };
+  }
+  if (!input.primaryCoolingDown && input.primaryEligibility) {
+    if (input.candidate.strictTransportOnly && !input.primaryEligibility.eligible) {
+      return { skip: true, reason: "ineligible_error" };
+    }
+    if (
+      input.primaryEligibility.reason === "rate_limited"
+      && (input.primaryEligibility.retryAfterMs ?? 0) > 0
+      && input.candidate.provider.trim().toLowerCase() === input.primaryProvider.trim().toLowerCase()
+    ) {
+      return { skip: true, reason: "same_provider_rate_limited" };
+    }
+  }
+  return { skip: false };
+}
+
+export function formatFallbackSwitchReason(input: {
+  primaryCoolingDown: boolean;
+  primaryErrorSummary: string | null;
+  candidate: { provider: string; model: string };
+}): string {
+  if (input.primaryCoolingDown) {
+    return `${input.primaryErrorSummary ?? "主目标冷却中"}，直接切换至 ${input.candidate.provider}/${input.candidate.model}`;
+  }
+  return `主目标失败（${input.primaryErrorSummary ?? "可重试传输失败"}），降级至 ${input.candidate.provider}/${input.candidate.model}`;
+}

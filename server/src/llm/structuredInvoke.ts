@@ -46,7 +46,12 @@ import {
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
 import { resolveStructuredFallbackPlan, type StructuredFallbackCandidate } from "./structuredFallbackPlan";
-import { classifyFallbackEligibility, isTerminalFallbackError } from "./fallbackEligibility";
+import {
+  classifyFallbackEligibility,
+  formatFallbackSwitchReason,
+  isTerminalFallbackError,
+  shouldSkipFallbackCandidate,
+} from "./fallbackEligibility";
 import { targetHealthRegistry } from "./targetHealthRegistry";
 import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext, runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
@@ -969,29 +974,22 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
   let attemptedAnyFallback = false;
 
   for (const candidate of plan.candidates) {
-    if (healthCooldown.enabled && targetHealthRegistry.isCoolingDown(candidate)) {
+    const gate = shouldSkipFallbackCandidate({
+      candidate,
+      primaryProvider: primaryTarget.provider,
+      primaryCoolingDown,
+      primaryEligibility: eligibility,
+      candidateCoolingDown: healthCooldown.enabled && targetHealthRegistry.isCoolingDown(candidate),
+    });
+    if (gate.skip) {
       continue;
     }
-    if (!primaryCoolingDown && primaryError) {
-      if (candidate.strictTransportOnly && eligibility && !eligibility.eligible) {
-        continue;
-      }
-      const primaryFailureReason = primaryError instanceof StructuredOutputError
-        ? primaryError.diagnostics.response?.failureReason
-        : null;
-      if (
-        primaryFailureReason === "rate_limited"
-        && primaryError instanceof StructuredOutputError
-        && (primaryError.diagnostics.response?.retryAfterMs ?? 0) > 0
-        && candidate.provider === primaryTarget.provider
-      ) {
-        continue;
-      }
-    }
     attemptedAnyFallback = true;
-    const routeDegradedReason = primaryCoolingDown
-      ? `${primaryErrorSummary}，直接切换至 ${candidate.provider}/${candidate.model}`
-      : `主目标失败（${primaryErrorSummary ?? primarySummaryText}），降级至 ${candidate.provider}/${candidate.model}`;
+    const routeDegradedReason = formatFallbackSwitchReason({
+      primaryCoolingDown,
+      primaryErrorSummary: primaryErrorSummary ?? primarySummaryText,
+      candidate,
+    });
     try {
       const { result } = await runStructuredFallbackCandidate({
         baseInput: input,
