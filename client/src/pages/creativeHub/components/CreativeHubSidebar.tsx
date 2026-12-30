@@ -15,13 +15,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { getNovelWorkspaceHref } from "@/lib/novelRoutes";
 import SelectControl from "@/components/common/SelectControl";
 import { Link } from "react-router-dom";
 
 interface CreativeHubSidebarProps {
   thread?: CreativeHubThread;
   bindings: CreativeHubResourceBinding;
-  novels: Array<{ id: string; title: string }>;
+  novels: Array<{
+    id: string;
+    title: string;
+    narrativeForm?: string | null;
+    creationExperience?: string | null;
+    workspaceSourceRoute?: string | null;
+    directorVersion?: "v1" | "v2";
+  }>;
   interrupt?: CreativeHubInterrupt;
   diagnostics?: FailureDiagnostic;
   productionStatus?: CreativeHubProductionStatus | null;
@@ -213,6 +221,11 @@ export default function CreativeHubSidebar({
   useUiTranslation("creativeHub");
   const [isBindingNovel, setIsBindingNovel] = useState(false);
   const selectedNovel = novels.find((item) => item.id === bindings.novelId);
+  const selectedNovelWorkspaceHref = selectedNovel
+    ? getNovelWorkspaceHref(selectedNovel)
+    : bindings.novelId
+      ? `/novels/${encodeURIComponent(bindings.novelId)}/edit`
+      : null;
   const currentNovelTitle = selectedNovel?.title
     ?? productionStatus?.title
     ?? novelSetup?.title
@@ -291,7 +304,7 @@ export default function CreativeHubSidebar({
               ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button asChild size="sm" variant="outline"><Link to="/novels/create">{uiI18n.t("createNovel", {ns: "creativeHub"})}</Link></Button>
-                {bindings.novelId ? <Button asChild size="sm" variant="outline"><Link to={`/novels/${bindings.novelId}/edit`}>{uiI18n.t("openNovelWorkspace", {ns: "creativeHub"})}</Link></Button> : null}
+                {selectedNovelWorkspaceHref ? <Button asChild size="sm" variant="outline"><Link to={selectedNovelWorkspaceHref}>{uiI18n.t("openNovelWorkspace", {ns: "creativeHub"})}</Link></Button> : null}
               </div>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">

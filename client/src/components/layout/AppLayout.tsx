@@ -1,9 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { matchPath, Outlet, useLocation } from "react-router-dom";
+import { getNovelDetail } from "@/api/novel";
+import { queryKeys } from "@/api/queryKeys";
 import AppRouteFallback from "./AppRouteFallback";
 import LLMSelectionBootstrap from "./LLMSelectionBootstrap";
 import Navbar from "./Navbar";
 import NovelWorkspaceRail from "./NovelWorkspaceRail";
+import { shouldMountNovelWorkspaceRail } from "./novelWorkspaceRailPolicy";
 import Sidebar from "./Sidebar";
 
 import AutoDirectorPauseNotificationWatcher from "@/components/autoDirector/AutoDirectorPauseNotificationWatcher";
@@ -57,6 +61,15 @@ export default function AppLayout() {
   // (novel nav + director progress) stays hidden while it is open.
   const isChapterEditor = Boolean(matchPath("/novels/:id/chapters/:chapterId", location.pathname));
 
+  const editNovelMatch = matchPath("/novels/:id/edit", location.pathname);
+  const editNovelId = !isMobileViewport && editNovelMatch?.params.id ? editNovelMatch.params.id : "";
+  const editNovelDetailQuery = useQuery({
+    queryKey: queryKeys.novels.detail(editNovelId),
+    queryFn: () => getNovelDetail(editNovelId),
+    enabled: Boolean(editNovelId),
+  });
+  const editNovelDetail = editNovelDetailQuery.data?.data;
+
   const workspaceRoute = useMemo(() => {
     const editMatch = matchPath("/novels/:id/edit", location.pathname);
     if (editMatch?.params.id) {
@@ -75,7 +88,12 @@ export default function AppLayout() {
     return null;
   }, [location.pathname]);
 
-  const isNovelWorkspace = Boolean(workspaceRoute?.novelId);
+  const isNovelWorkspace = shouldMountNovelWorkspaceRail({
+    hasWorkspaceRoute: Boolean(workspaceRoute?.novelId),
+    isEditRoute: Boolean(editNovelMatch?.params.id),
+    isDetailResolved: Boolean(editNovelDetail),
+    narrativeForm: editNovelDetail?.narrativeForm,
+  });
 
 
   const useMobileFullWidthContent = useMemo(
