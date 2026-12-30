@@ -74,6 +74,62 @@ fn is_quiet_now(cfg_val: &Value) -> bool {
     if qs > qe { h >= qs || h < qe } else { h >= qs && h < qe }
 }
 
+fn clip_chars(s: &str, max_chars: usize) -> String {
+    let trimmed = s.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let head: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    format!("{head}…")
+}
+
+/// Format an untruncated, plain-Chinese brain proposal decision card for Telegram.
+pub fn format_brain_proposal_card(p: &Value, pending: u64) -> String {
+    let get = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").trim();
+    let title = get("title");
+    let scope = {
+        let s = get("scope");
+        if s.is_empty() { "global" } else { s }
+    };
+    let kind_zh = {
+        let k = get("kind_zh");
+        if !k.is_empty() { k } else { get("kind") }
+    };
+    let rec = get("recommendation_zh");
+    let source = get("source_zh");
+    let why = {
+        let w = get("why_paused_zh");
+        if !w.is_empty() { w } else { get("reason") }
+    };
+    let conf_gene = get("conflicting_gene_id");
+    let existing = get("existing_text");
+    let incoming = get("incoming_text");
+    let rationale = get("proposal_rationale");
+
+    let mut lines = vec![format!("🧠 大脑待审提案（共 {pending} 条）")];
+    if !rec.is_empty() {
+        lines.push(format!("📌 {rec}"));
+    }
+    lines.push(format!("🏷️ 状态：{kind_zh} | 作用范围：{scope}"));
+    if !source.is_empty() {
+        lines.push(format!("📍 来源：{source}"));
+    }
+    if !title.is_empty() {
+        lines.push(format!("标题：{title}"));
+    }
+    if !why.is_empty() {
+        lines.push(format!("⚠️ 暂停原因：{}", clip_chars(why, 240)));
+    }
+    if !conf_gene.is_empty() {
+        lines.push(format!("⚔️ 冲突旧规（{conf_gene}）：{}", clip_chars(existing, 260)));
+    }
+    lines.push(format!("📝 完整规则：\n{}", clip_chars(incoming, 900)));
+    if !rationale.is_empty() {
+        lines.push(format!("🔎 触发实证：{}", clip_chars(rationale, 260)));
+    }
+    lines.join("\n")
+}
+
 fn push_new_alerts_and_proposal(state: &ControlState, status: &Value) {
     let mut fresh_alert_lines = Vec::new();
     let mut fresh_proposal: Option<Value> = None;
@@ -121,17 +177,10 @@ fn push_new_alerts_and_proposal(state: &ControlState, status: &Value) {
 
     if let Some(p) = fresh_proposal {
         let sid = p.get("short_id").and_then(|v| v.as_str()).unwrap_or("");
-        let title = p.get("title").and_then(|v| v.as_str()).unwrap_or("");
-        let scope = p.get("scope").and_then(|v| v.as_str()).unwrap_or("global");
-        let kind = p.get("kind").and_then(|v| v.as_str()).unwrap_or("rule");
-        let incoming = p.get("incoming_text").and_then(|v| v.as_str()).unwrap_or("");
         let is_adv = p.get("is_advisory").and_then(|v| v.as_bool()).unwrap_or(false);
         let pending = status.get("pending_proposals").and_then(|v| v.as_u64()).unwrap_or(1);
-        let preview: String = incoming.chars().take(240).collect();
         let approve_label = if is_adv { "✅ 确认知晓" } else { "✅ 批准" };
-        let msg = format!(
-            "🧠 大脑待审提案（共 {pending} 条）\n标题：{title}\n类型：{kind} | 范围：{scope}\n内容：{preview}"
-        );
+        let msg = format_brain_proposal_card(&p, pending);
         let mut row2 = vec![json!({"text": "⏳ 推迟7天", "callback_data": format!("br:d:{sid}")})];
         if pending > 1 {
             row2.push(json!({"text": "⏭️ 下一条", "callback_data": "br:n:1"}));
@@ -316,5 +365,33 @@ pub fn handle_brain_export_lesson(state: &ControlState, payload: &Value) -> Resu
             .and_then(|v| v.as_str())
             .unwrap_or("brain export failed")
             .to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_rich_untruncated_brain_proposal_card() {
+        let full_rule = "**Wrap /usr/bin/python3 Instead of Symlinking**: Apple's stub dispatches on argv[0] and fails with \"xcode-select: Failed to locate 'python'\". Use exec /usr/bin/python3 \"$@\".";
+        let p = json!({
+            "title": "Paused card '2026-12-29-macos-002' (os:macos)",
+            "kind": "conflict",
+            "kind_zh": "容量受限暂停（非规则打架）",
+            "scope": "os:macos",
+            "source_zh": "macos/codex · 已实测修复硬错",
+            "why_paused_zh": "技能数量/索引已达上限（非内容矛盾）",
+            "recommendation_zh": "建议按近期需要批准或推迟7天",
+            "incoming_text": full_rule,
+            "proposal_rationale": "Passed 31/31 test files (161/161 tests)."
+        });
+        let card = format_brain_proposal_card(&p, 19);
+        assert!(card.contains("共 19 条"));
+        assert!(card.contains("容量受限暂停"));
+        assert!(card.contains("建议按近期需要批准"));
+        assert!(card.contains("暂停原因"));
+        assert!(card.contains(full_rule));
+        assert!(card.contains("31/31 test files"));
     }
 }

@@ -31,6 +31,12 @@ DEFAULT_POLICY: dict[str, Any] = {
         "tumor",
         "protein folding",
         "vehicle routing",
+        "adverse drug",
+        "drug event",
+        "pharmacology",
+        "biomedical",
+        "clinical",
+        "patient",
     ],
     "local_distill": {
         "enabled": True,

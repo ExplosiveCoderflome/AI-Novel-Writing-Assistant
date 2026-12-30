@@ -98,3 +98,26 @@ func TestBrainCommandAndOneTapCallbacks(t *testing.T) {
 		t.Fatal("expected inline callback buttons")
 	}
 }
+
+func TestBuildProposalCardShowsFullContextWithoutTruncation(t *testing.T) {
+	cli := NewClient(Config{OwnerChatID: 42})
+	fullRule := "**Wrap /usr/bin/python3 Instead of Symlinking as python**: Apple's stub dispatches on argv[0] and fails with \"xcode-select: Failed to locate 'python'\". Use an executable shell wrapper (exec /usr/bin/python3 \"$@\") or a non-stub Python binary."
+	card, _ := cli.buildProposalCard(brainProposal{
+		ProposalID:        "conflict-2026-12-29-macos-002",
+		ShortID:           "deadbeef1234",
+		Kind:              "conflict",
+		KindZh:            "容量受限暂停（非规则打架）",
+		Title:             "Paused card '2026-12-29-macos-002' (os:macos)",
+		Scope:             "os:macos",
+		SourceZh:          "macos/codex · 已实测修复硬错",
+		WhyPausedZh:       "技能数量/索引已达上限（非内容矛盾）",
+		RecommendationZh:  "建议按近期需要批准或推迟7天",
+		IncomingText:      fullRule,
+		ProposalRationale: "Replacing symlink with exec wrapper passed 31/31 test files.",
+	}, 0, 19)
+	for _, want := range []string{"容量受限暂停", "建议按近期需要批准", "macos/codex", "暂停原因", fullRule, "31/31 test files"} {
+		if !strings.Contains(card, want) {
+			t.Fatalf("missing %q in rich card:\n%s", want, card)
+		}
+	}
+}
