@@ -44,8 +44,19 @@ test('catalog separates saved prose and current V2 run from a successful opening
   await prisma.novel.update({where: {id: 'book'}, data: {directorEpoch: 1}});
   assert.equal((await read()).bookProgress.director, null, 'a previous epoch cannot become the current director');
   await prisma.novel.update({where: {id: 'book'}, data: {directorVersion: 'v1'}});
-  assert.equal((await read()).latestAutoDirectorTask.id, opening.id, 'V1 keeps its workflow contract');
+  assert.equal((await read()).latestAutoDirectorTask, null, 'legacy handoff belongs to epoch zero, not the new V1 epoch');
   assert.equal((await read()).bookProgress.director, null);
+  const current = await prisma.novelWorkflowTask.create({data: {
+    novelId: 'book', lane: 'auto_director', title: '本次创作', directorVersion: 'v1', directorEpoch: 1,
+    status: 'queued', pendingManualRecovery: true,
+  }});
+  const resumedBook = await read();
+  assert.equal(resumedBook.latestAutoDirectorTask.id, current.id, 'the current V1 workflow remains visible');
+  assert.equal(resumedBook.latestAutoDirectorTask.pendingManualRecovery, true);
+  const paused = {running: 0, waiting: 0, ready: 0, issue: 1};
+  assert.deepEqual((await listNovels({page: 1, limit: 1})).workbenchSummary, paused);
+  assert.deepEqual((await listNovels({page: 2, limit: 1})).workbenchSummary, paused, 'off-page counts use the same epoch and pause rules');
+  assert.deepEqual(await prisma.novelWorkflowTask.findUnique({where: {id: opening.id}}), opening);
 });
 
 test('short-story catalog progress follows saved prose through a failed revision', async () => {
