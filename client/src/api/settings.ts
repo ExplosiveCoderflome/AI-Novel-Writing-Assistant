@@ -237,6 +237,9 @@ export interface ModelRouteConnectivityStatus {
   latency: number | null;
   error: string | null;
   requestProtocol: ModelRouteRequestProtocol | null;
+  recommendedProtocol?: ProviderRequestProtocol | null;
+  protocolMismatch?: boolean;
+  configuredProtocolError?: string | null;
   plain: {
     ok: boolean;
     latency: number | null;

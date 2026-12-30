@@ -21,7 +21,7 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   const [mode, setMode] = useState("");
   const [control, setControl] = useState("");
   const [outputLimit, setOutputLimit] = useState<string | null>(null);
-  const key = ["model-compat", provider.provider, provider.currentModel, provider.currentBaseURL];
+  const key = ["model-compat", provider.provider, provider.currentModel, provider.currentBaseURL, provider.requestProtocol];
   const url = `/settings/model-compat/${provider.provider}`;
   const query = useQuery({ queryKey: key, queryFn: async () => (await apiClient.get<{ data: CapabilityResult }>(url)).data.data,
     enabled: provider.isConfigured, refetchInterval: (query) => query.state.data?.status.state === "running" ? 1500 : false });

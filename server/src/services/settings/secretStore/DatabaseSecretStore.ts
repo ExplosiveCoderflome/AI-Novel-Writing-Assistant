@@ -77,16 +77,16 @@ function guardWhere(provider: string, guard: SecretStoreUpdateGuard, baseURL: st
   };
 }
 
-async function readResolvedProtocol(db: DbClient, provider: string): Promise<string> {
+async function readResolvedProtocol(db: DbClient, provider: string, baseURL?: string | null): Promise<string> {
   try {
     const row = await db.appSetting.findUnique({
       where: { key: `${PROVIDER_PROTOCOL_PREFIX}${provider}` },
       select: { value: true },
     });
-    return resolveEffectiveProviderProtocol(provider as LLMProvider, row?.value);
+    return resolveEffectiveProviderProtocol(provider as LLMProvider, row?.value, baseURL);
   } catch (error) {
     if (isPrismaMissingTableError(error)) {
-      return resolveEffectiveProviderProtocol(provider as LLMProvider, undefined);
+      return resolveEffectiveProviderProtocol(provider as LLMProvider, undefined, baseURL);
     }
     throw error;
   }
@@ -188,7 +188,7 @@ export class DatabaseSecretStore implements SecretStore {
     const needsProtocolTxn = guard.requestProtocol !== undefined || guard.persistRequestProtocol !== undefined;
     const run = async (db: DbClient): Promise<SecretStoreRecord> => {
       if (guard.requestProtocol !== undefined) {
-        if (await readResolvedProtocol(db, provider) !== guard.requestProtocol) {
+        if (await readResolvedProtocol(db, provider, guard.baseURL) !== guard.requestProtocol) {
           throw protocolConflictError();
         }
       }
@@ -197,7 +197,7 @@ export class DatabaseSecretStore implements SecretStore {
         await persistResolvedProtocol(db, provider, guard.persistRequestProtocol);
       } else if (guard.requestProtocol !== undefined) {
         // Recheck before commit so a protocol write that raced the APIKey update still rolls back.
-        if (await readResolvedProtocol(db, provider) !== guard.requestProtocol) {
+        if (await readResolvedProtocol(db, provider, guard.baseURL) !== guard.requestProtocol) {
           throw protocolConflictError();
         }
       }

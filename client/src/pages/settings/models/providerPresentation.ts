@@ -1,5 +1,5 @@
 import type { UiMessage } from "@ai-novel/shared/types/api";
-import type { ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
+import { isLikelyAnthropicBaseUrl, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import type { testLLMConnection } from "../../../api/settings.ts";
 import { i18n, presentErrorMessage } from "../../../i18n/index.ts";
@@ -110,17 +110,7 @@ type ProbeResponse = Awaited<ReturnType<typeof testLLMConnection>>;
 export type ProviderTestResult = { response: ProbeResponse } | { error: unknown } | null;
 
 export function inferSuggestedProtocolFromBaseUrl(baseURL: string): ProviderRequestProtocol | null {
-  const trimmed = baseURL.trim();
-  if (!trimmed) return null;
-  try {
-    const pathname = new URL(trimmed).pathname.replace(/\/+$/u, "");
-    if (/\/anthropic(?:\/v1(?:\/messages)?)?$/i.test(pathname) || /\/messages$/i.test(pathname)) {
-      return "anthropic";
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return isLikelyAnthropicBaseUrl(baseURL) ? "anthropic" : null;
 }
 
 export function getRecommendedTestProtocol(result: ProviderTestResult): ProviderRequestProtocol | null {

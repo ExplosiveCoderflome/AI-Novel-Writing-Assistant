@@ -3,6 +3,7 @@ import {
   type BuiltinLLMProvider,
   type LLMProvider,
 } from "@ai-novel/shared/types/llm";
+import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import {
   canUseForcedJsonOutput,
   resolveStructuredOutputProfile,
@@ -84,11 +85,17 @@ export function resolveModelTemperature(
   return resolvedTemperature;
 }
 
-export function getJsonCapability(provider: LLMProvider, model?: string, baseURL?: string): JsonCapability {
+export function getJsonCapability(
+  provider: LLMProvider,
+  model?: string,
+  baseURL?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
+): JsonCapability {
   const profile = resolveStructuredOutputProfile({
     provider,
     model,
     baseURL,
+    requestProtocol,
     executionMode: "structured",
   });
   if (profile.family !== "default" || !isBuiltinLLMProvider(provider)) {

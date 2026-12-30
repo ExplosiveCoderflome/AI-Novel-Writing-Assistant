@@ -130,7 +130,7 @@ function normalizeBaseURL(baseURL: string): string {
   if (/\/messages$/i.test(trimmed)) {
     return trimmed.slice(0, -"/messages".length);
   }
-  return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+  return /\/v1$/i.test(trimmed) ? trimmed : `${trimmed}/v1`;
 }
 
 function convertMessages(messages: BaseMessage[]): { system?: {type:"text";text:string}[]; messages: AnthropicMessage[]; cacheBoundary: import("../platform/llm/cache").PromptCacheBoundary|null } {
@@ -377,8 +377,18 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
           let usage: Record<string, unknown> = {};
           function eventChunk(event: unknown): AIMessageChunk | null {
             if (!event || typeof event !== "object") return null;
-            const control=event as {type?:string;error?:{message?:string}};
-            if(control.type === "error") throw new Error(control.error?.message ?? "Anthropic stream error.");
+            const control=event as {type?:string;error?:{message?:string;type?:string}};
+            if(control.type === "error") {
+              const streamErr = new Error(control.error?.message ?? "Anthropic stream error.") as Error & {
+                code?: string;
+                type?: string;
+              };
+              if (control.error?.type) {
+                streamErr.code = control.error.type;
+                streamErr.type = control.error.type;
+              }
+              throw streamErr;
+            }
             if(control.type === "message_stop") stopped=true;
             const e = event as { message?: { usage?: Record<string, unknown> }; usage?: Record<string, unknown>; delta?: { stop_reason?: string } };
             const reported = e.message?.usage ?? e.usage;

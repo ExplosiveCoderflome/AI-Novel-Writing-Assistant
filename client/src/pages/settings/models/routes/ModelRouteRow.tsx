@@ -88,7 +88,11 @@ export function ModelRouteRow({
   const isExpanded = expanded || hasErrors;
 
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
-  const supportsRouteReasoningEffort = draft.requestProtocol !== "anthropic"
+  const providerConfig = getProviderConfig(providerConfigs, draft.provider);
+  const effectiveProtocol = draft.requestProtocol === "auto"
+    ? providerConfig?.requestProtocol
+    : draft.requestProtocol;
+  const supportsRouteReasoningEffort = effectiveProtocol !== "anthropic"
     && draft.provider !== "anthropic"
     && draft.provider !== "ollama";
   const recommendation = connectivity?.recommendation;
@@ -294,7 +298,7 @@ export function ModelRouteRow({
               />
               {draftErrors.maxTokens ? <p role="alert" className="text-xs text-destructive">{maxTokensErrorText}</p> : null}
               <p className="text-[11px] leading-4 text-muted-foreground">
-                {useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
+                {useProviderDefaultOutputLimit && effectiveProtocol !== "anthropic"
                   ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
                   : (
                     <UiText

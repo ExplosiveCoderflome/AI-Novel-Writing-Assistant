@@ -36,6 +36,11 @@ import {
   assertProviderBaseUrlKeyGuard,
   loadProviderBaseUrlGuardRecord,
 } from "../services/settings/ProviderBaseUrlGuard";
+import {
+  getProviderRequestProtocol,
+  listProviderRequestProtocols,
+  resolveEffectiveProviderProtocol,
+} from "../services/settings/ProviderProtocolSettingsService";
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
@@ -119,7 +124,10 @@ router.use(authMiddleware);
 
 router.get("/providers", async (_req, res, next) => {
   try {
-    const keys = await prisma.aPIKey.findMany({ orderBy: [{ createdAt: "asc" }] });
+    const [keys, protocolMap] = await Promise.all([
+      prisma.aPIKey.findMany({ orderBy: [{ createdAt: "asc" }] }),
+      listProviderRequestProtocols(),
+    ]);
     const keyMap = new Map(keys.map((item) => [item.provider, item]));
 
     const builtInEntries = await Promise.all(
@@ -131,6 +139,7 @@ router.get("/providers", async (_req, res, next) => {
         const models = filterHiddenModels(await getProviderModels(provider, {
           apiKey: keyConfig?.key ?? getProviderEnvApiKey(provider),
           baseURL: keyConfig?.baseURL ?? undefined,
+          requestProtocol: resolveEffectiveProviderProtocol(provider, protocolMap.get(provider), keyConfig?.baseURL ?? undefined),
           fallbackModel: currentModel,
           fallbackModels: [...config.models, currentModel],
         }), parseHiddenModels(keyConfig?.hiddenModels), currentModel);
@@ -151,6 +160,7 @@ router.get("/providers", async (_req, res, next) => {
             apiKey: item.key ?? undefined,
             baseURL: item.baseURL ?? undefined,
             authMode: item.authMode === "x-api-key" || item.authMode === "none" ? item.authMode : "bearer",
+            requestProtocol: resolveEffectiveProviderProtocol(item.provider, protocolMap.get(item.provider), item.baseURL ?? undefined),
             fallbackModel: currentModel,
             fallbackModels: [currentModel],
           }), parseHiddenModels(item.hiddenModels), currentModel);
@@ -246,10 +256,14 @@ router.post(
       const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";
       const strictJsonSchema = body.structuredResponseFormat === "json_schema";
 
+      const effectiveRequestProtocol = body.requestProtocol && body.requestProtocol !== "auto"
+        ? body.requestProtocol
+        : await getProviderRequestProtocol(body.provider, effectiveBaseUrl);
       const compatibility = checkModelRouteCompatibility({
         provider: body.provider,
         model: body.model,
         baseURL: effectiveBaseUrl,
+        requestProtocol: effectiveRequestProtocol,
         requirements: {
           structuredOutput: requiresStructured,
           strictJsonSchema,
@@ -261,7 +275,7 @@ router.post(
         provider: body.provider,
         model: body.model,
         baseURL: effectiveBaseUrl,
-        requestProtocol: body.requestProtocol ?? "auto",
+        requestProtocol: effectiveRequestProtocol,
         authMode: effectiveAuthMode,
         routeMaxTokens: body.maxTokens ?? null,
         temperature: body.temperature ?? null,

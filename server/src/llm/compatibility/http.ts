@@ -18,8 +18,12 @@ export function registerModelCompatibilityRoutes(router: Router): void {
     try {
       const provider = params.parse(req.params).provider;
       const resolved = await resolveLLMClientOptions(provider);
-      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL };
-      res.json({ success: true, data: { profile: await loadCapability(identity), status: await probeStatus(identity), autoProbe: await autoProbeEnabled(provider) } });
+      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol };
+      const loadedProfile = await loadCapability(identity);
+      const profile = resolved.requestProtocol === "anthropic"
+        ? { ...loadedProfile, structuredModes: ["prompt_only" as const], failedModes: [] }
+        : loadedProfile;
+      res.json({ success: true, data: { profile, status: await probeStatus(identity), autoProbe: await autoProbeEnabled(provider) } });
     } catch (error) { next(error); }
   });
   router.post("/model-compat/:provider/probe", validate({ params, body }), async (req, res, next) => {
@@ -36,7 +40,7 @@ export function registerModelCompatibilityRoutes(router: Router): void {
         });
       }
       const resolved = await resolveLLMClientOptions(provider, { model: input.model, baseURL: input.baseURL });
-      await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL }, input.allowNetwork);
+      await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol }, input.allowNetwork);
       res.status(202).json({ success: true, data: { state: "running" } });
     } catch (error) { next(error); }
   });

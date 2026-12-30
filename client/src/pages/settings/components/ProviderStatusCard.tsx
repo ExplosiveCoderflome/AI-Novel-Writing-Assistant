@@ -146,7 +146,7 @@ export default function ProviderStatusCard(props: {
         <div className={`mb-3 space-y-2 rounded-md border bg-background/70 p-3 text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
           <div>{item.testResult}</div>
           {item.recommendedProtocol && item.recommendedProtocol !== provider.requestProtocol && onApplyRecommendedProtocol ? (
-            <div className="flex flex-wrap items-center justify-end gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-2">
               <Button
                 type="button"
                 size="sm"
@@ -191,7 +191,7 @@ export default function ProviderStatusCard(props: {
         </Button>
       </div>
 
-      <ModelCompatibilitySection key={`${provider.provider}:${provider.currentModel}:${provider.currentBaseURL}`} provider={provider} />
+      <ModelCompatibilitySection key={`${provider.provider}:${provider.currentModel}:${provider.currentBaseURL}:${provider.requestProtocol}`} provider={provider} />
 
       <div className="mt-3 border-t pt-3">
         <button
@@ -247,7 +247,7 @@ export default function ProviderStatusCard(props: {
                 value1: provider.requestProtocol === "openai_responses"
                   ? t("requestProtocolOpenaiResponsesOption")
                   : provider.requestProtocol === "anthropic"
-                    ? "Anthropic"
+                    ? t("requestProtocolAnthropicOption")
                     : t("requestProtocolOpenaiCompatibleOption"),
               }}
             />

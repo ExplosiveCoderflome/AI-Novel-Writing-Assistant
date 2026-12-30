@@ -168,8 +168,12 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         concurrencyLimit: payload.concurrencyLimit,
         requestIntervalMs: payload.requestIntervalMs,
       }),
-    onSuccess: async (response) => {
+    onSuccess: async (response, variables) => {
       resetDialogState();
+      setProviderTestResults((prev) => ({
+        ...prev,
+        [variables.provider]: null,
+      }));
       setActionResult(feedbackFromResponse(response, modelMessage("saved")));
       setRefreshWarning(Boolean(response.warnings?.length));
       await invalidateProviderQueries();
@@ -298,13 +302,13 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         ...prev,
         [variables.provider]: null,
       }));
-      setActionResult(modelMessage("protocolSwitched", {
+      const switchedMessageKey = variables.requestProtocol === "anthropic"
+        ? "protocolSwitchedAnthropic"
+        : variables.requestProtocol === "openai_responses"
+          ? "protocolSwitchedOpenaiResponses"
+          : "protocolSwitchedOpenaiCompatible";
+      setActionResult(modelMessage(switchedMessageKey, {
         provider: providerName,
-        protocol: variables.requestProtocol === "anthropic"
-          ? "Anthropic"
-          : variables.requestProtocol === "openai_responses"
-            ? "OpenAI Responses"
-            : "OpenAI Chat Completions",
       }));
       await invalidateProviderQueries();
     },
@@ -417,8 +421,15 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   const handleDialogFormChange: Dispatch<SetStateAction<ProviderFormState>> = (value) => {
     setDialogSaveError("");
-    const next = typeof value === "function" ? value(formRef.current) : value;
-    if (next.requestProtocol !== formRef.current.requestProtocol) {
+    const prev = formRef.current;
+    const next = typeof value === "function" ? value(prev) : value;
+    if (
+      next.requestProtocol !== prev.requestProtocol
+      || next.baseURL !== prev.baseURL
+      || next.model !== prev.model
+      || next.authMode !== prev.authMode
+      || next.key !== prev.key
+    ) {
       setDialogTestResult(null);
     }
     setForm(next);
@@ -498,6 +509,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     setDialogTestAttempt((prev) => prev + 1);
     const supportsProtocolSelection = isCustomDialog
       || (editingProvider !== "anthropic" && editingProvider !== "ollama");
+    const effectiveProtocol = supportsProtocolSelection ? form.requestProtocol : editingConfig?.requestProtocol;
     testMutation.mutate(
       {
         provider: editingProvider || "custom_preview",
@@ -506,7 +518,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         baseURL: form.baseURL.trim() ? form.baseURL : undefined,
         authMode: isCustomDialog ? form.authMode : undefined,
         requestProtocol: supportsProtocolSelection ? form.requestProtocol : undefined,
-        reasoningEffort: editingConfig?.reasoningEnabled ? editingConfig.reasoningEffort : undefined,
+        reasoningEffort: editingConfig?.reasoningEnabled && effectiveProtocol !== "anthropic"
+          ? editingConfig.reasoningEffort
+          : undefined,
         probeMode: "both",
       },
       {

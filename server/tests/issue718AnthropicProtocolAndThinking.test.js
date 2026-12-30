@@ -547,3 +547,261 @@ test("connectivity probeMode both reuses fallback protocol for structured check 
   assert.deepEqual(plainProtocols, ["openai_compatible", "anthropic"]);
   assert.deepEqual(structuredProtocols, ["anthropic"]);
 });
+
+test("reconcileLegacyAnthropicProviderProtocols migrates saved Anthropic URLs and openai_compatible routes once", async (t) => {
+  const settingsRows = new Map();
+  const routeRows = new Map([
+    ["planner", { taskType: "planner", provider: "deepseek", requestProtocol: "openai_compatible", structuredResponseFormat: "json_object" }],
+    ["writer", { taskType: "writer", provider: "openai", requestProtocol: "openai_compatible", structuredResponseFormat: "auto" }],
+  ]);
+  const apiKeyRows = [
+    { provider: "deepseek", baseURL: "https://api.deepseek.com/anthropic" },
+    { provider: "custom_relay_anth", baseURL: "https://relay.invalid/anthropic/v1" },
+    { provider: "openai", baseURL: "https://api.openai.com/v1" },
+  ];
+  settingsRows.set("provider.requestProtocol.deepseek", "openai_compatible");
+
+  const origSettingFindUnique = prisma.appSetting.findUnique;
+  const origSettingFindMany = prisma.appSetting.findMany;
+  const origSettingUpsert = prisma.appSetting.upsert;
+  const origApiKeyFindMany = prisma.aPIKey.findMany;
+  const origRouteFindMany = prisma.modelRouteConfig.findMany;
+  const origRouteUpdate = prisma.modelRouteConfig.update;
+
+  prisma.appSetting.findUnique = async ({ where }) => settingsRows.has(where.key)
+    ? { key: where.key, value: settingsRows.get(where.key) }
+    : null;
+  prisma.appSetting.findMany = async ({ where }) => [...settingsRows.entries()]
+    .filter(([key]) => !where?.key?.startsWith || key.startsWith(where.key.startsWith))
+    .map(([key, value]) => ({ key, value }));
+  prisma.appSetting.upsert = async ({ where, create, update }) => {
+    const value = settingsRows.has(where.key) ? update.value : create.value;
+    settingsRows.set(where.key, value);
+    return { key: where.key, value };
+  };
+  prisma.aPIKey.findMany = async () => apiKeyRows;
+  prisma.modelRouteConfig.findMany = async () => [...routeRows.values()];
+  prisma.modelRouteConfig.update = async ({ where, data }) => {
+    const next = { ...routeRows.get(where.taskType), ...data };
+    routeRows.set(where.taskType, next);
+    return next;
+  };
+  t.after(() => {
+    prisma.appSetting.findUnique = origSettingFindUnique;
+    prisma.appSetting.findMany = origSettingFindMany;
+    prisma.appSetting.upsert = origSettingUpsert;
+    prisma.aPIKey.findMany = origApiKeyFindMany;
+    prisma.modelRouteConfig.findMany = origRouteFindMany;
+    prisma.modelRouteConfig.update = origRouteUpdate;
+  });
+
+  const first = await protocolSettings.reconcileLegacyAnthropicProviderProtocols();
+  assert.equal(first.skipped, false);
+  assert.deepEqual(first.migratedProviders.sort(), ["custom_relay_anth", "deepseek"]);
+  assert.deepEqual(first.migratedRoutes, ["planner"]);
+  assert.equal(settingsRows.get("provider.requestProtocol.deepseek"), "anthropic");
+  assert.equal(settingsRows.get("provider.requestProtocol.custom_relay_anth"), "anthropic");
+  assert.equal(settingsRows.has("provider.requestProtocol.openai"), false);
+  assert.equal(routeRows.get("planner").requestProtocol, "anthropic");
+  assert.equal(routeRows.get("planner").structuredResponseFormat, "prompt_json");
+  assert.equal(routeRows.get("writer").requestProtocol, "openai_compatible");
+
+  // Re-running respects a manual switch back after the one-shot migration completed.
+  settingsRows.set("provider.requestProtocol.deepseek", "openai_compatible");
+  const second = await protocolSettings.reconcileLegacyAnthropicProviderProtocols();
+  assert.equal(second.skipped, true);
+  assert.equal(settingsRows.get("provider.requestProtocol.deepseek"), "openai_compatible");
+});
+
+test("resolveDefaultProviderProtocol and factory override handle Anthropic URLs without inheriting openai_compatible", async (t) => {
+  assert.equal(isLikelyAnthropicBaseUrl("https://api.anthropic.com/v1"), true);
+  assert.equal(isLikelyAnthropicBaseUrl("  https://api.deepseek.com/anthropic  "), true);
+  assert.equal(protocolSettings.resolveDefaultProviderProtocol("deepseek", "https://api.deepseek.com/anthropic"), "anthropic");
+  assert.equal(protocolSettings.resolveEffectiveProviderProtocol("deepseek", null, "https://api.deepseek.com/anthropic"), "anthropic");
+
+  factory.setProviderSecretCache("deepseek", {
+    key: "fixture-key",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/v1",
+    requestProtocol: "openai_compatible",
+    authMode: "bearer",
+  });
+  t.after(() => factory.setProviderSecretCache("deepseek", null));
+
+  const overridden = await factory.resolveLLMClientOptions("deepseek", {
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+    requestProtocol: "auto",
+  });
+  assert.equal(overridden.requestProtocol, "anthropic");
+
+  const defaultFromUrl = await factory.resolveLLMClientOptions("deepseek", {
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+  });
+  assert.equal(defaultFromUrl.requestProtocol, "anthropic");
+});
+
+test("connectivity detects mismatch for openai_responses on /anthropic URLs and prefers saved anthropic on auto", async (t) => {
+  const seen = [];
+  t.mock.method(factory, "resolveLLMClientOptions", async (provider, options) => ({
+    provider,
+    model: options.model,
+    baseURL: options.baseURL,
+    requestProtocol: options.requestProtocol,
+  }));
+  t.mock.method(factory, "getLLM", async (_provider, options) => ({
+    stream: async function* () {
+      seen.push(options.requestProtocol);
+      if (options.requestProtocol !== "anthropic") {
+        throw Object.assign(new Error("404 Not Found"), { status: 404 });
+      }
+      yield { content: "ok" };
+    },
+  }));
+
+  const responsesMismatch = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+    requestProtocol: "openai_responses",
+    probeMode: "plain",
+  });
+  assert.equal(responsesMismatch.ok, true);
+  assert.equal(responsesMismatch.protocolMismatch, true);
+  assert.equal(responsesMismatch.recommendedProtocol, "anthropic");
+  assert.deepEqual(seen, ["openai_responses", "anthropic"]);
+
+  seen.length = 0;
+  const origFindUnique = prisma.appSetting.findUnique;
+  prisma.appSetting.findUnique = async ({ where }) => where.key === "provider.requestProtocol.deepseek"
+    ? { key: where.key, value: "anthropic" }
+    : null;
+  t.after(() => { prisma.appSetting.findUnique = origFindUnique; });
+
+  const autoSaved = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    requestProtocol: "auto",
+    probeMode: "plain",
+  });
+  assert.equal(autoSaved.ok, true);
+  assert.equal(autoSaved.requestProtocol, "anthropic");
+  assert.deepEqual(seen, ["anthropic"]);
+});
+
+test("anthropicClient handles uppercase /V1 URLs and preserves SSE error type/code", async () => {
+  const originalFetch = global.fetch;
+  const requestedUrls = [];
+  try {
+    global.fetch = async (url) => {
+      requestedUrls.push(String(url));
+      return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const llm = createAnthropicLLM({
+      model: "deepseek-chat",
+      baseURL: "https://api.deepseek.com/anthropic/V1",
+      temperature: 0.2,
+      provider: "deepseek",
+      builtIn: true,
+      authMode: "bearer",
+    });
+    await llm.invoke([new HumanMessage("hi")]);
+    assert.equal(requestedUrls[0], "https://api.deepseek.com/anthropic/V1/messages");
+
+    global.fetch = async () => sseResponse([
+      { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+    ]);
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of await llm.stream([new HumanMessage("hi")])) {
+          // consume
+        }
+      },
+      (error) => {
+        assert.equal(error.code, "authentication_error");
+        assert.equal(error.type, "authentication_error");
+        assert.equal(explainModelError(error)?.code, "model_authentication_failed");
+        return true;
+      },
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("GET /settings/model-compat/:provider and POST /llm/model-routes/preflight report prompt_only/prompt_json for anthropic", async (t) => {
+  const auth = require("../dist/middleware/auth");
+  t.mock.method(auth, "authMiddleware", (_req, _res, next) => next());
+  const { errorHandler } = require("../dist/middleware/errorHandler");
+  const { registerModelCompatibilityRoutes } = require("../dist/llm/compatibility/http");
+  const llmRouter = require("../dist/routes/llm").default;
+  const input = {
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+  };
+  await compat.saveCapability(input, {
+    ...compat.builtinCapability(input),
+    source: "probed",
+    structuredModes: ["json_object", "tool_calling", "prompt_only"],
+    failedModes: [],
+  });
+  factory.setProviderSecretCache("deepseek", {
+    key: "fixture-key",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+    requestProtocol: "anthropic",
+    authMode: "bearer",
+  });
+  const origApiKeyFindUnique = prisma.aPIKey.findUnique;
+  prisma.aPIKey.findUnique = async () => ({
+    provider: "deepseek",
+    baseURL: "https://api.deepseek.com/anthropic",
+    authMode: "bearer",
+    isActive: true,
+  });
+  t.after(() => {
+    factory.setProviderSecretCache("deepseek", null);
+    prisma.aPIKey.findUnique = origApiKeyFindUnique;
+  });
+
+  const compatRouter = express.Router();
+  registerModelCompatibilityRoutes(compatRouter);
+  const app = express();
+  app.use(express.json());
+  app.use("/settings", compatRouter);
+  app.use("/llm", llmRouter);
+  app.use(errorHandler);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const compatRes = await fetch(`http://127.0.0.1:${server.address().port}/settings/model-compat/deepseek`);
+  assert.equal(compatRes.status, 200);
+  const compatBody = await compatRes.json();
+  assert.deepEqual(compatBody.data.profile.structuredModes, ["prompt_only"]);
+  assert.deepEqual(compatBody.data.profile.failedModes, []);
+
+  const preflightRes = await fetch(`http://127.0.0.1:${server.address().port}/llm/model-routes/preflight`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      taskType: "planner",
+      provider: "deepseek",
+      model: "deepseek-chat",
+      baseURL: "https://api.deepseek.com/anthropic",
+      requestProtocol: "anthropic",
+      structuredResponseFormat: "json_schema",
+    }),
+  });
+  assert.equal(preflightRes.status, 200);
+  const preflightBody = await preflightRes.json();
+  assert.equal(preflightBody.data.compatibility.capabilities.structuredOutput.preferredStrategy, "prompt_json");
+  assert.equal(preflightBody.data.compatibility.capabilities.structuredOutput.jsonSchema, "unsupported");
+  assert.equal(preflightBody.data.compatibility.compatible, false);
+  assert.equal(preflightBody.data.effectiveSummary.requestProtocol, "anthropic");
+});

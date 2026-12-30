@@ -17,6 +17,7 @@ interface GetProviderModelsOptions {
   apiKey?: string;
   baseURL?: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
   forceRefresh?: boolean;
   isolated?: boolean;
   allowAnonymous?: boolean;
@@ -327,7 +328,7 @@ export async function getProviderModels(
   }
 
   try {
-    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode);
+    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode, options.requestProtocol);
     if (options.isolated) return models;
     return models.length > 0 ? setCachedModels(provider, models, options.baseURL) : fallback;
   } catch {

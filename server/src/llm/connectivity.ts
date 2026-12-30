@@ -2,7 +2,14 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { formatModelError } from "@ai-novel/shared/errors";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
-import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
+import {
+  isLikelyAnthropicBaseUrl,
+  type LLMProvider,
+  type ProviderAuthMode,
+  type ProviderRequestProtocol,
+  type ReasoningEffort,
+} from "@ai-novel/shared/types/llm";
+export { isLikelyAnthropicBaseUrl };
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -120,25 +127,20 @@ function toErrorMessage(
   return hint ? `${hint}（原始错误：${base}）` : base;
 }
 
-export function isLikelyAnthropicBaseUrl(baseURL?: string): boolean {
-  if (!baseURL || !URL.canParse(baseURL)) {
-    return false;
-  }
-  const pathname = new URL(baseURL).pathname.replace(/\/+$/u, "");
-  return /\/anthropic(?:\/v1(?:\/messages)?)?$/i.test(pathname) || /\/messages$/i.test(pathname);
-}
-
 function getProtocolCandidates(
   preferred?: ModelRouteRequestProtocol,
   baseURL?: string,
+  savedProtocol?: ProviderRequestProtocol,
 ): ProviderRequestProtocol[] {
   if (preferred === "openai_responses") {
-    return ["openai_responses"];
+    return isLikelyAnthropicBaseUrl(baseURL)
+      ? ["openai_responses", "anthropic"]
+      : ["openai_responses"];
   }
   if (preferred === "openai_compatible" || preferred === "anthropic") {
     return [preferred, preferred === "anthropic" ? "openai_compatible" : "anthropic"];
   }
-  return isLikelyAnthropicBaseUrl(baseURL)
+  return isLikelyAnthropicBaseUrl(baseURL) || (!baseURL && savedProtocol === "anthropic")
     ? ["anthropic", "openai_compatible"]
     : ["openai_compatible", "anthropic"];
 }
@@ -433,9 +435,10 @@ async function testConnection(input: {
   const probeMode = input.probeMode ?? "both";
   let plain: LLMConnectivityStatus | null = null;
   let structured: LLMConnectivityStatus | null = null;
+  const savedProtocol = await getProviderRequestProtocol(input.provider, input.baseURL).catch(() => undefined);
   const effectivePreferred = input.requestProtocol && input.requestProtocol !== "auto"
     ? input.requestProtocol
-    : (await getProviderRequestProtocol(input.provider).catch(() => undefined)) ?? input.requestProtocol;
+    : savedProtocol ?? input.requestProtocol;
   const configuredProtocol: ProviderRequestProtocol | null = input.requestProtocol === "auto"
     ? null
     : effectivePreferred === "openai_compatible" || effectivePreferred === "openai_responses" || effectivePreferred === "anthropic"
@@ -444,6 +447,7 @@ async function testConnection(input: {
   const protocolCandidates = getProtocolCandidates(
     input.requestProtocol === "auto" ? "auto" : effectivePreferred,
     input.baseURL,
+    savedProtocol,
   );
   let configuredPlainError: string | null = null;
   let configuredStructuredError: string | null = null;
@@ -483,8 +487,7 @@ async function testConnection(input: {
         }
         if (
           structuredCandidates.length > 1
-          && configuredProtocol
-          && requestProtocol === configuredProtocol
+          && requestProtocol === structuredCandidates[0]
           && result.structured?.error
           && /（404）|\b404\b|model_endpoint_not_found/i.test(result.structured.error)
         ) {

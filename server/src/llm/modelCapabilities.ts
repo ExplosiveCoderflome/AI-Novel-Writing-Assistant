@@ -24,6 +24,7 @@ export interface ModelCapabilityQuery {
   provider: LLMProvider;
   model?: string;
   baseURL?: string;
+  requestProtocol?: ProviderRequestProtocol | "auto";
 }
 
 export type ModelCapabilityAdapter = (
@@ -262,9 +263,10 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
     provider: query.provider,
     model,
     baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
     executionMode: "structured",
   });
-  const jsonCap = getJsonCapability(query.provider, model, query.baseURL);
+  const jsonCap = getJsonCapability(query.provider, model, query.baseURL, query.requestProtocol);
   const catalog = buildKnownCloudCatalog(query.provider, normalizedModel);
 
   const base: Omit<ModelCapabilities, "unknownFields"> = {
@@ -306,6 +308,7 @@ export function checkModelRouteCompatibility(input: {
   provider: LLMProvider;
   model?: string;
   baseURL?: string;
+  requestProtocol?: ProviderRequestProtocol | "auto";
   requirements: ModelCapabilityRequirement;
 }): ModelRouteCompatibilityCheckResult {
   const capabilities = resolveModelCapabilities(input);
@@ -448,6 +451,7 @@ export function buildEffectiveModelConfigSummary(input: {
     provider: input.provider,
     model: input.model,
     baseURL: input.baseURL,
+    requestProtocol: input.requestProtocol,
   });
 
   let budgetSource: EffectiveModelConfigSummary["budgetSource"] = "unknown";
@@ -575,6 +579,7 @@ export function filterCompatibleFallbackCandidates<
       provider: candidate.provider,
       model: candidate.model,
       baseURL: candidate.baseURL,
+      requestProtocol: candidate.requestProtocol,
       requirements,
     });
     if (!preflight.compatible) {

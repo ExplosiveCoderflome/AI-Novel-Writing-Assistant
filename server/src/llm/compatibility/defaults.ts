@@ -64,6 +64,9 @@ export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile 
   } else if (input.provider === "grok" || /api\.x\.ai$/.test(host)) {
     family = "grok"; structuredModes = ["json_object", "tool_calling", "prompt_only"];
   }
+  if (input.requestProtocol === "anthropic") {
+    structuredModes = ["prompt_only"];
+  }
   return { family, structuredModes, failedModes: [], thinkingToggle: { supported: control !== "none", control, effort },
     reasoningField, ...(reasoningRequired ? {reasoningRequired} : {}), source: "builtin_default", updatedAt: "1970-01-01T00:00:00.000Z" };
 }
