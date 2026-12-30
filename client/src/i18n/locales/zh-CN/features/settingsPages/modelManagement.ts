@@ -112,7 +112,8 @@ export default {
     "missingApiKeyHint": "当前厂商（{{provider}}）尚未配置 API Key，请前往“模型与厂商”补充配置，或切换为已配置的厂商。",
     "missingBaseUrlHint": "当前厂商（{{provider}}）尚未配置 API 地址，请前往“模型与厂商”补充配置。",
     "summaryLine": "协议 {{protocol}} · 鉴权 {{authMode}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
-    "summaryLineWithContext": "协议 {{protocol}} · 鉴权 {{authMode}} · 上下文 {{contextWindow}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "summaryLineWithContext": "协议 {{protocol}} · 鉴权 {{authMode}} · 上下文 {{contextWindow}} · 模型最大输出 {{modelMaxOutput}} · 本次输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "modelMaxOutputUnknown": "未配置",
     "maxTokensDefault": "跟随厂商默认",
     "contextWindowUnknown": "未配置",
     "fallbackOn": "已启用（{{target}}）",
@@ -136,6 +137,7 @@ export default {
     "budgetSources": {
       "explicit_request": "本次指定",
       "saved_task_route": "任务路由配置",
+      "task_default": "任务默认额度",
       "model_default": "模型默认能力",
       "provider_default": "服务商默认上限",
       "endpoint_cap": "受模型最大输出限制",

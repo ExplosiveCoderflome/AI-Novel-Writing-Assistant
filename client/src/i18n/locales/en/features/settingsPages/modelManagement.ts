@@ -116,7 +116,8 @@ export default {
     "missingApiKeyHint": "{{provider}} does not have an API key configured yet. Add one in Models & Providers or switch to a configured provider.",
     "missingBaseUrlHint": "{{provider}} does not have an API URL configured yet. Add one in Models & Providers.",
     "summaryLine": "Protocol {{protocol}} · Auth {{authMode}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
-    "summaryLineWithContext": "Protocol {{protocol}} · Auth {{authMode}} · Context {{contextWindow}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "summaryLineWithContext": "Protocol {{protocol}} · Auth {{authMode}} · Context {{contextWindow}} · Model max output {{modelMaxOutput}} · Effective output {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "modelMaxOutputUnknown": "Not set",
     "maxTokensDefault": "Provider default",
     "contextWindowUnknown": "Not set",
     "fallbackOn": "Enabled ({{target}})",
@@ -140,6 +141,7 @@ export default {
     "budgetSources": {
       "explicit_request": "Explicit request",
       "saved_task_route": "Task route",
+      "task_default": "Task default allowance",
       "model_default": "Model default",
       "provider_default": "Provider default",
       "endpoint_cap": "Model max output cap",

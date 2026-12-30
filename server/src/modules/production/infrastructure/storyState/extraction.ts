@@ -10,6 +10,14 @@ export class ProductionContextBudgetError extends Error {
     this.name = "ProductionContextBudgetError";
   }
 }
+export interface ArtifactPromptTargetBudget {
+  provider: string;
+  model: string;
+  contextWindow: number | null;
+  outputTokens: number;
+  inputTokenCount?: number;
+}
+
 export interface ArtifactPromptDescription {
   identity: string;
   promptVersion: string;
@@ -20,6 +28,39 @@ export interface ArtifactPromptDescription {
   requestOutputTokens?: number;
   contextWindow: number | null;
   renderedInput: string;
+  /** Per-target verified budgets so multi-target primary+fallback runs are never cross-combined. */
+  targetBudgets?: ArtifactPromptTargetBudget[];
+}
+
+/**
+ * Evaluates context budget for every executable target independently when `targetBudgets` is present,
+ * falling back to single-target `contextWindow`/`outputTokens` for legacy descriptions.
+ */
+export function checkArtifactPromptContextBudget(
+  description: ArtifactPromptDescription,
+  safetyTokens = 1024,
+): { ok: true } | { ok: false; failedTarget: ArtifactPromptTargetBudget } {
+  const targets: ArtifactPromptTargetBudget[] = description.targetBudgets && description.targetBudgets.length > 0
+    ? description.targetBudgets
+    : [{
+      provider: description.provider,
+      model: description.model,
+      contextWindow: description.contextWindow,
+      outputTokens: description.outputTokens,
+    }];
+  for (const target of targets) {
+    const budget = checkContextBudget({
+      input: description.renderedInput,
+      inputTokenCount: target.inputTokenCount,
+      contextWindow: target.contextWindow,
+      outputTokens: target.outputTokens,
+      safetyTokens,
+    });
+    if (!budget.ok) {
+      return { ok: false, failedTarget: target };
+    }
+  }
+  return { ok: true };
 }
 export interface ArtifactExtractionDependencies {
   /** Read-only source facades; failures propagate instead of silently becoming empty facts. */
@@ -50,9 +91,12 @@ export function createArtifactExtractionPort(deps: ArtifactExtractionDependencie
       const input: ChapterArtifactDeltaPromptInput = { ...source, chapterOrder: context.run.progress.unit.order,
         chapterContent: context.content, locationTrackingEnabled: characterState, characterCandidateResolutionEnabled: characterState };
       const description = await deps.describePrompt(input);
-      const budget = checkContextBudget({ input: description.renderedInput, contextWindow: description.contextWindow,
-        outputTokens: description.outputTokens, safetyTokens: 1024 });
-      if (!budget.ok) throw new ProductionContextBudgetError();
+      const budget = checkArtifactPromptContextBudget(description, 1024);
+      if (!budget.ok) {
+        throw new ProductionContextBudgetError(
+          `模型 ${budget.failedTarget.provider}/${budget.failedTarget.model} 上下文预算不足（窗口 ${budget.failedTarget.contextWindow ?? "未知"}，输出上限 ${budget.failedTarget.outputTokens}，安全预留 1024）。`,
+        );
+      }
       const inputFingerprint = descriptionIdentity(input, description);
       return { inputFingerprint, outputTokens: description.outputTokens,
         input: { promptInput: cloneProductionData(input) as unknown as ProductionJson,

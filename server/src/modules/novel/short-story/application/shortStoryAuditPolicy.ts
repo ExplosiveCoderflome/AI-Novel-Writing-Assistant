@@ -29,15 +29,13 @@ export function contextWindowForConfiguredModel(provider: string, model: string,
   return match?.contextWindow ?? null;
 }
 
-/** Reads an explicitly configured context window from PRODUCTION_KERNEL_MODEL_WINDOWS or user-saved per-model maxContext. */
+/** Reads an explicitly configured context window (user-saved per-model maxContext > PRODUCTION_KERNEL_MODEL_WINDOWS). */
 export async function resolveShortStoryConfiguredContextWindow(
   provider: string,
   model: string,
   rawWindows = process.env.PRODUCTION_KERNEL_MODEL_WINDOWS,
 ): Promise<number | null> {
-  const fromEnv = contextWindowForConfiguredModel(provider, model, rawWindows);
-  if (fromEnv !== null) return fromEnv;
-  return resolveConfiguredModelContextWindow(provider, model, { fresh: true });
+  return resolveConfiguredModelContextWindow(provider, model, { rawEnvWindows: rawWindows, fresh: true });
 }
 
 export const SHORT_STORY_AUDIT_OUTPUT_TOKENS = 5000;

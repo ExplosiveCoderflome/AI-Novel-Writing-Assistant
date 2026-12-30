@@ -11,7 +11,8 @@ export { readPreparationTimeline, assertPreparationTimeline, PreparationSourceRe
 export type { PreparationTimelineSource } from "./preparation/timeline";
 export { reconcileArtifacts } from "./storyState/reconciliation";
 export { createArtifactExtractionPort, ProductionContextBudgetError } from "./storyState/extraction";
-export type { ArtifactPromptDescription, ArtifactExtractionDependencies } from "./storyState/extraction";
+export { checkArtifactPromptContextBudget } from "./storyState/extraction";
+export type { ArtifactPromptDescription, ArtifactPromptTargetBudget, ArtifactExtractionDependencies } from "./storyState/extraction";
 export { createArtifactSourceReader } from "./storyState/sources";
 export type { ArtifactSourceFacades } from "./storyState/sources";
 export { runWithProductionRequestBudget } from "./modelScope";

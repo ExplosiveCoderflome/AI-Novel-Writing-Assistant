@@ -2,10 +2,10 @@ import { z } from "zod";
 import { timelineCheckResultSchema, extractedTimelineEventSchema, timelineHookDraftSchema } from "@ai-novel/shared/types/timeline";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { TimelineExtractorService, TimelineExtractorServiceInput, TimelineCheckerService } from "../../../timeline";
-import { canonicalProductionJson, checkContextBudget, cloneProductionData, type ProductionJson } from "../../common";
+import { canonicalProductionJson, cloneProductionData, type ProductionJson } from "../../common";
 import { hashProductionContent, InvalidProductionRequestError, ProductionSnapshotConflictError } from "../../application";
 import type { PreparedChapter } from "../stages";
-import type { ArtifactPromptDescription } from "./extraction";
+import { checkArtifactPromptContextBudget, type ArtifactPromptDescription } from "./extraction";
 import type { ArtifactConsumerPort, ArtifactReconciliationPorts } from "./consumerPorts";
 
 export const timelineArtifactOutputSchema = z.object({ contentHash: z.string(), timelineGate: z.object({
@@ -44,8 +44,9 @@ export function createTimelineArtifactPorts(deps: TimelineArtifactDependencies):
           provider: context.run.snapshots.model.provider as LLMProvider, model: context.run.snapshots.model.model, temperature: 0.2,
         };
         const description = await deps.describePrompt(request);
-        if (!checkContextBudget({ input: description.renderedInput, contextWindow: description.contextWindow,
-          outputTokens: description.outputTokens, safetyTokens: 1024 }).ok) throw new InvalidProductionRequestError("完整时间线上下文超出有效模型预算。");
+        if (!checkArtifactPromptContextBudget(description, 1024).ok) {
+          throw new InvalidProductionRequestError("完整时间线上下文超出有效模型预算。");
+        }
         return { inputFingerprint: fingerprint(request, description), outputTokens: description.outputTokens, input: wire(request) };
       },
       async invoke(context, prepared) {

@@ -46,6 +46,7 @@ import {
 import { attachLLMUsageTracking } from "./compatibility";
 import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext } from "../platform/llm/live/liveContext";
+import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
@@ -506,27 +507,19 @@ export async function resolveLLMClientOptions(
     && options.reasoningEnabled == null
     && explicitEffortOverride == null;
   const reasoningEnabled = !shouldForceDisableReasoning && !defaultStructuredThinkingOff && requestedReasoningEnabled;
-  resolvedMaxTokens ??= automaticMaxTokens;
-  const origin = options.budgetOrigin ?? {
-    requestedMaxTokens: options.maxTokens ?? null,
-    routeMaxTokens: routeMaxTokens ?? null,
-    automaticMaxTokens: options.maxTokens == null && routeMaxTokens == null ? resolvedMaxTokens ?? null : null,
-  };
   const frozenMaxTokens = resolveScopedTaskOutputTokens(resolvedProvider, model, resolvedModelRoute ?? options.taskType, undefined);
   const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({ demo: Boolean(demo), requestProtocol, frozenMaxTokens });
-  const automaticTextBudget = origin.automaticMaxTokens
-    ?? (origin.requestedMaxTokens == null && resolvedModelRoute === "writer" ? origin.routeMaxTokens : null);
-  const reasoningReserveTokens = capability.reasoningRequired && automaticTextBudget != null && frozenMaxTokens == null
-    ? DEFAULT_MODEL_OUTPUT_TOKENS / 2 : 0;
-  let effectiveMaxTokens = frozenMaxTokens ?? Math.max(resolvedMaxTokens, (automaticTextBudget ?? 0) + reasoningReserveTokens);
-  let source: LlmOutputBudgetTrace["source"] = frozenMaxTokens != null ? "frozen"
-    : origin.requestedMaxTokens != null ? "task" : origin.routeMaxTokens != null ? "route" : "automatic";
-  if (capability.maxOutputTokens != null) {
-    const beforeEndpoint = frozenMaxTokens ?? origin.requestedMaxTokens ?? origin.routeMaxTokens
-      ?? (automaticTextBudget == null ? effectiveMaxTokens : automaticTextBudget + reasoningReserveTokens);
-    effectiveMaxTokens = Math.min(effectiveMaxTokens, capability.maxOutputTokens);
-    if (beforeEndpoint > capability.maxOutputTokens) source = "endpoint";
-  }
+  const outputBudget = computeEffectiveOutputBudget({
+    requestedMaxTokens: options.maxTokens ?? null,
+    routeMaxTokens: routeMaxTokens ?? null,
+    automaticMaxTokens: options.automaticMaxTokens ?? resolvedMaxTokens ?? automaticMaxTokens,
+    budgetOrigin: options.budgetOrigin,
+    frozenMaxTokens,
+    endpointMaxTokens: capability.maxOutputTokens ?? null,
+    reasoningRequired: capability.reasoningRequired === true,
+    resolvedModelRoute: resolvedModelRoute ?? null,
+    providerSetsLimit,
+  });
   const baseModelKwargs = options.modelKwargs ?? {};
   const reasoningBehavior = resolveProviderReasoningBehavior({
     provider: capabilityProvider,
@@ -563,17 +556,8 @@ export async function resolveLLMClientOptions(
     apiKey,
     baseURL,
     authMode,
-    maxTokens: providerSetsLimit ? undefined : effectiveMaxTokens,
-    budgetTrace: {
-      ...origin,
-      source: providerSetsLimit ? "provider" : source,
-      endpointMaxTokens: capability.maxOutputTokens ?? null,
-      frozenMaxTokens: frozenMaxTokens ?? null,
-      structuredMaxTokens: null,
-      ...(!providerSetsLimit && reasoningReserveTokens > 0 ? {reasoningReserveTokens: Math.min(reasoningReserveTokens,
-        Math.max(0, effectiveMaxTokens - (automaticTextBudget ?? 0)))} : {}),
-      finalMaxTokens: providerSetsLimit ? null : effectiveMaxTokens,
-    },
+    maxTokens: outputBudget.maxTokens,
+    budgetTrace: outputBudget.budgetTrace,
     timeoutMs,
     concurrencyLimit,
     requestIntervalMs,

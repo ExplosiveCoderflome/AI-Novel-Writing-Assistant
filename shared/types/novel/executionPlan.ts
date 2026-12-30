@@ -84,6 +84,7 @@ export interface EffectiveModelConfigSummary {
   budgetSource:
     | "explicit_request"
     | "saved_task_route"
+    | "task_default"
     | "model_default"
     | "provider_default"
     | "endpoint_cap"

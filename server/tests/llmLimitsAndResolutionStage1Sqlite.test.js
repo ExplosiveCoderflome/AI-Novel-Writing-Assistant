@@ -18,9 +18,16 @@ const { saveRouteFallbackSettings } = require("../dist/llm/routeFallbackSettings
 const { saveUseProviderDefaultOutputLimit } = require("../dist/platform/llm/execution");
 const { saveLLMSelectionSettings, getLLMSelectionSettings } = require("../dist/services/settings/LLMSelectionSettingsService");
 const { createKernelPromptPreparer, captureKernelModelPolicy, createKernelFrozenModelPolicy } = require("../dist/app/director/productionKernel");
-const { buildKernelPatchPromptRequest } = require("../dist/modules/production");
+const {
+  buildKernelPatchPromptRequest,
+  checkArtifactPromptContextBudget,
+  createArtifactExtractionPort,
+  createPayoffExtractionPort,
+  createTimelineArtifactPorts,
+} = require("../dist/modules/production");
 const { patchInput } = require("./production/prompts/nativeFixture.cjs");
 const { resolveShortStoryConfiguredContextWindow } = require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy");
+const { resolveConfiguredModelContextWindow } = require("../dist/llm/effectiveModelConfig");
 
 test.mock.method(auth, "authMiddleware", (_req, _res, next) => next());
 
@@ -225,6 +232,20 @@ test("Stage 1B: 128K output works when explicitly requested without inflating or
   });
   assert.equal(normalTask.maxTokens, 16_384);
   assert.equal(normalTask.budgetTrace.source, "automatic");
+
+  // 3b. P0-2 regression: preflight with blank route maxTokens MUST match runtime (16,384 task_default),
+  // NOT report model capability ceiling 128,000 as effective task output!
+  const highCapPreflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "custom_highcap",
+    model: "ultra-1m",
+    maxTokens: null,
+  });
+  assert.equal(highCapPreflight.effectiveSummary.effectiveMaxTokens, normalTask.maxTokens);
+  assert.equal(highCapPreflight.effectiveSummary.effectiveMaxTokens, 16_384);
+  assert.equal(highCapPreflight.effectiveSummary.budgetSource, "task_default");
+  assert.equal(highCapPreflight.effectiveSummary.maxOutputTokens, 128_000);
+  assert.equal(highCapPreflight.effectiveSummary.contextWindow, 1_000_000);
 
   // 4. Capabilities on custom relay reflect user_override instead of unknown
   const caps = resolveModelCapabilities(identity);
@@ -438,6 +459,96 @@ test("Stage 1C-2: director preflight evaluates primary (131K/16K) and fallback (
 
   const prepared = await preparer.prepare(request);
   assert.ok(prepared.description.identity);
+  assert.ok(Array.isArray(prepared.description.targetBudgets) && prepared.description.targetBudgets.length >= 2);
+  // P0-3 regression: downstream chapter extraction, payoff extraction, and timeline extraction
+  // MUST NOT falsely reject multi-target primary(131K/16K)+fallback(32K/4K) descriptions!
+  assert.equal(checkArtifactPromptContextBudget(prepared.description, 1024).ok, true);
+
+  const chapterExtractPort = createArtifactExtractionPort({
+    read: async () => ({
+      novelTitle: "测试书",
+      chapterTitle: "第1章",
+      characterNames: [],
+      worldRules: [],
+      recentSummaries: [],
+      previousCharacterStates: [],
+      previousLocations: [],
+      previousFactions: [],
+    }),
+    describePrompt: async () => prepared.description,
+    invokePrompt: async () => ({ output: {} }),
+  });
+  const extractedPrepared = await chapterExtractPort.prepare({
+    content: "章节正文",
+    contentHash: "hash-1",
+    run: {
+      progress: { unit: { novelId: "n1", chapterId: "c1", order: 1 } },
+      snapshots: {
+        profile: { capabilities: [] },
+        model: { provider: "openai", model: "primary-131k", configVersion: "v1" },
+      },
+      artifacts: {},
+    },
+  });
+  assert.ok(extractedPrepared.inputFingerprint);
+
+  const payoffPort = createPayoffExtractionPort({
+    read: async () => ({
+      novelTitle: "测试书",
+      chapterOrder: 1,
+      chapterTitle: "第1章",
+      chapterContent: "章节正文",
+      existingPayoffs: [],
+    }),
+    describePrompt: async () => prepared.description,
+    invokePrompt: async () => ({ output: {} }),
+  });
+  const payoffPrepared = await payoffPort.prepare({
+    content: "章节正文",
+    contentHash: "hash-1",
+    run: {
+      progress: { unit: { novelId: "n1", chapterId: "c1", order: 1 } },
+      snapshots: { profile: { capabilities: [] }, model: { provider: "openai", model: "primary-131k" } },
+      artifacts: {},
+    },
+  });
+  assert.ok(payoffPrepared.inputFingerprint);
+
+  const timelinePorts = createTimelineArtifactPorts({
+    extractor: { extractFromChapter: async () => ({}), normalizeEvents: () => [], normalizeHooks: () => [] },
+    checker: { checkChapter: () => ({ passed: true, violations: [] }) },
+    consumer: { apply: async () => {} },
+    describePrompt: async () => prepared.description,
+  });
+  const timelinePrepared = await timelinePorts.extraction.prepare({
+    content: "章节正文",
+    contentHash: "hash-1",
+    run: {
+      progress: { unit: { novelId: "n1", chapterId: "c1", order: 1 } },
+      snapshots: { profile: { capabilities: [] }, model: { provider: "openai", model: "primary-131k" } },
+      artifacts: {
+        prepared: {
+          novelTitle: "测试书",
+          chapterTitle: "第1章",
+          contextPackage: {
+            chapter: { expectation: "推进主线" },
+            timelineContext: { events: [] },
+          },
+        },
+      },
+    },
+  });
+  assert.ok(timelinePrepared.inputFingerprint);
+
+  // Real overflow on fallback inside downstream extraction MUST still reject!
+  const overflowDescription = {
+    ...prepared.description,
+    targetBudgets: [
+      { provider: "openai", model: "primary-131k", contextWindow: 131_072, outputTokens: 16_384, inputTokenCount: 24_406 },
+      { provider: "openai", model: "fallback-32k", contextWindow: 10_000, outputTokens: 4_096, inputTokenCount: 24_406 },
+    ],
+  };
+  assert.equal(checkArtifactPromptContextBudget(overflowDescription, 1024).ok, false);
 
   // Real overflow on fallback (window = 10,000 < 20,000 + 4,096 + 1,024) MUST still reject with clear target identity!
   const tightPreparer = createKernelPromptPreparer({
@@ -500,6 +611,28 @@ test("Stage 1C-3 & 1C-4: unified configured maxContext feeds director/short-stor
   // 1. Short-story unified window reads user-saved DB maxContext without env var
   const shortStoryWin = await resolveShortStoryConfiguredContextWindow("custom_worker_sync", "ws-model");
   assert.equal(shortStoryWin, 200_000);
+
+  // 1b. P1-4 regression: user-saved maxContext (1,000,000) MUST take precedence over legacy env PRODUCTION_KERNEL_MODEL_WINDOWS (32,768),
+  // and resetting user maxContext to null falls back to env (32,768)!
+  process.env.PRODUCTION_KERNEL_MODEL_WINDOWS = JSON.stringify([
+    { provider: "custom_worker_sync", model: "ws-model", contextWindow: 32_768 },
+  ]);
+  await compat.saveCapacityOverride(identity, { maxContext: 1_000_000 });
+  const preflightOverEnv = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "custom_worker_sync",
+    model: "ws-model",
+  });
+  assert.equal(preflightOverEnv.effectiveSummary.contextWindow, 1_000_000);
+  assert.equal(await resolveConfiguredModelContextWindow("custom_worker_sync", "ws-model", { fresh: true }), 1_000_000);
+  assert.equal(await resolveShortStoryConfiguredContextWindow("custom_worker_sync", "ws-model"), 1_000_000);
+
+  await compat.saveCapacityOverride(identity, { maxContext: null });
+  assert.equal(await resolveConfiguredModelContextWindow("custom_worker_sync", "ws-model", { fresh: true }), 32_768);
+  assert.equal(await resolveShortStoryConfiguredContextWindow("custom_worker_sync", "ws-model"), 32_768);
+
+  delete process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
+  await compat.saveCapacityOverride(identity, { maxContext: 200_000 });
 
   // 2. Director captureKernelModelPolicy reads user-saved DB maxContext without env var
   const contract = {

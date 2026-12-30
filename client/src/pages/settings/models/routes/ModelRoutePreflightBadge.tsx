@@ -192,11 +192,16 @@ export function ModelRoutePreflightBadge({
           </div>
 
           <p className="text-muted-foreground">
-            {summary.contextWindow != null
+            {summary.contextWindow != null || summary.maxOutputTokens != null
               ? t("modelManagement.routePreflight.summaryLineWithContext", {
                   protocol: formatPreflightProtocolLabel(summary.requestProtocol),
                   authMode: formatPreflightAuthModeLabel(summary.authMode),
-                  contextWindow: summary.contextWindow.toLocaleString(),
+                  contextWindow: summary.contextWindow != null
+                    ? summary.contextWindow.toLocaleString()
+                    : t("modelManagement.routePreflight.contextWindowUnknown"),
+                  modelMaxOutput: summary.maxOutputTokens != null
+                    ? summary.maxOutputTokens.toLocaleString()
+                    : t("modelManagement.routePreflight.modelMaxOutputUnknown"),
                   maxTokens: summary.effectiveMaxTokens != null
                     ? String(summary.effectiveMaxTokens)
                     : t("modelManagement.routePreflight.maxTokensDefault"),

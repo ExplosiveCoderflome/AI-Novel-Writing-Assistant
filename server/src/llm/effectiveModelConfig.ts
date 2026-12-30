@@ -23,8 +23,8 @@ import { loadCapability, storedCapacityOverride } from "./compatibility";
 import {
   buildEffectiveModelConfigSummary,
   checkModelRouteCompatibility,
-  resolveModelCapacitySummary,
 } from "./modelCapabilities";
+import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { normalizeTaskType } from "./modelRouter";
 import { getRouteFallbackChainForTask, getRouteFallbackSettings } from "./routeFallbackSettings";
 import { resolveStructuredFallbackPlan } from "./structuredFallbackPlan";
@@ -102,46 +102,23 @@ export async function resolveEffectiveModelRoutePreflight(
     },
   });
 
-  const capacity = resolveModelCapacitySummary({
-    provider: input.provider,
-    model: input.model,
-    baseURL: effectiveBaseUrl,
+  // Resolve effective output budget using the EXACT shared calculation as runtime `resolveLLMClientOptions`.
+  const routeTokens = typeof input.maxTokens === "number" && input.maxTokens > 0 ? input.maxTokens : null;
+  const outputBudget = computeEffectiveOutputBudget({
+    routeMaxTokens: routeTokens,
+    endpointMaxTokens: capability.maxOutputTokens ?? null,
+    reasoningRequired: capability.reasoningRequired === true,
+    resolvedModelRoute: normalizedTaskType,
+    providerSetsLimit,
   });
-
-  // Resolve effective output budget using the same precedence as `resolveLLMClientOptions`.
-  const endpointCap = capability.maxOutputTokens ?? null;
-  let budgetSourceOverride: EffectiveModelConfigSummary["budgetSource"] | undefined;
-  let effectiveMaxTokensOverride: number | null | undefined;
   let providerDefaultLimitNote: string | null = null;
-
   if (providerSetsLimit) {
-    budgetSourceOverride = "provider_default";
-    effectiveMaxTokensOverride = null;
     providerDefaultLimitNote = "provider_omitted_limit";
-  } else {
-    if (useProviderDefaultSetting && effectiveProtocol === "anthropic") {
-      providerDefaultLimitNote = "anthropic_requires_numeric_limit";
-    }
-    const routeTokens = typeof input.maxTokens === "number" && input.maxTokens > 0 ? input.maxTokens : null;
-    if (routeTokens !== null) {
-      if (endpointCap !== null && routeTokens > endpointCap) {
-        budgetSourceOverride = "endpoint_cap";
-        effectiveMaxTokensOverride = endpointCap;
-      } else {
-        budgetSourceOverride = "saved_task_route";
-        effectiveMaxTokensOverride = routeTokens;
-      }
-    } else if (endpointCap !== null) {
-      budgetSourceOverride = "endpoint_cap";
-      effectiveMaxTokensOverride = endpointCap;
-    } else if (capacity.maxOutputTokens.value !== null) {
-      budgetSourceOverride = "model_default";
-      effectiveMaxTokensOverride = capacity.maxOutputTokens.value;
-    } else {
-      budgetSourceOverride = "unknown";
-      effectiveMaxTokensOverride = null;
-    }
+  } else if (useProviderDefaultSetting && effectiveProtocol === "anthropic") {
+    providerDefaultLimitNote = "anthropic_requires_numeric_limit";
   }
+  const budgetSourceOverride = outputBudget.summaryBudgetSource;
+  const effectiveMaxTokensOverride = outputBudget.effectiveMaxTokens;
 
   // Resolve task-accurate fallback target:
   // Text tasks (`writer` / `chat`) use route fallback chain; structured tasks use structured fallback plan.
@@ -200,9 +177,9 @@ export async function resolveEffectiveModelRoutePreflight(
 }
 
 /**
- * Reads an explicitly configured context window from:
- * 1) explicit env snapshot (`PRODUCTION_KERNEL_MODEL_WINDOWS` or injected envReader)
- * 2) user-saved per-model `maxContext` override in AppSetting.
+ * Reads an explicitly configured context window with clear precedence:
+ * 1) user-saved per-model `maxContext` override in AppSetting (Settings UI takes effect immediately)
+ * 2) explicit env snapshot (`PRODUCTION_KERNEL_MODEL_WINDOWS` or injected envReader)
  * Never guesses a context window from a model family name.
  */
 export async function resolveConfiguredModelContextWindow(
@@ -216,31 +193,6 @@ export async function resolveConfiguredModelContextWindow(
   },
 ): Promise<number | null> {
   if (!provider.trim() || !model.trim()) return null;
-  if (options?.envReader) {
-    const fromEnv = await options.envReader(provider, model);
-    if (fromEnv !== null) return fromEnv;
-  } else {
-    const rawWindows = options?.rawEnvWindows ?? process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
-    if (rawWindows) {
-      try {
-        const rows = JSON.parse(rawWindows);
-        if (Array.isArray(rows)) {
-          const match = rows.find((row) => {
-            if (!row || typeof row !== "object") return false;
-            const value = row as { provider?: unknown; model?: unknown; contextWindow?: unknown };
-            return value.provider === provider
-              && value.model === model
-              && typeof value.contextWindow === "number"
-              && Number.isSafeInteger(value.contextWindow)
-              && value.contextWindow > 0;
-          }) as { contextWindow: number } | undefined;
-          if (match?.contextWindow) return match.contextWindow;
-        }
-      } catch {
-        // Malformed env falls through to explicit user-configured DB override.
-      }
-    }
-  }
 
   let resolvedBaseURL = options?.baseURL;
   if (resolvedBaseURL === undefined) {
@@ -270,5 +222,32 @@ export async function resolveConfiguredModelContextWindow(
       throw error;
     }
   }
+
+  if (options?.envReader) {
+    const fromEnv = await options.envReader(provider, model);
+    if (fromEnv !== null) return fromEnv;
+  } else {
+    const rawWindows = options?.rawEnvWindows ?? process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;
+    if (rawWindows) {
+      try {
+        const rows = JSON.parse(rawWindows);
+        if (Array.isArray(rows)) {
+          const match = rows.find((row) => {
+            if (!row || typeof row !== "object") return false;
+            const value = row as { provider?: unknown; model?: unknown; contextWindow?: unknown };
+            return value.provider === provider
+              && value.model === model
+              && typeof value.contextWindow === "number"
+              && Number.isSafeInteger(value.contextWindow)
+              && value.contextWindow > 0;
+          }) as { contextWindow: number } | undefined;
+          if (match?.contextWindow) return match.contextWindow;
+        }
+      } catch {
+        // Ignore malformed env value.
+      }
+    }
+  }
+
   return null;
 }

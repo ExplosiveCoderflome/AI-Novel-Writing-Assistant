@@ -894,52 +894,7 @@ export default function ModelRoutesPage() {
                       && !routeMap.has(taskType)
                       && !isDirty;
 
-                    const distinctRouteTargets = useMemo(() => {
-    const targets = new Map<string, { provider: string; model: string }>();
-    for (const taskType of taskTypes) {
-      const draft = getRouteDraft(taskType);
-      const p = draft.provider.trim();
-      const m = draft.model.trim();
-      if (p && m) {
-        targets.set(`${p}::${m}`, { provider: p, model: m });
-      }
-    }
-    return [...targets.values()];
-  }, [effectiveRouteMap, routeDrafts, routeMap, taskTypes]);
-
-  const effectiveRouteViewMode: RouteSetupViewMode = routeViewModeOverride
-    ?? (distinctRouteTargets.length <= 1 ? "unified" : "advanced");
-
-  const unifiedProvider = unifiedSelection?.provider
-    ?? distinctRouteTargets[0]?.provider
-    ?? defaultProvider;
-  const unifiedModel = unifiedSelection?.model
-    ?? distinctRouteTargets[0]?.model
-    ?? getPreferredModel(getProviderConfig(providerConfigs, unifiedProvider))
-    ?? defaultModel;
-  const unifiedModelOptions = useMemo(
-    () => getModelOptions(providerConfigs, unifiedProvider, unifiedModel),
-    [providerConfigs, unifiedProvider, unifiedModel],
-  );
-
-  const handleApplyUnifiedModel = () => {
-    const provider = unifiedProvider.trim();
-    const model = unifiedModel.trim();
-    if (!provider || !model || taskTypes.length === 0) return;
-    handleExecuteQuickSwitch({
-      targetTaskTypes: [...taskTypes],
-      provider,
-      primaryModel: model,
-      lightweightModel: "",
-      preserveTuning: true,
-      temperature: "",
-      maxTokens: "",
-      syncStructuredFallback: false,
-      saveImmediately: true,
-    });
-  };
-
-  return (
+                    return (
                       <ModelRouteRow
                         key={taskType}
                         taskType={taskType}
