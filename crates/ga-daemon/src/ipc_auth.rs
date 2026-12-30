@@ -67,8 +67,8 @@ pub fn verify_request_auth(
     if !is_loopback_host(host) {
         return Err((403, "non-loopback Host header rejected"));
     }
-    // Control room HTML shell is served directly on loopback; token is injected into the page.
-    if method == "GET" && (path == "/" || path == "/index.html") {
+    // Control room HTML shell & static panel script are served on loopback; token is injected into HTML.
+    if method == "GET" && (path == "/" || path == "/index.html" || path == "/web/v23_panels.js") {
         return Ok(());
     }
     if !is_loopback_origin(origin) {
@@ -102,6 +102,8 @@ mod tests {
         let tok = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
         assert!(verify_request_auth("GET", "/health", "127.0.0.1:18790", "", "", tok).is_ok());
         assert!(verify_request_auth("GET", "/", "127.0.0.1:18790", "", "", tok).is_ok());
+        assert!(verify_request_auth("GET", "/web/v23_panels.js", "127.0.0.1:18790", "", "", tok).is_ok());
+        assert!(verify_request_auth("GET", "/web/v23_panels.js", "evil.test:18790", "", "", tok).is_err());
         assert!(verify_request_auth("POST", "/autonomy/target", "evil.test:18790", "", tok, tok).is_err());
         assert!(verify_request_auth("POST", "/autonomy/target", "127.0.0.1:18790", "https://evil.test", tok, tok).is_err());
         assert!(verify_request_auth("POST", "/autonomy/target", "127.0.0.1:18790", "", "", tok).is_err());

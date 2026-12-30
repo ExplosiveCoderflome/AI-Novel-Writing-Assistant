@@ -136,6 +136,15 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             stream.write_all(resp.as_bytes())?;
             stream.flush()
         }
+        ("GET", "/web/v23_panels.js") => {
+            let js = include_str!("../../../web/v23_panels.js");
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{js}",
+                js.len()
+            );
+            stream.write_all(resp.as_bytes())?;
+            stream.flush()
+        }
         ("GET", "/quarantine") => {
             let items = state
                 .quarantine_items
