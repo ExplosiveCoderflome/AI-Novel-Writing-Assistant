@@ -1,6 +1,7 @@
 import type { Router } from "express";
 import { probeIfEnabled } from "../../llm/compatibility/probing";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
 import { llmProviderSchema } from "../../llm/providerSchema";
 import { validate } from "../../middleware/validate";
@@ -14,7 +15,7 @@ const llmSelectionSchema = z.object({
   provider: llmProviderSchema,
   model: z.string().trim().min(1, "模型名称不能为空。"),
   temperature: z.coerce.number().min(0).max(2).optional(),
-  maxTokens: z.coerce.number().int().min(256).max(32768).optional(),
+  maxTokens: z.coerce.number().int().min(256).max(MAX_MODEL_TOKEN_LIMIT).optional(),
 });
 
 export function registerLLMSelectionRoutes(router: Router): void {

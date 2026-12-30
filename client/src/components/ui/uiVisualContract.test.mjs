@@ -52,7 +52,6 @@ const LEGACY_RAW_SELECT_ALLOWLIST = new Set([
   "pages/promptWorkbench/creationFlow/atlas/AssetReader.tsx",
   "pages/promptWorkbench/creationFlow/atlas/PromptAtlas.tsx",
   "pages/settings/AutoDirectorIssuePolicyCard.tsx",
-  "pages/settings/components/ModelCompatibilitySection.tsx",
   "pages/settings/components/ProviderStatusCard.tsx",
 ]);
 

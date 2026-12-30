@@ -110,6 +110,16 @@ function createLiveBudgetController({
         actualTokens: 0,
         actualCost: 0,
         hasUnknownUsage: false,
+        attribution: {
+          providers: [],
+          models: [],
+          requestProtocols: [],
+          reasoningStates: [],
+          budgetSources: [],
+          effectiveMaxTokens: [],
+          retryCount: 0,
+          fallbackCount: 0,
+        },
       };
     }
     if (!state.promptsByArm[arm]) {
@@ -277,6 +287,32 @@ function createLiveBudgetController({
     bucket.estimatedTokens += estTotalTokens;
     bucket.estimatedCost = Number((bucket.estimatedCost + estCost).toFixed(8));
 
+    const requestProtocol = configuration?.requestProtocol ?? null;
+    const reasoningEnabled = typeof configuration?.reasoningEnabled === "boolean"
+      ? configuration.reasoningEnabled
+      : null;
+    const reasoningEffort = configuration?.reasoningEffort ?? null;
+    const effectiveMaxTokens = configuration?.maxTokens ?? null;
+    const budgetSource = configuration?.budgetTrace?.source ?? null;
+    const fallbackUsed = Boolean(configuration?.fallbackUsed);
+    const routeDegraded = Boolean(configuration?.routeDegraded);
+    const routeDegradedReason = configuration?.routeDegradedReason ?? null;
+
+    const pushUnique = (list, val) => {
+      if (val !== null && val !== undefined && !list.includes(val)) list.push(val);
+    };
+    pushUnique(bucket.attribution.providers, reqProvider);
+    pushUnique(bucket.attribution.models, reqModel);
+    pushUnique(bucket.attribution.requestProtocols, requestProtocol);
+    if (reasoningEnabled !== null) {
+      pushUnique(bucket.attribution.reasoningStates, reasoningEnabled ? (reasoningEffort ? `on:${reasoningEffort}` : "on") : "off");
+    }
+    pushUnique(bucket.attribution.budgetSources, budgetSource);
+    pushUnique(bucket.attribution.effectiveMaxTokens, effectiveMaxTokens === null ? "provider_default" : effectiveMaxTokens);
+    if (fallbackUsed) {
+      bucket.attribution.fallbackCount += 1;
+    }
+
     const serializedMessages = serializePromptInput(description?.input);
     state.promptsByArm[arm].push({
       requestId,
@@ -285,7 +321,14 @@ function createLiveBudgetController({
       promptVersion,
       provider: reqProvider,
       model: reqModel,
-      maxTokens: configuration?.maxTokens ?? null,
+      requestProtocol,
+      reasoningEnabled,
+      reasoningEffort,
+      maxTokens: effectiveMaxTokens,
+      budgetSource,
+      fallbackUsed,
+      routeDegraded,
+      routeDegradedReason,
       temperature: configuration?.temperature ?? null,
       estimatedInputTokens: estInputTokens,
       estimatedMaxOutputTokens: estMaxOutputTokens,
@@ -300,6 +343,14 @@ function createLiveBudgetController({
       promptVersion,
       provider: reqProvider,
       model: reqModel,
+      requestProtocol,
+      reasoningEnabled,
+      reasoningEffort,
+      effectiveMaxTokens,
+      budgetSource,
+      fallbackUsed,
+      routeDegraded,
+      routeDegradedReason,
       estInputTokens,
       estMaxOutputTokens,
       estTotalTokens,
@@ -320,6 +371,14 @@ function createLiveBudgetController({
       promptVersion,
       provider: reqProvider,
       model: reqModel,
+      requestProtocol,
+      reasoningEnabled,
+      reasoningEffort,
+      effectiveMaxTokens,
+      budgetSource,
+      fallbackUsed,
+      routeDegraded,
+      routeDegradedReason,
       estimatedInputTokens: estInputTokens,
       estimatedMaxOutputTokens: estMaxOutputTokens,
       estimatedTotalTokens: estTotalTokens,
@@ -360,6 +419,10 @@ function createLiveBudgetController({
       bucket.actualTokens += totalTokens;
       bucket.actualCost = Number((bucket.actualCost + actualCost).toFixed(8));
 
+      if (typeof record?.attemptNumber === "number" && record.attemptNumber > 1) {
+        bucket.attribution.retryCount += 1;
+      }
+
       // Reconcile reserved budget from conservative estimate to actual settled usage.
       if (req && !req.settled) {
         state.reservedTokensTotal = Math.max(0, state.reservedTokensTotal - req.estTotalTokens + totalTokens);
@@ -380,6 +443,13 @@ function createLiveBudgetController({
         promptId: req?.promptId || record?.promptId || null,
         provider: record?.provider || req?.provider || config.provider,
         model: record?.model || req?.model || config.model,
+        requestProtocol: record?.requestProtocol || req?.requestProtocol || null,
+        reasoningEnabled: req?.reasoningEnabled ?? null,
+        reasoningEffort: req?.reasoningEffort ?? null,
+        effectiveMaxTokens: req?.effectiveMaxTokens ?? null,
+        budgetSource: record?.budgetTrace?.source || req?.budgetSource || null,
+        attemptNumber: record?.attemptNumber ?? 1,
+        fallbackUsed: req?.fallbackUsed ?? false,
         status: record?.status || "completed",
         finishReason: record?.finishReason || null,
         durationMs: record?.durationMs ?? null,

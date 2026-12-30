@@ -1,7 +1,7 @@
 import { AppError } from "../middleware/errorHandler";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
-import { isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
+import { invalidateCapabilityCache, isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import {
@@ -46,6 +46,7 @@ import {
 import { attachLLMUsageTracking } from "./compatibility";
 import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext } from "../platform/llm/live/liveContext";
+import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
@@ -81,6 +82,8 @@ interface LLMOptions {
   routeDegradedReason?: string | null;
   primaryErrorSummary?: string | null;
   fallbackUsed?: boolean;
+  /** Force a fresh database read for provider secrets & capabilities (ignores non-pinned cache). */
+  fresh?: boolean;
 }
 
 export interface ProviderSecret {
@@ -125,11 +128,16 @@ export interface ResolvedLLMClientOptions {
   routeDegradedReason?: string | null;
   primaryErrorSummary?: string | null;
   fallbackUsed?: boolean;
+  /** Force a fresh database read for provider secrets & capabilities (ignores non-pinned cache). */
+  fresh?: boolean;
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
+const pinnedProviderSecrets = new Set<LLMProvider>();
 registerProviderProtocolChangeListener((provider) => {
-  providerSecrets.delete(provider);
+  if (!pinnedProviderSecrets.has(provider)) {
+    providerSecrets.delete(provider);
+  }
 });
 const RESOLVED_LLM_OPTIONS = Symbol("RESOLVED_LLM_OPTIONS");
 
@@ -249,9 +257,35 @@ export async function loadProviderApiKeys(): Promise<void> {
 export function setProviderSecretCache(provider: LLMProvider, secret: ProviderSecret | null): void {
   if (!secret) {
     providerSecrets.delete(provider);
+    pinnedProviderSecrets.delete(provider);
     return;
   }
   providerSecrets.set(provider, normalizeProviderSecret(secret));
+  pinnedProviderSecrets.add(provider);
+}
+
+/**
+ * Drops non-pinned in-memory provider secrets so multi-process workers observe
+ * recent database edits made by the API process without disturbing test stubs.
+ */
+export function invalidateProviderSecretCache(provider?: LLMProvider): void {
+  if (provider) {
+    if (!pinnedProviderSecrets.has(provider)) {
+      providerSecrets.delete(provider);
+    }
+    return;
+  }
+  for (const key of [...providerSecrets.keys()]) {
+    if (!pinnedProviderSecrets.has(key)) {
+      providerSecrets.delete(key);
+    }
+  }
+}
+
+export async function refreshRuntimeProviderSettings(): Promise<void> {
+  invalidateProviderSecretCache();
+  invalidateCapabilityCache();
+  await loadProviderApiKeys();
 }
 
 export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
@@ -277,9 +311,9 @@ export async function reloadProviderSecretCache(provider: LLMProvider): Promise<
   }));
 }
 
-async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSecret | undefined> {
+async function resolveProviderSecret(provider: LLMProvider, options?: { fresh?: boolean }): Promise<ProviderSecret | undefined> {
   const cached = providerSecrets.get(provider);
-  if (cached) {
+  if (cached && (!options?.fresh || pinnedProviderSecrets.has(provider))) {
     return cached;
   }
   try {
@@ -289,6 +323,9 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
       getProviderExplicitReasoningEffort(provider),
     ]);
     if (!secret || !secret.isActive) {
+      if (!pinnedProviderSecrets.has(provider)) {
+        providerSecrets.delete(provider);
+      }
       return undefined;
     }
     const value = toProviderSecret({
@@ -388,7 +425,7 @@ export async function resolveLLMClientOptions(
     }
   }
 
-  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider);
+  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
   const providerName = isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
@@ -423,7 +460,10 @@ export async function resolveLLMClientOptions(
   }
   const capabilityProvider = demo ? resolveDemoCapabilityProvider(capabilityBaseURL, resolvedProvider) : resolvedProvider;
 
-  const capability = await loadCapability({ provider: capabilityProvider, model, baseURL: capabilityBaseURL });
+  const capability = await loadCapability(
+    { provider: capabilityProvider, model, baseURL: capabilityBaseURL },
+    { fresh: options.fresh },
+  );
   const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
   const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
   const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
@@ -467,27 +507,20 @@ export async function resolveLLMClientOptions(
     && options.reasoningEnabled == null
     && explicitEffortOverride == null;
   const reasoningEnabled = !shouldForceDisableReasoning && !defaultStructuredThinkingOff && requestedReasoningEnabled;
-  resolvedMaxTokens ??= automaticMaxTokens;
-  const origin = options.budgetOrigin ?? {
-    requestedMaxTokens: options.maxTokens ?? null,
-    routeMaxTokens: routeMaxTokens ?? null,
-    automaticMaxTokens: options.maxTokens == null && routeMaxTokens == null ? resolvedMaxTokens ?? null : null,
-  };
   const frozenMaxTokens = resolveScopedTaskOutputTokens(resolvedProvider, model, resolvedModelRoute ?? options.taskType, undefined);
   const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({ demo: Boolean(demo), requestProtocol, frozenMaxTokens });
-  const automaticTextBudget = origin.automaticMaxTokens
-    ?? (origin.requestedMaxTokens == null && resolvedModelRoute === "writer" ? origin.routeMaxTokens : null);
-  const reasoningReserveTokens = capability.reasoningRequired && automaticTextBudget != null && frozenMaxTokens == null
-    ? DEFAULT_MODEL_OUTPUT_TOKENS / 2 : 0;
-  let effectiveMaxTokens = frozenMaxTokens ?? Math.max(resolvedMaxTokens, (automaticTextBudget ?? 0) + reasoningReserveTokens);
-  let source: LlmOutputBudgetTrace["source"] = frozenMaxTokens != null ? "frozen"
-    : origin.requestedMaxTokens != null ? "task" : origin.routeMaxTokens != null ? "route" : "automatic";
-  if (capability.maxOutputTokens != null) {
-    const beforeEndpoint = frozenMaxTokens ?? origin.requestedMaxTokens ?? origin.routeMaxTokens
-      ?? (automaticTextBudget == null ? effectiveMaxTokens : automaticTextBudget + reasoningReserveTokens);
-    effectiveMaxTokens = Math.min(effectiveMaxTokens, capability.maxOutputTokens);
-    if (beforeEndpoint > capability.maxOutputTokens) source = "endpoint";
-  }
+  const outputBudget = computeEffectiveOutputBudget({
+    requestedMaxTokens: options.maxTokens ?? null,
+    routeMaxTokens: routeMaxTokens ?? null,
+    fallbackBaseMaxTokens: resolvedMaxTokens ?? null,
+    automaticMaxTokens: options.automaticMaxTokens ?? null,
+    budgetOrigin: options.budgetOrigin,
+    frozenMaxTokens,
+    endpointMaxTokens: capability.maxOutputTokens ?? null,
+    reasoningRequired: capability.reasoningRequired === true,
+    resolvedModelRoute: resolvedModelRoute ?? null,
+    providerSetsLimit,
+  });
   const baseModelKwargs = options.modelKwargs ?? {};
   const reasoningBehavior = resolveProviderReasoningBehavior({
     provider: capabilityProvider,
@@ -524,17 +557,8 @@ export async function resolveLLMClientOptions(
     apiKey,
     baseURL,
     authMode,
-    maxTokens: providerSetsLimit ? undefined : effectiveMaxTokens,
-    budgetTrace: {
-      ...origin,
-      source: providerSetsLimit ? "provider" : source,
-      endpointMaxTokens: capability.maxOutputTokens ?? null,
-      frozenMaxTokens: frozenMaxTokens ?? null,
-      structuredMaxTokens: null,
-      ...(!providerSetsLimit && reasoningReserveTokens > 0 ? {reasoningReserveTokens: Math.min(reasoningReserveTokens,
-        Math.max(0, effectiveMaxTokens - (automaticTextBudget ?? 0)))} : {}),
-      finalMaxTokens: providerSetsLimit ? null : effectiveMaxTokens,
-    },
+    maxTokens: outputBudget.maxTokens,
+    budgetTrace: outputBudget.budgetTrace,
     timeoutMs,
     concurrencyLimit,
     requestIntervalMs,

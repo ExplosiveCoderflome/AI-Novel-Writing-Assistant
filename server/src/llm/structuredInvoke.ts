@@ -1,18 +1,14 @@
 import { createLlmLiveRetryMessage, LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
-import {
-  ProductionBudgetExceededError,
-  ProductionVersionConflictError,
-} from "../modules/production/common";
+import { isExecutionBudgetStopError } from "../platform/llm/execution";
 import { redactInvocationPayload } from "../platform/llm/usage";
 import { formatModelError } from "@ai-novel/shared/errors";
-import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/llm/cache";
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
 import { describeProviderDefaultTruncation, describeStructuredTransportFailure, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
 import type { ZodType } from "zod";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { HumanMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
 import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type { TaskType } from "./modelRouter";
@@ -20,9 +16,7 @@ import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import {
   createLLMFromResolvedOptions,
   resolveLLMClientOptions,
-  type ResolvedLLMClientOptions,
 } from "./factory";
-import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy } from "./modelRouter";
 import {
   buildStructuredAttemptClientOptions,
   buildStructuredFallbackTargetOptions,
@@ -41,12 +35,16 @@ import {
   StructuredOutputError,
   type StructuredFallbackErrorEntry,
   type StructuredOutputErrorCategory,
-  type StructuredOutputProfile,
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
 import { resolveStructuredFallbackPlan, type StructuredFallbackCandidate } from "./structuredFallbackPlan";
-import { classifyFallbackEligibility, isTerminalFallbackError } from "./fallbackEligibility";
+import {
+  classifyFallbackEligibility,
+  formatFallbackSwitchReason,
+  isTerminalFallbackError,
+  shouldSkipFallbackCandidate,
+} from "./fallbackEligibility";
 import { targetHealthRegistry } from "./targetHealthRegistry";
 import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext, runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
@@ -61,11 +59,21 @@ import {
   wrapStructuredInvokeError,
   type StructuredInvokeResult,
 } from "./structuredInvokeParser";
-import { toText } from "../services/novel/novelP0Utils";
+import {
+  buildInvokeMessages,
+  computeTransportRetryDelayMs,
+  formatLivePrompt,
+  normalizeTransportRetryCount,
+  resolveAttemptTarget,
+  waitForTransportRetry,
+  type StructuredAttemptTarget,
+} from "./structuredInvokeHelpers";
+import { toText } from "../platform/llm/textUtils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { ReasoningStreamCollector } from "./reasoning";
 import { claimModelRequest, currentModelRequestBudget } from "../platform/llm/retries";
-import { formatImageContentPart, redactInlineImageDataUrls } from "./debugLogging";
+
+export { formatLivePrompt } from "./structuredInvokeHelpers";
 
 export {
   parseStructuredLlmRawContentDetailed,
@@ -109,165 +117,6 @@ export interface StructuredInvokeInput<T> {
   repairGuidance?: string;
   promptMeta?: PromptInvocationMeta;
   disableFallbackModel?: boolean;
-}
-
-interface StructuredAttemptTarget {
-  provider: LLMProvider;
-  model: string;
-  apiKey?: string;
-  baseURL?: string;
-  authMode?: ProviderAuthMode;
-  temperature: number;
-  reasoningEnabled?: boolean;
-  reasoningEffort?: ReasoningEffort | null;
-  maxTokens?: number;
-  budgetTrace?: ResolvedLLMClientOptions["budgetTrace"];
-  profile: StructuredOutputProfile;
-  requestProtocol: ResolvedLLMClientOptions["requestProtocol"];
-  preferredStrategy: StructuredOutputStrategy | null;
-}
-
-const DEFAULT_TRANSPORT_RETRY_COUNT = 1;
-const MAX_TRANSPORT_RETRY_COUNT = 3;
-
-function normalizeTransportRetryCount(value: number | undefined): number {
-  if (!Number.isFinite(value)) {
-    return DEFAULT_TRANSPORT_RETRY_COUNT;
-  }
-  return Math.min(MAX_TRANSPORT_RETRY_COUNT, Math.max(0, Math.floor(value!)));
-}
-
-function computeTransportRetryDelayMs(retryAttempt: number, retryAfterMs?: number | null): number {
-  return retryAfterMs ?? Math.min(2_000, 500 * 2 ** (retryAttempt - 1));
-}
-
-function waitForTransportRetry(signal: AbortSignal | undefined, retryAttempt: number, retryAfterMs?: number | null): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(signal.reason ?? new Error("请求已取消。"));
-  }
-  const delayMs = computeTransportRetryDelayMs(retryAttempt, retryAfterMs);
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, delayMs);
-    const onAbort = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      reject(signal?.reason ?? new Error("请求已取消。"));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function buildInvokeMessages<T>(input: StructuredInvokeInput<T>): BaseMessage[] {
-  if (Array.isArray(input.messages) && input.messages.length > 0) {
-    const messages = [...input.messages];
-    const boundary = getPromptCacheBoundary(input.messages);
-    if (boundary) declarePromptCacheBoundary(messages, boundary);
-    return messages;
-  }
-  if (typeof input.systemPrompt === "string" && typeof input.userPrompt === "string") {
-    return [new SystemMessage(input.systemPrompt), new HumanMessage(input.userPrompt)];
-  }
-  throw new Error(`[${input.label}] missing prompt messages.`);
-}
-
-export function formatLivePrompt(messages: BaseMessage[]): string {
-  return messages.map((message, index) => {
-    const role = message._getType?.() ?? `message_${index + 1}`;
-    let content: string;
-    if (typeof message.content === "string") {
-      content = redactInlineImageDataUrls(message.content);
-    } else if (Array.isArray(message.content)) {
-      content = message.content.map((part) => {
-        if (typeof part === "string") return redactInlineImageDataUrls(part);
-        const imageSummary = formatImageContentPart(part);
-        if (imageSummary !== null) {
-          return imageSummary;
-        }
-        if (part && typeof part === "object") {
-          const candidate = part as { text?: unknown };
-          if (typeof candidate.text === "string") {
-            return redactInlineImageDataUrls(candidate.text);
-          }
-        }
-        return redactInlineImageDataUrls(JSON.stringify(part));
-      }).join("\n");
-    } else {
-      content = redactInlineImageDataUrls(JSON.stringify(message.content));
-    }
-    return `[${role}]\n${content}`;
-  }).join("\n\n");
-}
-
-async function resolveAttemptTarget(input: {
-  provider?: LLMProvider;
-  model?: string;
-  apiKey?: string;
-  baseURL?: string;
-  authMode?: ProviderAuthMode;
-  temperature?: number;
-  reasoningEnabled?: boolean;
-  reasoningEffort?: ReasoningEffort | null;
-  maxTokens?: number;
-  automaticMaxTokens?: number;
-  taskType?: TaskType;
-  requestProtocol?: ModelRouteRequestProtocol;
-  structuredStrategy?: StructuredOutputStrategy;
-}): Promise<StructuredAttemptTarget> {
-  // The route preference applies whenever the caller did not pick a strategy
-  // explicitly. An explicit provider/model must not hide it: callers such as
-  // the director always pass the launch identity, and the identity match below
-  // already confines the route to calls targeting the same provider/model.
-  const shouldResolveRoutePreference = Boolean(
-    input.taskType
-      && input.structuredStrategy == null,
-  );
-  const route = shouldResolveRoutePreference ? await resolveModel(input.taskType!) : null;
-  const resolved = await resolveLLMClientOptions(input.provider, {
-    fallbackProvider: "deepseek",
-    apiKey: input.apiKey,
-    baseURL: input.baseURL,
-    authMode: input.authMode,
-    model: input.model,
-    temperature: input.temperature,
-    reasoningEnabled: input.reasoningEnabled,
-    reasoningEffort: input.reasoningEffort,
-    maxTokens: input.maxTokens,
-    automaticMaxTokens: input.automaticMaxTokens,
-    taskType: input.taskType,
-    requestProtocol: input.requestProtocol,
-    structuredStrategy: input.structuredStrategy,
-    executionMode: "plain",
-  });
-  const preferredStrategy = input.structuredStrategy ?? (route
-    && matchesModelRouteIdentity(resolved, route)
-    ? toStructuredOutputStrategy(route.structuredResponseFormat)
-    : null);
-  return {
-    provider: resolved.provider,
-    model: resolved.model,
-    apiKey: input.apiKey,
-    baseURL: resolved.baseURL,
-    authMode: resolved.authMode,
-    temperature: resolved.temperature,
-    reasoningEnabled: input.reasoningEnabled,
-    // Keep explicit caller/fallback overrides distinct from provider-derived defaults so
-    // structured execution and production preflight resolve the exact same reasoning behavior.
-    reasoningEffort: input.reasoningEffort,
-    maxTokens: resolved.maxTokens,
-    budgetTrace: resolved.budgetTrace,
-    requestProtocol: resolved.requestProtocol,
-    preferredStrategy,
-    profile: resolveStructuredOutputProfile({
-      provider: resolved.provider,
-      model: resolved.model,
-      baseURL: resolved.baseURL,
-      executionMode: "structured",
-      requestProtocol: resolved.requestProtocol,
-    }),
-  };
 }
 
 async function invokeStructuredAttempt<T>(input: {
@@ -489,7 +338,7 @@ async function invokeStructuredAttempt<T>(input: {
     // the budget grant flow instead of an "unknown claims" pause; classifying it
     // as a transport error would destroy that signal and burn a transport retry
     // on a request that can never be dispatched.
-    if (error instanceof ProductionBudgetExceededError || (error instanceof Error && error.name === "BookAnalysisBudgetExceededError")) {
+    if (isExecutionBudgetStopError(error)) {
       evidence.durationMs = Date.now() - startedAt;
       await finishStructuredDiagnostic(diagnosticId, "failed", evidence);
       throw error;
@@ -607,7 +456,7 @@ async function tryStructuredStrategies<T>(input: {
     } catch (error) {
       // Keep a typed budget refusal typed: strategy fallback and transport
       // retries must never run against a request the budget refused to dispatch.
-      if (error instanceof ProductionBudgetExceededError || (error instanceof Error && error.name === "BookAnalysisBudgetExceededError")) throw error;
+      if (isExecutionBudgetStopError(error)) throw error;
       lastError = wrapStructuredInvokeError({
         label: input.baseInput.label,
         error,
@@ -969,29 +818,22 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
   let attemptedAnyFallback = false;
 
   for (const candidate of plan.candidates) {
-    if (healthCooldown.enabled && targetHealthRegistry.isCoolingDown(candidate)) {
+    const gate = shouldSkipFallbackCandidate({
+      candidate,
+      primaryProvider: primaryTarget.provider,
+      primaryCoolingDown,
+      primaryEligibility: eligibility,
+      candidateCoolingDown: healthCooldown.enabled && targetHealthRegistry.isCoolingDown(candidate),
+    });
+    if (gate.skip) {
       continue;
     }
-    if (!primaryCoolingDown && primaryError) {
-      if (candidate.strictTransportOnly && eligibility && !eligibility.eligible) {
-        continue;
-      }
-      const primaryFailureReason = primaryError instanceof StructuredOutputError
-        ? primaryError.diagnostics.response?.failureReason
-        : null;
-      if (
-        primaryFailureReason === "rate_limited"
-        && primaryError instanceof StructuredOutputError
-        && (primaryError.diagnostics.response?.retryAfterMs ?? 0) > 0
-        && candidate.provider === primaryTarget.provider
-      ) {
-        continue;
-      }
-    }
     attemptedAnyFallback = true;
-    const routeDegradedReason = primaryCoolingDown
-      ? `${primaryErrorSummary}，直接切换至 ${candidate.provider}/${candidate.model}`
-      : `主目标失败（${primaryErrorSummary ?? primarySummaryText}），降级至 ${candidate.provider}/${candidate.model}`;
+    const routeDegradedReason = formatFallbackSwitchReason({
+      primaryCoolingDown,
+      primaryErrorSummary: primaryErrorSummary ?? primarySummaryText,
+      candidate,
+    });
     try {
       const { result } = await runStructuredFallbackCandidate({
         baseInput: input,

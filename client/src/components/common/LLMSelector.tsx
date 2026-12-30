@@ -1,6 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -49,7 +49,7 @@ function clampTemperature(value: number): number {
 }
 
 function clampMaxTokens(value: number): number {
-  return Math.min(32768, Math.max(256, Math.floor(value)));
+  return Math.min(MAX_MODEL_TOKEN_LIMIT, Math.max(256, Math.floor(value)));
 }
 
 export default function LLMSelector({
@@ -384,6 +384,10 @@ export default function LLMSelector({
         <div className="text-xs text-muted-foreground">{uiI18n.t("noEnabledProviders", {ns: "commonControls"})}</div>
       ) : null}
 
+      {showHelperText && hasRunnableProviders && !onChange ? (
+        <div className="text-xs text-muted-foreground">{uiI18n.t("newTasksOnlyScopeHint", {ns: "commonControls"})}</div>
+      ) : null}
+
       {showParameters ? (
         <div className="grid gap-2 md:grid-cols-2">
           <label className="space-y-1 text-sm">
@@ -424,7 +428,7 @@ export default function LLMSelector({
               type="number"
               step="1"
               min={256}
-              max={32768}
+              max={MAX_MODEL_TOKEN_LIMIT}
               value={resolvedMaxTokens ?? ""}
               disabled={!hasRunnableProviders}
               onChange={(event) => {

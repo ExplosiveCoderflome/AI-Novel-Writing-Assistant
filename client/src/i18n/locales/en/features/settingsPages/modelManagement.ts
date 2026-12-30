@@ -116,10 +116,17 @@ export default {
     "missingApiKeyHint": "{{provider}} does not have an API key configured yet. Add one in Models & Providers or switch to a configured provider.",
     "missingBaseUrlHint": "{{provider}} does not have an API URL configured yet. Add one in Models & Providers.",
     "summaryLine": "Protocol {{protocol}} · Auth {{authMode}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "summaryLineWithContext": "Protocol {{protocol}} · Auth {{authMode}} · Context {{contextWindow}} · Model max output {{modelMaxOutput}} · Effective output {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "modelMaxOutputUnknown": "Not set",
     "maxTokensDefault": "Provider default",
+    "contextWindowUnknown": "Not set",
     "fallbackOn": "Enabled ({{target}})",
     "fallbackOnGeneric": "Enabled",
     "fallbackOff": "Disabled",
+    "providerDefaultNotes": {
+      "provider_omitted_limit": "Provider default output limit is enabled. Standard, streaming, and structured OpenAI-compatible calls omit the output cap parameter; Anthropic and frozen director snapshots still reserve a numeric cap.",
+      "anthropic_requires_numeric_limit": "Provider default output limit is enabled, but Anthropic requires a numeric max_tokens value, so the effective limit above remains active."
+    },
     "protocols": {
       "auto": "Auto",
       "openai_compatible": "OpenAI-compatible",
@@ -134,10 +141,14 @@ export default {
     "budgetSources": {
       "explicit_request": "Explicit request",
       "saved_task_route": "Task route",
+      "task_default": "Task default allowance",
       "model_default": "Model default",
+      "provider_default": "Provider default",
+      "endpoint_cap": "Model max output cap",
       "unknown": "Unknown"
     },
     "capabilitySources": {
+      "user_override": "Custom override",
       "builtin_catalog": "Built-in catalog",
       "registered_adapter": "Registered adapter",
       "compatibility_probe": "Compatibility probe",
@@ -156,8 +167,46 @@ export default {
       "toolCallingUnknown": "Tool calling capability is unknown for the selected model.",
       "contextWindowUnknown": "Context window size is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
       "maxOutputTokensUnknown": "Maximum output token limit is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
-      "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation."
+      "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation.",
+      "effectiveOutputExceedsBuiltinReference": "Effective output limit ({{effective, number}}) exceeds the built-in reference ({{reference, number}}). Built-in references do not silently clamp requests; ignore if the model supports higher output, or set a per-model cap in Models & Providers."
     },
     "staleHint": "Route fields changed since the last preflight. Run preflight again to refresh."
+  },
+  "capacityConfig": {
+    "title": "Per-Model Context Window & Output Limits",
+    "targetModelLabel": "Model to configure",
+    "targetModelHint": "Configure limits independently for any model under this provider without changing the default model.",
+    "contextWindowLabel": "Context window (tokens)",
+    "maxOutputTokensLabel": "Max output tokens",
+    "contextPlaceholder": "Unset (e.g. 200000 or 1000000)",
+    "outputPlaceholder": "Unset (e.g. 16384 or 128000)",
+    "recommendedHint": "Recommended: {{value, number}}",
+    "noRecommendedHint": "No built-in default; enter values from your provider docs",
+    "saveField": "Save",
+    "restoreFieldDefault": "Restore default",
+    "savedFeedback": "Saved capacity limits for {{model}}.",
+    "restoredFeedback": "Restored default value for {{model}}.",
+    "budgetIsolationNote": "Declares the model’s capability ceiling only—raising these values will not automatically increase token consumption for ordinary chapters.",
+    "invalidNumber": "Enter a positive integer token count.",
+    "sources": {
+      "user_override": "Custom",
+      "probed": "Probed",
+      "builtin_default": "Recommended",
+      "unknown": "Unknown"
+    }
+  },
+  "routeSetupMode": {
+    "unifiedTab": "Single model (Recommended)",
+    "advancedTab": "Per-task routing ({{count, number}} tasks)",
+    "unifiedTitle": "Use one model for all new tasks",
+    "unifiedDescription": "Recommended for most authors: new planning, writing, review, and repair tasks will use the selected model below. Running directors keep their locked snapshot model.",
+    "currentSummarySingle": "All tasks currently use: {{provider}} / {{model}}",
+    "currentSummaryMixed": "Tasks currently use {{count, number}} distinct models. Switch to Per-task routing to inspect or adjust each task individually.",
+    "providerLabel": "Provider",
+    "modelLabel": "Default model",
+    "applyToAllButton": "Apply to all new tasks",
+    "applyingButton": "Applying…",
+    "expandAdvancedButton": "Open per-task routing",
+    "preserveNotice": "Switching view modes never deletes or overwrites your saved per-task routes."
   }
 } as const;

@@ -433,7 +433,13 @@ test("ErrorDiagnosticsGuidance resets on context/resetKey changes, ignores stale
     restore.reverse().forEach((fn) => fn());
     dom.window.close();
   });
-  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+  for (const [name, value] of Object.entries({
+    window: dom.window,
+    document,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     restore.push(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);

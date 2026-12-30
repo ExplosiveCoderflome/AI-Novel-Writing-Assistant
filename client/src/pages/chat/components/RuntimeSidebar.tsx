@@ -1,4 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import type { AgentStep } from "@ai-novel/shared/types/agent";
@@ -296,7 +297,7 @@ export default function RuntimeSidebar({
                       <input
                         type="number"
                         min={128}
-                        max={16384}
+                        max={MAX_MODEL_TOKEN_LIMIT}
                         step={128}
                         className="w-full rounded-lg border border-slate-300 bg-white p-2"
                         value={maxTokens ?? ""}

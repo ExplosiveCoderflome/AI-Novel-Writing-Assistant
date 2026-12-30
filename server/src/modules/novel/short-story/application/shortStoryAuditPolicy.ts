@@ -1,6 +1,7 @@
 import { checkContextBudget } from "../../../production/common";
 import { currentModelRequestBudget, currentModelRequestDescription, withModelRequestBudget } from "../../../../platform/llm/retries";
 import { withRequiredLlmOutputLimit } from "../../../../platform/llm/execution";
+import { resolveConfiguredModelContextWindow } from "../../../../llm/effectiveModelConfig";
 
 /** Default off. Existing short-story tasks keep the previous production path. */
 export function shortStoryOnV2Enabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -26,6 +27,15 @@ export function contextWindowForConfiguredModel(provider: string, model: string,
       && value.contextWindow > 0;
   }) as { contextWindow: number } | undefined;
   return match?.contextWindow ?? null;
+}
+
+/** Reads an explicitly configured context window (user-saved per-model maxContext > PRODUCTION_KERNEL_MODEL_WINDOWS). */
+export async function resolveShortStoryConfiguredContextWindow(
+  provider: string,
+  model: string,
+  rawWindows = process.env.PRODUCTION_KERNEL_MODEL_WINDOWS,
+): Promise<number | null> {
+  return resolveConfiguredModelContextWindow(provider, model, { rawEnvWindows: rawWindows, fresh: true });
 }
 
 export const SHORT_STORY_AUDIT_OUTPUT_TOKENS = 5000;
