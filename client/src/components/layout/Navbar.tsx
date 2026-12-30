@@ -96,7 +96,10 @@ export default function Navbar(props: NavbarProps) {
               <SlidersHorizontal className="h-4 w-4" />
               <span className="hidden xl:inline">{t("modelSettings")}</span>
             </Button>
-            <div className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}>
+            <div
+              title={t("topModelScopeHint")}
+              className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}
+            >
               <LLMSelector
                 compact
                 showBadge={false}

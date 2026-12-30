@@ -5,6 +5,7 @@ export default {
   projectNavigation: "项目导航",
   writingNavigation: "创作导航",
   modelSettings: "模型设置",
+  topModelScopeHint: "当前模型用于新建创作任务；已启动的自动导演会保持原有模型快照。",
   creation: "创作",
   assets: "资产",
   system: "系统",

@@ -26,7 +26,7 @@ import {
   shortStoryPlatformText,
 } from "./shortStoryPromptContext";
 import {
-  contextWindowForConfiguredModel,
+  resolveShortStoryConfiguredContextWindow,
   postRepairKeepsManuscript,
   qualityDebtFromAudit,
   ShortStoryAuditBudgetError,
@@ -117,7 +117,7 @@ export class ShortStoryProductionService {
     segmentHeartbeatMs?: number;
   } = {}) {
     this.v2Enabled = deps.v2Enabled ?? (() => shortStoryOnV2Enabled());
-    this.readAuditContextWindow = deps.readAuditContextWindow ?? (async (provider, model) => contextWindowForConfiguredModel(provider, model));
+    this.readAuditContextWindow = deps.readAuditContextWindow ?? ((provider, model) => resolveShortStoryConfiguredContextWindow(provider, model));
     this.segmentLeaseMs = deps.segmentLeaseMs ?? SHORT_STORY_SEGMENT_LEASE_MS;
     this.segmentHeartbeatMs = deps.segmentHeartbeatMs ?? SHORT_STORY_SEGMENT_HEARTBEAT_MS;
   }

@@ -122,6 +122,15 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
     <div className="flex min-h-0 min-w-0 flex-col pb-4">
       <section id="director-current-work" aria-label={uiI18n.t("currentWork", {ns: "directorNext"})} className="rounded-xl bg-muted/55 p-4">
         <DirectorBadge panel view={badgeView} novelId={novelId} preview={preview} currentNavigationTarget={reviewTarget} openRunLabel={outlineBound ? uiI18n.t("navigationChooseAndConfirmTheNextChapter", {ns:"directorNext"}) : undefined} />
+        {view.activeModel ? (
+          <p className="mt-2 text-xs text-muted-foreground" title={uiI18n.t("activeRunModelScopeHint", {ns: "directorNext"})}>
+            <UiText
+              namespace="directorNext"
+              messageKey="activeRunModelLine"
+              values={{ provider: view.activeModel.provider, model: view.activeModel.model }}
+            />
+          </p>
+        ) : null}
         {reviewingCharacters && <p className="mt-2 text-sm text-muted-foreground">{view.headline}</p>}
         {chapterListProgress ? (
           <div className="mt-3 space-y-2 text-xs" role="status" aria-live="polite">

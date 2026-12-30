@@ -1,4 +1,4 @@
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
 import {demoModel, isDemoSandbox} from "../../platform/deployment/demo/config";
 import { prisma } from "../../db/prisma";
 
@@ -36,7 +36,7 @@ function normalizeMaxTokens(value: unknown): number | undefined {
     return undefined;
   }
   const normalized = Math.floor(value);
-  return normalized >= 256 && normalized <= 32768 ? normalized : undefined;
+  return normalized >= 256 && normalized <= MAX_MODEL_TOKEN_LIMIT ? normalized : undefined;
 }
 
 function parseSelectionPayload(value: string): LLMSelectionSettings | null {

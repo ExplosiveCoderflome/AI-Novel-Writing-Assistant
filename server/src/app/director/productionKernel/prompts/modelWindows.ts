@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+export { resolveConfiguredModelContextWindow } from "../../../../llm/effectiveModelConfig";
 
 export const kernelModelWindowsSchema=z.array(z.object({provider:z.string().trim().min(1),model:z.string().trim().min(1),
   contextWindow:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict());

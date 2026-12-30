@@ -105,10 +105,14 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 
 ## 模型能力适配与路由能力预检（F5）
 
-- 统一能力描述与兼容检查位于 `shared/types/novel/executionPlan.ts` 与 `server/src/llm/modelCapabilities.ts`（`resolveModelCapabilities`、`checkModelRouteCompatibility`、`buildEffectiveModelConfigSummary`、`RouteFallbackHealthRegistry`）。
-- 已知内置模型优先返回 `builtin_catalog` 能力画像；未识别的自定义中转或第三方新模型必须诚实保留 `capabilitySource: "unknown"` 与 `unknownCapabilities` 清单，禁止把未知模型默认假设为支持 `strictJsonSchema` 或超长上下文。
-- 路由级预检接口 `POST /api/llm/model-routes/preflight`（前端入口见 `ModelRoutesPage.tsx` → `ModelRoutePreflightBadge.tsx`）只读返回兼容性阻断项、保守策略警告与真正生效配置摘要（`requestProtocol`、`authMode`、`budgetSource`、`effectiveMaxTokens`、`capabilitySource` 与结构化备用路由状态），不修改已保存路由、也不自动触发模型切换。
-- 路由级备用模型链（`RouteFallbackPolicy`）默认关闭，仅在用户显式启用时生效，并受失败计数与冷却期保护。
+- 统一能力描述与兼容检查位于 `shared/types/novel/executionPlan.ts`、`server/src/llm/modelCapabilities.ts` 与 `server/src/llm/effectiveModelConfig.ts`（`resolveModelCapabilities`、`resolveModelCapacitySummary`、`checkModelRouteCompatibility`、`buildEffectiveModelConfigSummary`、`resolveEffectiveModelRoutePreflight`、`RouteFallbackHealthRegistry`）。
+- 已知内置模型优先返回 `builtin_catalog` 能力画像；用户为具体模型保存了上下文长度、最大输出长度或手动兼容覆写时，优先级为 **稀疏能力覆盖（`.capacity_override`） > 手动兼容覆盖（`.user_override`） > 探测结果（`.probed`） > 内置推荐值 > `unknown`**，自定义中转在配置能力后也会如实标记 `capabilitySource: "user_override"`；未配置时继续诚实保留 `unknown` 与 `unknownCapabilities` 清单。
+- 按模型独立能力覆盖保存到 `AppSetting` 的 `modelCompatibility.v1.<identity>.capacity_override`（按 `[provider, model.toLowerCase(), host]` 隔离，同名模型跨厂商互不影响，支持非默认模型编辑与字段级独立恢复，不冻结探测出的结构化/思考能力，也不被刷新模型列表、探测、重启或升级覆盖）。
+- 模型能力上限与单次任务输出额度严格分离：调大 `maxContext` 或 `maxOutputTokens`（如 100 万上下文 / 128K 输出）只声明模型允许的能力范围，绝不自动放大普通章节的输入资料或输出 Token 消耗；前后端移除缺乏依据的 16K/32K/100K/200K/1M 固定产品上限，统一使用 `MAX_MODEL_TOKEN_LIMIT` 安全上界。
+- 路由级预检接口 `POST /api/llm/model-routes/preflight` 复用 `computeEffectiveOutputBudget`（`server/src/llm/outputBudgetResolver.ts`）与统一的只读配置解析器，与运行期 `resolveLLMClientOptions` 在协议、鉴权、任务默认额度（`task_default`）、模型上限截断（`endpoint_cap`）、服务商默认上限（`provider_default`）及按任务类型区分的备用目标（`writer`/`chat` 读路由备用链 `routeFallbackSettings`，结构化任务读 `resolveStructuredFallbackPlan`）上完全一致，并将模型能力上限与本次生效输出额度分别展示；不修改已保存路由、不触发网络探测。
+- 生产内核与短篇全篇审校统一通过 `resolveConfiguredModelContextWindow` 读取显式上下文窗口，优先级为 **用户按模型保存的 `maxContext` > `PRODUCTION_KERNEL_MODEL_WINDOWS` 环境变量 > `unknown`**（绝不按模型名猜窗口），并在主备并存时通过 `ArtifactPromptDescription.targetBudgets` 与共享 `checkArtifactPromptContextBudget` 在预检、正文写作、章节资料提取、伏笔提取与时间线提取全链路按每个目标独立核算窗口与输出预算，彻底消除跨模型最小窗口配最大输出的误拒；运行中或恢复中的导演继续遵守冻结快照，独立 `directorWorker` 进程在认领新任务前刷新非测试桩缓存以感知最新保存配置。
+- `server/src/llm/` 禁止反向依赖 `modules/` 或 `services/novel/`（由 `server/tests/serverDependencyBoundaries.test.js` 永久门禁保护）。
+- 路由级备用模型链（`RouteFallbackPolicy`）默认关闭，仅在用户显式启用时生效，并受失败计数、冷却期、Retry-After 同厂商跳过与流式首包后禁止静默重来等共享规则保护。
 
 ## 相关模块
 

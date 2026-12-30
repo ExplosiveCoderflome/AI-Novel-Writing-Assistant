@@ -37,9 +37,11 @@ test("model output limits persist, isolate models/endpoints and reach plain and 
 });
 
 test("output limit validation accepts old profiles and rejects invalid limits", () => {
+  const { MAX_MODEL_TOKEN_LIMIT } = require("@ai-novel/shared/types/llm");
   const profile = builtinCapability({ provider: "ollama", model: "test" });
   assert.equal(capabilityProfileSchema.parse(profile).maxOutputTokens, undefined);
-  for (const maxOutputTokens of [0, -1, 1.5, 1048577]) {
+  assert.equal(capabilityProfileSchema.safeParse({ ...profile, maxOutputTokens: 128000, maxContext: 1000000 }).success, true);
+  for (const maxOutputTokens of [0, -1, 1.5, MAX_MODEL_TOKEN_LIMIT + 1]) {
     assert.equal(capabilityProfileSchema.safeParse({ ...profile, maxOutputTokens }).success, false);
   }
 });

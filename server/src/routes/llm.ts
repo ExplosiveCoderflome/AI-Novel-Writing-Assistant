@@ -2,7 +2,7 @@ import { Router } from "express";
 import { explainModelError } from "@ai-novel/shared/errors";
 import { probeIfEnabled } from "../llm/compatibility/probing";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
-import { isLikelyAnthropicBaseUrl, PROVIDER_AUTH_MODES, REASONING_EFFORTS, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
+import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
 import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
@@ -29,7 +29,7 @@ import {
   upsertModelRouteConfigs,
   normalizeTaskType,
 } from "../llm/modelRouter";
-import { buildEffectiveModelConfigSummary, checkModelRouteCompatibility } from "../llm/modelCapabilities";
+import { resolveEffectiveModelRoutePreflight } from "../llm/effectiveModelConfig";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS } from "../llm/providers";
 import {
@@ -37,7 +37,6 @@ import {
   loadProviderBaseUrlGuardRecord,
 } from "../services/settings/ProviderBaseUrlGuard";
 import {
-  getProviderRequestProtocol,
   listProviderRequestProtocols,
   resolveEffectiveProviderProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
@@ -242,62 +241,7 @@ router.post(
   async (req, res, next) => {
     try {
       const body = req.body as z.infer<typeof modelRoutePreflightSchema>;
-      const providerKey = await prisma.aPIKey.findUnique({
-        where: { provider: body.provider },
-        select: { baseURL: true, authMode: true, isActive: true },
-      });
-      const activeProviderKey = providerKey?.isActive !== false ? providerKey : null;
-      const effectiveBaseUrl = body.baseURL ?? activeProviderKey?.baseURL ?? undefined;
-      const effectiveAuthMode = body.authMode
-        ?? (activeProviderKey?.authMode === "x-api-key" || activeProviderKey?.authMode === "none" || activeProviderKey?.authMode === "bearer"
-          ? activeProviderKey.authMode
-          : undefined);
-      const fallbackCfg = await getStructuredFallbackSettings();
-      const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";
-      const strictJsonSchema = body.structuredResponseFormat === "json_schema";
-
-      const explicitBaseUrlOverride = Boolean(
-        body.baseURL && body.baseURL.trim() !== activeProviderKey?.baseURL?.trim(),
-      );
-      let effectiveRequestProtocol: ProviderRequestProtocol;
-      if (body.requestProtocol && body.requestProtocol !== "auto") {
-        effectiveRequestProtocol = body.requestProtocol;
-      } else if (
-        explicitBaseUrlOverride
-        && isLikelyAnthropicBaseUrl(effectiveBaseUrl)
-        && !isLikelyAnthropicBaseUrl(activeProviderKey?.baseURL)
-      ) {
-        effectiveRequestProtocol = "anthropic";
-      } else {
-        effectiveRequestProtocol = await getProviderRequestProtocol(body.provider, effectiveBaseUrl);
-      }
-      const compatibility = checkModelRouteCompatibility({
-        provider: body.provider,
-        model: body.model,
-        baseURL: effectiveBaseUrl,
-        requestProtocol: effectiveRequestProtocol,
-        requirements: {
-          structuredOutput: requiresStructured,
-          strictJsonSchema,
-          streaming: body.taskType === "writer" || body.taskType === "chat",
-        },
-      });
-      const effectiveSummary = buildEffectiveModelConfigSummary({
-        taskType: body.taskType,
-        provider: body.provider,
-        model: body.model,
-        baseURL: effectiveBaseUrl,
-        requestProtocol: effectiveRequestProtocol,
-        authMode: effectiveAuthMode,
-        routeMaxTokens: body.maxTokens ?? null,
-        temperature: body.temperature ?? null,
-        fallbackEnabled: Boolean(fallbackCfg?.enabled),
-        fallbackTarget: fallbackCfg?.enabled && fallbackCfg.provider && fallbackCfg.model
-          ? { provider: fallbackCfg.provider, model: fallbackCfg.model }
-          : null,
-      });
-
-      const data = { compatibility, effectiveSummary };
+      const data = await resolveEffectiveModelRoutePreflight(body);
       res.status(200).json({
         success: true,
         data,

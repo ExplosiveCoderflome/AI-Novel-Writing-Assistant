@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import { MAX_VOLUME_COUNT } from "@ai-novel/shared/types/volumePlanning";
 import { llmProviderSchema } from "../../../llm/providerSchema";
 import { chapterRuntimeRequestSchema } from "../../../services/novel/runtime/chapterRuntimeSchema";
@@ -471,7 +472,7 @@ export const titleGenerateSchema = llmGenerateSchema.extend({
   titleStyle: z.string().trim().max(300).optional(),
   titleAvoid: z.string().trim().max(500).optional(),
   count: z.number().int().min(3).max(24).optional(),
-  maxTokens: z.number().int().min(256).max(32768).optional(),
+  maxTokens: z.number().int().min(256).max(MAX_MODEL_TOKEN_LIMIT).optional(),
 });
 
 export const draftOptimizeSchema = llmGenerateSchema.extend({

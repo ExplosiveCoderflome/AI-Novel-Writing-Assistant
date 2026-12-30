@@ -42,6 +42,7 @@ export default {
   "noEnabledProviders": "There are currently no configured and enabled model providers. Please complete the API Key and model configuration in system settings first.",
   "temperatureRange": "Temperature (0–2)",
   "maxTokensOptional": "Max Tokens (leave blank = unlimited)",
+  "newTasksOnlyScopeHint": "Switching models applies to new creation tasks only; running directors keep their locked snapshot model.",
   "generating": "Generating...",
   "characterCount": "Character count: {{wordCount}}",
   "stopGeneration": "Stop generating",

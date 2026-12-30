@@ -7,3 +7,4 @@ export {MissingTaskOutputBudgetError, withLlmTaskOutputBudgets, withoutLlmTaskOu
 export type {LlmTaskOutputBudget} from "./TaskOutputBudget";
 export { getUseProviderDefaultOutputLimit, saveUseProviderDefaultOutputLimit,
   shouldUseProviderDefaultOutputLimit, withRequiredLlmOutputLimit } from "./ProviderOutputLimitSettings";
+export { isExecutionBudgetStopError, isExecutionStopError } from "./stopErrorContract";

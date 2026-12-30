@@ -97,9 +97,12 @@ test('Default and boundary maxTokens send normally through the same source code'
   assert.equal(validateRequest({ messages: [{ type: 'human', content: '你好' }], provider: '' }).statusCode, 400);
 });
 test('Streaming client preserves actionable validation reasons and status', async () => {
-  const result = validateRequest({ messages: [], provider: 'deepseek', maxTokens: 32769 });
+  const { MAX_MODEL_TOKEN_LIMIT } = require('@ai-novel/shared/types/llm');
+  assert.equal((await send('你好', 128000)).length, 1);
+  const overflow = MAX_MODEL_TOKEN_LIMIT + 1;
+  const result = validateRequest({ messages: [], provider: 'deepseek', maxTokens: overflow });
   assert.match(result.body.message, /maxTokens/);
-  await assert.rejects(send('你好', 32769), error => /maxTokens/.test(error.message) && error.status === 400);
+  await assert.rejects(send('你好', overflow), error => /maxTokens/.test(error.message) && error.status === 400);
 });
 test('Blank model selection is omitted so the configured model route can resolve it', async () => {
   for await (const _frame of clientApi.streamCreativeHubRun('diagnostic-thread', { messages: [], provider: '', model: '  ' })) {}

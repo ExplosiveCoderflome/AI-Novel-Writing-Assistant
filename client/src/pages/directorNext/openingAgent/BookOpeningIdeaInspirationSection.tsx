@@ -159,15 +159,39 @@ export function BookOpeningIdeaInspirationSection({
       ) : (
         <div className="grid gap-2">
           {starterSparks.map(spark => (
-            <button
+            <div
               key={spark}
-              type="button"
-              disabled={disabled}
-              onClick={() => onSelectAndSend(spark)}
-              className="rounded-xl border border-border/60 bg-card/70 px-4 py-3 text-left text-sm leading-6 text-foreground transition hover:border-primary/40 hover:bg-card disabled:opacity-50"
+              className="group flex flex-col rounded-lg border border-border/60 bg-card/70 transition-colors hover:border-primary/40 hover:bg-card"
             >
-              {spark}
-            </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onFillDraft(spark)}
+                className="block w-full px-4 pt-3 pb-2 text-left text-sm leading-6 text-foreground disabled:opacity-50"
+              >
+                {spark}
+              </button>
+              <div className="flex items-center justify-end gap-2 px-3 pb-2">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onFillDraft(spark)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                >
+                  <PenLine className="h-3 w-3" aria-hidden="true" />
+                  <span>{uiI18n.t("bookOpeningSparkFillHint", { ns: "directorNext" })}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onSelectAndSend(spark)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
+                >
+                  <span>{uiI18n.t("bookOpeningIdeaInspireSendDirect", { ns: "directorNext" })}</span>
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       )}

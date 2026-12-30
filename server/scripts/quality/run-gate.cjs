@@ -297,6 +297,9 @@ const tests = [
   "tests/stage4ProseEvidenceAndActiveLookupSqlite.test.js",
   "tests/writingEvalLiveHarness.test.js",
   "tests/writingEvalLiveFivePaths.test.js",
+  "tests/llmLimitsAndResolutionStage0Sqlite.test.js",
+  "tests/llmLimitsAndResolutionStage1Sqlite.test.js",
+  "tests/llmFallbackAndEvalAttributionStage3.test.js",
 ];
 
 for (const args of [

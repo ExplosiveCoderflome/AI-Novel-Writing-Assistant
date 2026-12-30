@@ -19,7 +19,7 @@ import {
   type StructuredOutputProfile,
   type StructuredOutputStrategy,
 } from "./structuredOutput";
-import { extractJSONValue } from "../services/novel/novelP0Utils";
+import { extractJSONValue } from "../platform/llm/textUtils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { sumTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
 

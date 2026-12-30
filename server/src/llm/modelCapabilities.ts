@@ -1,6 +1,5 @@
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import {
-  DEFAULT_MODEL_OUTPUT_TOKENS,
   isBuiltinLLMProvider,
   type LLMProvider,
   type ProviderAuthMode,
@@ -8,15 +7,23 @@ import {
 } from "@ai-novel/shared/types/llm";
 import type {
   CapabilitySupportState,
+  CapacityValueSource,
   EffectiveModelConfigSummary,
   ModelCapabilities,
   ModelCapabilityRequirement,
+  ModelCapacitySummary,
   ModelRouteCompatibilityCheckResult,
   RouteFallbackCandidate,
   RouteFallbackPolicy,
 } from "@ai-novel/shared/types/novel/executionPlan";
 import { getJsonCapability } from "./capabilities";
-import { normalizeCapabilityProtocol, resolveCapability, type StructuredMode } from "./compatibility";
+import {
+  normalizeCapabilityProtocol,
+  resolveCapability,
+  storedCapability,
+  storedCapacityOverride,
+  type StructuredMode,
+} from "./compatibility";
 import { resolveStructuredOutputProfile } from "./structuredOutput";
 import { TargetHealthRegistry, type TargetFailureRecordOptions } from "./targetHealthRegistry";
 
@@ -184,13 +191,99 @@ function buildKnownCloudCatalog(
 }
 
 /**
+ * Resolves effective per-model context window & max output token limits with source provenance.
+ * Precedence per field: user_override > probed > builtin_default > unknown (null).
+ * Never substitutes DEFAULT_MODEL_OUTPUT_TOKENS as a model capability ceiling.
+ */
+export function resolveModelCapacitySummary(query: ModelCapabilityQuery): ModelCapacitySummary {
+  const model = (query.model ?? "").trim();
+  const normalizedModel = model.toLowerCase();
+  const isBuiltin = isBuiltinLLMProvider(query.provider);
+  const isRelay = !isBuiltin || query.provider === "siliconflow" || isCustomRelayBaseUrl(query.provider, query.baseURL);
+  const isLocal = query.provider === "ollama";
+  const catalog = (isLocal || isRelay) ? null : buildKnownCloudCatalog(query.provider, normalizedModel);
+  const capOverride = storedCapacityOverride({
+    provider: query.provider,
+    model,
+    baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
+  });
+  const stored = storedCapability({
+    provider: query.provider,
+    model,
+    baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
+  });
+
+  const resolveField = (
+    userValue: number | undefined,
+    probedValue: number | undefined,
+    recommendedValue: number | null,
+  ): { value: number | null; source: CapacityValueSource; userOverride: number | null; recommended: number | null } => {
+    if (typeof userValue === "number" && userValue > 0) {
+      return {
+        value: userValue,
+        source: "user_override",
+        userOverride: userValue,
+        recommended: recommendedValue,
+      };
+    }
+    if (stored?.source === "probed" && typeof probedValue === "number" && probedValue > 0) {
+      return {
+        value: probedValue,
+        source: "probed",
+        userOverride: null,
+        recommended: recommendedValue,
+      };
+    }
+    if (typeof recommendedValue === "number" && recommendedValue > 0) {
+      return {
+        value: recommendedValue,
+        source: "builtin_default",
+        userOverride: null,
+        recommended: recommendedValue,
+      };
+    }
+    return {
+      value: null,
+      source: "unknown",
+      userOverride: null,
+      recommended: null,
+    };
+  };
+
+  return {
+    contextWindow: resolveField(
+      capOverride.maxContext,
+      stored?.maxContext,
+      catalog?.contextWindow ?? null,
+    ),
+    maxOutputTokens: resolveField(
+      capOverride.maxOutputTokens,
+      stored?.maxOutputTokens,
+      catalog?.maxOutputTokens ?? null,
+    ),
+  };
+}
+
+/**
  * Centralized model capability resolution (F5).
+ * Precedence: registered adapter / user override > compatibility probe > builtin catalog > unknown.
  * Never falsely claims support for unknown custom relays or local models.
  */
 export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapabilities {
   const providerKey = String(query.provider ?? "").trim().toLowerCase();
   const model = (query.model ?? "").trim();
   const normalizedModel = model.toLowerCase();
+  const capacity = resolveModelCapacitySummary(query);
+  const stored = storedCapability({
+    provider: query.provider,
+    model,
+    baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
+  });
+  const hasUserCapacityOverride = capacity.contextWindow.source === "user_override"
+    || capacity.maxOutputTokens.source === "user_override";
 
   // 1. Registered custom adapter takes top priority (zero business code edits to onboard a new provider)
   const adapter = customAdapters.get(providerKey);
@@ -200,9 +293,15 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
       const base: Omit<ModelCapabilities, "unknownFields"> = {
         provider: query.provider,
         model,
-        capabilitySource: custom.capabilitySource ?? "registered_adapter",
-        contextWindow: custom.contextWindow ?? null,
-        maxOutputTokens: custom.maxOutputTokens ?? null,
+        capabilitySource: hasUserCapacityOverride
+          ? "user_override"
+          : (custom.capabilitySource ?? "registered_adapter"),
+        contextWindow: capacity.contextWindow.source === "user_override"
+          ? capacity.contextWindow.value
+          : (custom.contextWindow ?? capacity.contextWindow.value),
+        maxOutputTokens: capacity.maxOutputTokens.source === "user_override"
+          ? capacity.maxOutputTokens.value
+          : (custom.maxOutputTokens ?? capacity.maxOutputTokens.value),
         structuredOutput: custom.structuredOutput ?? {
           jsonObject: "unknown",
           jsonSchema: "unknown",
@@ -229,37 +328,79 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
   const isRelay = !isBuiltin || query.provider === "siliconflow" || isCustomRelayBaseUrl(query.provider, query.baseURL);
   const isLocal = query.provider === "ollama";
 
-  // 2. Unknown / custom relay / local models: preserve unknown state honestly!
+  // 2. Unknown / custom relay / local models: preserve unknown state honestly, while honoring explicit user/probed capabilities!
   if (isLocal || isRelay) {
     const isAnthropicProtocol = normalizeCapabilityProtocol(query) === "anthropic";
+    const hasStoredProfile = stored?.source === "user_override" || stored?.source === "probed";
+    const usableModes = hasStoredProfile
+      ? stored.structuredModes.filter((mode) => !stored.failedModes.includes(mode))
+      : [];
+    const preferredStrategy: ModelCapabilities["structuredOutput"]["preferredStrategy"] = isAnthropicProtocol
+      ? "prompt_json"
+      : hasStoredProfile
+        ? (usableModes[0] === "prompt_only" || !usableModes[0] ? "prompt_json" : usableModes[0])
+        : "prompt_json";
+    const capabilitySource: ModelCapabilities["capabilitySource"] =
+      (stored?.source === "user_override" || hasUserCapacityOverride)
+        ? "user_override"
+        : stored?.source === "probed"
+          ? "compatibility_probe"
+          : "unknown";
     const base: Omit<ModelCapabilities, "unknownFields"> = {
       provider: query.provider,
       model,
-      capabilitySource: "unknown",
-      contextWindow: null,
-      maxOutputTokens: null,
-      structuredOutput: {
-        jsonObject: isAnthropicProtocol ? "unsupported" : "unknown",
-        jsonSchema: isAnthropicProtocol ? "unsupported" : "unknown",
-        toolCalling: "unknown",
-        preferredStrategy: "prompt_json",
-      },
-      reasoning: {
-        supported: "unknown",
-        toggleable: "unknown",
-      },
+      capabilitySource,
+      contextWindow: capacity.contextWindow.value,
+      maxOutputTokens: capacity.maxOutputTokens.value,
+      structuredOutput: isAnthropicProtocol
+        ? {
+          jsonObject: "unsupported",
+          jsonSchema: "unsupported",
+          toolCalling: hasStoredProfile ? "unsupported" : "unknown",
+          preferredStrategy: "prompt_json",
+        }
+        : hasStoredProfile
+          ? {
+            jsonObject: usableModes.includes("json_object") ? "supported" : "unsupported",
+            jsonSchema: usableModes.includes("json_schema") ? "supported" : "unsupported",
+            toolCalling: usableModes.includes("tool_calling") ? "supported" : "unsupported",
+            preferredStrategy,
+          }
+          : {
+            jsonObject: "unknown",
+            jsonSchema: "unknown",
+            toolCalling: "unknown",
+            preferredStrategy: "prompt_json",
+          },
+      reasoning: hasStoredProfile
+        ? {
+          supported: stored.thinkingToggle.supported || stored.reasoningRequired ? "supported" : "unknown",
+          toggleable: stored.thinkingToggle.supported ? "supported" : "unsupported",
+        }
+        : {
+          supported: "unknown",
+          toggleable: "unknown",
+        },
       streaming: isLocal ? "supported" : "unknown",
-      toolCalling: "unknown",
+      toolCalling: isAnthropicProtocol
+        ? (hasStoredProfile ? "unsupported" : "unknown")
+        : hasStoredProfile
+          ? (usableModes.includes("tool_calling") ? "supported" : "unsupported")
+          : "unknown",
       caching: { promptCache: "unknown" },
       modalities: ["text"],
     };
+    const unknownFields = collectUnknownFields(base);
+    if (!unknownFields.includes("modalities")) {
+      unknownFields.push("modalities");
+    }
     return {
       ...base,
-      unknownFields: collectUnknownFields(base),
+      unknownFields,
     };
   }
 
-  // 3. Built-in official cloud providers: merge structured profile + json capabilities + catalog
+  // 3. Built-in official cloud providers: merge user/probed overrides + structured profile + json capabilities + catalog
   const profile = resolveStructuredOutputProfile({
     provider: query.provider,
     model,
@@ -269,13 +410,19 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
   });
   const jsonCap = getJsonCapability(query.provider, model, query.baseURL, query.requestProtocol);
   const catalog = buildKnownCloudCatalog(query.provider, normalizedModel);
+  const capabilitySource: ModelCapabilities["capabilitySource"] =
+    (stored?.source === "user_override" || hasUserCapacityOverride)
+      ? "user_override"
+      : stored?.source === "probed"
+        ? "compatibility_probe"
+        : "builtin_catalog";
 
   const base: Omit<ModelCapabilities, "unknownFields"> = {
     provider: query.provider,
     model,
-    capabilitySource: "builtin_catalog",
-    contextWindow: catalog?.contextWindow ?? null,
-    maxOutputTokens: catalog?.maxOutputTokens ?? DEFAULT_MODEL_OUTPUT_TOKENS,
+    capabilitySource,
+    contextWindow: capacity.contextWindow.value,
+    maxOutputTokens: capacity.maxOutputTokens.value,
     structuredOutput: {
       jsonObject: jsonCap.supportsJsonObject ? "supported" : "unsupported",
       jsonSchema: jsonCap.supportsJsonSchema ? "supported" : "unsupported",
@@ -431,7 +578,7 @@ export function checkModelRouteCompatibility(input: {
 }
 
 /**
- * Builds an auditable summary of the effective model runtime configuration (#605, #620).
+ * Builds an auditable summary of the effective model runtime configuration (#605, #620, #738).
  */
 export function buildEffectiveModelConfigSummary(input: {
   taskType: string;
@@ -442,9 +589,13 @@ export function buildEffectiveModelConfigSummary(input: {
   authMode?: ProviderAuthMode;
   explicitMaxTokens?: number | null;
   routeMaxTokens?: number | null;
+  effectiveMaxTokensOverride?: number | null;
+  budgetSourceOverride?: EffectiveModelConfigSummary["budgetSource"];
+  providerDefaultLimitNote?: string | null;
   temperature?: number | null;
   fallbackEnabled?: boolean;
   fallbackUsed?: boolean;
+  fallbackScope?: EffectiveModelConfigSummary["fallbackScope"];
   fallbackTarget?: { provider: LLMProvider; model: string } | null;
   fallbackReason?: string | null;
 }): EffectiveModelConfigSummary {
@@ -454,15 +605,32 @@ export function buildEffectiveModelConfigSummary(input: {
     baseURL: input.baseURL,
     requestProtocol: input.requestProtocol,
   });
+  const capacity = resolveModelCapacitySummary({
+    provider: input.provider,
+    model: input.model,
+    baseURL: input.baseURL,
+    requestProtocol: input.requestProtocol,
+  });
 
   let budgetSource: EffectiveModelConfigSummary["budgetSource"] = "unknown";
   let effectiveMaxTokens: number | null = null;
-  if (typeof input.explicitMaxTokens === "number" && input.explicitMaxTokens > 0) {
+  if (input.budgetSourceOverride) {
+    budgetSource = input.budgetSourceOverride;
+    effectiveMaxTokens = input.effectiveMaxTokensOverride ?? null;
+  } else if (typeof input.explicitMaxTokens === "number" && input.explicitMaxTokens > 0) {
     budgetSource = "explicit_request";
     effectiveMaxTokens = input.explicitMaxTokens;
+    if (typeof capabilities.maxOutputTokens === "number" && capabilities.maxOutputTokens > 0 && effectiveMaxTokens > capabilities.maxOutputTokens) {
+      effectiveMaxTokens = capabilities.maxOutputTokens;
+      budgetSource = "endpoint_cap";
+    }
   } else if (typeof input.routeMaxTokens === "number" && input.routeMaxTokens > 0) {
     budgetSource = "saved_task_route";
     effectiveMaxTokens = input.routeMaxTokens;
+    if (typeof capabilities.maxOutputTokens === "number" && capabilities.maxOutputTokens > 0 && effectiveMaxTokens > capabilities.maxOutputTokens) {
+      effectiveMaxTokens = capabilities.maxOutputTokens;
+      budgetSource = "endpoint_cap";
+    }
   } else if (typeof capabilities.maxOutputTokens === "number" && capabilities.maxOutputTokens > 0) {
     budgetSource = "model_default";
     effectiveMaxTokens = capabilities.maxOutputTokens;
@@ -478,10 +646,16 @@ export function buildEffectiveModelConfigSummary(input: {
     effectiveMaxTokens,
     temperature: input.temperature ?? null,
     capabilitySource: capabilities.capabilitySource,
+    contextWindow: capacity.contextWindow.value,
+    contextWindowSource: capacity.contextWindow.source,
+    maxOutputTokens: capacity.maxOutputTokens.value,
+    maxOutputTokensSource: capacity.maxOutputTokens.source,
     fallbackEnabled: Boolean(input.fallbackEnabled),
     fallbackUsed: Boolean(input.fallbackUsed),
+    ...(input.fallbackScope !== undefined ? { fallbackScope: input.fallbackScope } : {}),
     fallbackTarget: input.fallbackTarget ?? null,
     fallbackReason: input.fallbackReason ?? null,
+    ...(input.providerDefaultLimitNote !== undefined ? { providerDefaultLimitNote: input.providerDefaultLimitNote } : {}),
   };
 }
 
@@ -641,7 +815,7 @@ export function classifyVisionSupport(capabilities: ModelCapabilities): Capabili
   if (capabilities.modalities.includes("image")) {
     return "supported";
   }
-  if (capabilities.capabilitySource === "unknown") {
+  if (capabilities.capabilitySource === "unknown" || capabilities.unknownFields.includes("modalities")) {
     return "unknown";
   }
   return "unsupported";

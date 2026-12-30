@@ -59,7 +59,13 @@ export default {
   "potential2": "潜力 {{clickRate}}",
   "estimate": "预估",
   "titleWorkshop": "标题工坊",
+  "headerContext": "资产 · 标题创作与沉淀",
+  "resizeSplitLabel": "调整条件区与候选结果区宽度",
+  "coverageHint": "每次生成都会兼顾以下命名切入方向",
   "generateCandidatesFromProjectDetailsAStoryBriefOr": "用项目资料、作品简报或参考标题生成候选；看中的标题可以复制，也可以沉淀到标题库里反复使用。",
   "generateCandidates": "生成候选",
   "titleLibrary": "标题库",
+  "currentCandidates": "本次候选",
+  "useAsReference": "参考改编",
+  "generatingCandidatesHint": "正在生成新一批标题候选...",
 } as const;

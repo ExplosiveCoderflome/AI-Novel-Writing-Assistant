@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, BookCopy, Brain, CheckCircle2, FileText, Sparkles, Square, X } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type {
   BookOpeningReferenceClosenessMode,
@@ -36,6 +36,8 @@ import { AssistantTurnAttachments } from "@/components/agentConversation/Assista
 import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
 import MarkdownViewer from "@/components/common/MarkdownViewer";
+import SelectControl from "@/components/common/SelectControl";
+import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -564,19 +566,15 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const sessions = sessionsQuery.data ?? [];
 
   return (
-    <div className="flex h-[calc(100dvh-5.5rem)] min-h-[540px] flex-col overflow-hidden bg-background">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-2 pb-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground">
-            <Link to="/novels/auto-director">
-              <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
-              {uiI18n.t("bookOpeningBackToSetup", { ns: "directorNext" })}
-            </Link>
-          </Button>
+    <div className="flex min-h-full w-full flex-1 flex-col bg-background lg:h-full lg:min-h-0 lg:overflow-hidden">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </div>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-1.5 text-base font-semibold text-foreground">
-              <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-              <span>{uiI18n.t("bookOpeningPageTitle", { ns: "directorNext" })}</span>
+            <h1 className="text-base font-semibold leading-tight text-foreground">
+              {uiI18n.t("bookOpeningPageTitle", { ns: "directorNext" })}
             </h1>
             <p className="truncate text-xs text-muted-foreground">
               {uiI18n.t("bookOpeningPageSubtitle", { ns: "directorNext" })}
@@ -584,7 +582,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <AssistantSessionBar
             assistantKind="book_opening"
             resourceId="global"
@@ -598,74 +596,27 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
               void queryClient.invalidateQueries({ queryKey: ["director-book-opening-sessions"] });
             }}
           />
+          <Button asChild variant="ghost" size="sm" className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground">
+            <Link to="/novels/auto-director">
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{uiI18n.t("bookOpeningSwitchToForm", { ns: "directorNext" })}</span>
+            </Link>
+          </Button>
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <section className="flex min-h-0 flex-col">
-          {!state?.launchedNovelId && (availableAnalyses.length > 0 || effectiveRefAnalysisId) ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-4 py-2 sm:px-8">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <BookCopy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="text-xs font-medium text-muted-foreground">
-                  {uiI18n.t("bookOpeningReferenceBarLabel", { ns: "directorNext" })}
-                </span>
-                <select
-                  aria-label={uiI18n.t("bookOpeningReferenceSelectLabel", { ns: "directorNext" })}
-                  value={effectiveRefAnalysisId}
-                  disabled={isBusy}
-                  onChange={event => {
-                    const nextId = event.target.value;
-                    setReferenceOverride({ analysisId: nextId, closenessMode: referenceClosenessMode });
-                  }}
-                  className="h-7 max-w-[220px] rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                >
-                  <option value="">{uiI18n.t("bookOpeningReferenceNone", { ns: "directorNext" })}</option>
-                  {availableAnalyses.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {item.documentTitle || item.title}
-                    </option>
-                  ))}
-                  {effectiveRefAnalysisId && !availableAnalyses.some(item => item.id === effectiveRefAnalysisId) ? (
-                    <option value={effectiveRefAnalysisId}>
-                      {activeReferenceTitle || effectiveRefAnalysisId}
-                    </option>
-                  ) : null}
-                </select>
-              </div>
-
-              {effectiveRefAnalysisId ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(["same_genre_skeleton", "structure_only"] as const).map(mode => (
-                    <button
-                      key={mode}
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => setReferenceOverride({ analysisId: effectiveRefAnalysisId, closenessMode: mode })}
-                      className={referenceClosenessMode === mode
-                        ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary"
-                        : "rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground"}
-                    >
-                      {uiI18n.t(`bookOpeningRefCloseness_${mode}`, { ns: "directorNext" })}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    aria-label={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
-                    title={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
-                    onClick={() => {
-                      setReferenceOverride({ analysisId: "", closenessMode: referenceClosenessMode });
-                    }}
-                    className="rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
+      <WorkspaceColumns
+        layoutId="book-opening-agent"
+        className="grid min-h-0 flex-1 items-stretch gap-0 lg:overflow-hidden lg:workspace-split"
+        gap={0}
+        minCenter={460}
+        right={{
+          label: uiI18n.t("bookOpeningResizeBriefLabel", { ns: "directorNext" }),
+          initial: "380px",
+          min: 300,
+        }}
+      >
+        <section className="flex min-h-0 min-w-0 flex-col lg:overflow-hidden">
           <div
             ref={feedRef}
             onScroll={() => {
@@ -778,7 +729,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
             )}
 
             {state?.launchedNovelId ? (
-              <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+              <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 rounded-lg bg-success/10 px-4 py-3 text-sm text-success">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>
@@ -803,7 +754,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
             ) : null}
           </div>
 
-          <div className="border-t border-border/60 px-4 py-3 sm:px-8">
+          <div className="shrink-0 border-t border-border/60 px-4 py-3 sm:px-8">
             <div className="mx-auto max-w-2xl space-y-2">
               {contextPanelOpen ? (
                 <AssistantContextPanel
@@ -822,13 +773,13 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                 />
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={toggleReasoning}
                     className={reasoningEnabled
-                      ? "inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition"
-                      : "inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition hover:text-foreground"}
+                      ? "inline-flex h-7 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary transition-colors"
+                      : "inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground"}
                   >
                     <Brain className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>{uiI18n.t("bookOpeningReasoningToggle", { ns: "directorNext" })}</span>
@@ -849,6 +800,64 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                       }}
                     />
                   ) : null}
+                  {!state?.launchedNovelId && (availableAnalyses.length > 0 || effectiveRefAnalysisId) ? (
+                    <div className="inline-flex flex-wrap items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
+                        <BookCopy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <SelectControl
+                          aria-label={uiI18n.t("bookOpeningReferenceSelectLabel", { ns: "directorNext" })}
+                          value={effectiveRefAnalysisId}
+                          disabled={isBusy}
+                          onChange={event => {
+                            const nextId = event.target.value;
+                            setReferenceOverride({ analysisId: nextId, closenessMode: referenceClosenessMode });
+                          }}
+                          className="h-7 w-[176px] rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                        >
+                          <option value="">{uiI18n.t("bookOpeningReferenceNone", { ns: "directorNext" })}</option>
+                          {availableAnalyses.map(item => (
+                            <option key={item.id} value={item.id}>
+                              {item.documentTitle || item.title}
+                            </option>
+                          ))}
+                          {effectiveRefAnalysisId && !availableAnalyses.some(item => item.id === effectiveRefAnalysisId) ? (
+                            <option value={effectiveRefAnalysisId}>
+                              {activeReferenceTitle || effectiveRefAnalysisId}
+                            </option>
+                          ) : null}
+                        </SelectControl>
+                      </div>
+                      {effectiveRefAnalysisId ? (
+                        <div className="inline-flex items-center gap-1">
+                          {(["same_genre_skeleton", "structure_only"] as const).map(mode => (
+                            <button
+                              key={mode}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setReferenceOverride({ analysisId: effectiveRefAnalysisId, closenessMode: mode })}
+                              className={referenceClosenessMode === mode
+                                ? "rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                                : "rounded-md bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"}
+                            >
+                              {uiI18n.t(`bookOpeningRefCloseness_${mode}`, { ns: "directorNext" })}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            aria-label={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
+                            title={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
+                            onClick={() => {
+                              setReferenceOverride({ analysisId: "", closenessMode: referenceClosenessMode });
+                            }}
+                            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
                   {uiI18n.t(state?.readyToLaunch
@@ -859,6 +868,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
               {!state?.launchedNovelId ? (
                 <AssistantAttachmentBar
+                  compact
                   attachments={attachmentState.attachments}
                   uploading={attachmentState.uploading}
                   disabled={isBusy}
@@ -921,6 +931,8 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
           brief={visibleBrief}
           hasConversation={turns.length > 0}
           otherSession={sessions.find(session => session.sessionId !== sessionId && session.readyToLaunch && !session.launchedNovelId)}
+          activeReferenceTitle={activeReferenceTitle}
+          referenceClosenessMode={effectiveRefAnalysisId ? referenceClosenessMode : null}
           authorNotes={turns.slice(-6).map(turn => turn.requestText).join("\n")}
           readyToLaunch={Boolean(state?.readyToLaunch)}
           missingNotes={state?.missingNotes ?? []}
@@ -954,7 +966,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
             });
           }}
         />
-      </div>
+      </WorkspaceColumns>
 
       {visibleBrief && !state?.launchedNovelId ? (
         <BookOpeningTrialDialog

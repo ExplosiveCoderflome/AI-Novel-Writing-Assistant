@@ -105,6 +105,12 @@ test("#508 review P1-2 & #5 client DOM: outline starter/review propagate active 
   const globals = new Map();
   for (const [key, value] of Object.entries({
     window: dom.window,
+    DocumentFragment: dom.window.DocumentFragment,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     FormData: dom.window.FormData,
     sessionStorage: dom.window.sessionStorage,
     localStorage: dom.window.localStorage,

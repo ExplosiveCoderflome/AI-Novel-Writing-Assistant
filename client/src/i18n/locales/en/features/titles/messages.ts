@@ -59,7 +59,13 @@ export default {
   "potential2": "Potential: {{clickRate}}",
   "estimate": "Estimate",
   "titleWorkshop": "Title workshop",
+  "headerContext": "Assets · Title crafting & library",
+  "resizeSplitLabel": "Resize setup and candidate panels",
+  "coverageHint": "Each batch explores multiple naming directions",
   "generateCandidatesFromProjectDetailsAStoryBriefOr": "Generate candidates from project details, a story brief or a reference title. Copy your favorites or save them to the title library for reuse.",
   "generateCandidates": "Generate candidates",
   "titleLibrary": "Title library",
+  "currentCandidates": "Current candidates",
+  "useAsReference": "Use as reference",
+  "generatingCandidatesHint": "Generating a fresh batch of title candidates…",
 } as const;
