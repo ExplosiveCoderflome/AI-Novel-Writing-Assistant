@@ -255,15 +255,22 @@ func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
 	}
 
 	t0 := time.Now()
-	ack := fmt.Sprintf("Ack [%s] queued | Subject: %s", env.MessageID, env.Subject)
-	if err := c.SendToOwner(msg.Chat.ID, msg.MessageID, ack); err != nil {
-		return 0, env, err
+	ackMs := 0.0
+	if !isInstantLookupText(env.Body) {
+		ack := fmt.Sprintf("Ack [%s] queued | Subject: %s", env.MessageID, env.Subject)
+		if err := c.SendToOwner(msg.Chat.ID, msg.MessageID, ack); err != nil {
+			return 0, env, err
+		}
+		ackMs = float64(time.Since(t0).Microseconds()) / 1000.0
 	}
-	ackMs := float64(time.Since(t0).Microseconds()) / 1000.0
 
 	reply, buttons, routeErr := c.routeOwnerCommandWithButtons(env)
-	if len([]rune(reply)) > envelope.MaxPyramidRunes {
-		reply = truncateRunes(reply, envelope.MaxPyramidRunes)
+	maxRunes := envelope.MaxPyramidRunes
+	if len(buttons) > 0 || isInstantLookupText(env.Body) {
+		maxRunes = 1600
+	}
+	if len([]rune(reply)) > maxRunes {
+		reply = truncateRunes(reply, maxRunes)
 	}
 	var sendErr error
 	if len(buttons) > 0 {
@@ -275,6 +282,27 @@ func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
 		return ackMs, env, sendErr
 	}
 	return ackMs, env, routeErr
+}
+
+func isInstantLookupText(raw string) bool {
+	t := strings.TrimSpace(raw)
+	switch t {
+	case "看邮件", "查邮件", "最近邮件", "邮箱", "所有邮件",
+		"条件反射", "反射列表", "已编译技能", "专家列表", "认知专家",
+		"功能列表", "定时任务", "任务进度", "任务列表", "多步任务", "查进度",
+		"常用配方", "配方列表":
+		return true
+	}
+	lc := strings.ToLower(strings.Split(t, " ")[0])
+	if idx := strings.Index(lc, "@"); idx >= 0 {
+		lc = lc[:idx]
+	}
+	switch lc {
+	case "/mail", "/reflex", "/reflexes", "/expert", "/experts",
+		"/jobs", "/features", "/missions", "/recipe", "/recipes", "/help", "/start":
+		return true
+	}
+	return false
 }
 
 func (c *Client) daemonBaseURL() string {
