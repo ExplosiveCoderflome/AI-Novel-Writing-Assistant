@@ -74,6 +74,11 @@ export interface DashboardView {
   unknownClaims?: DirectorUnknownClaimsView;
   replanTarget?: DirectorReplanTarget;
   experimentalTelemetry?: DirectorExperimentalTelemetryView;
+  activeModel?: {
+    provider: string;
+    model: string;
+    source: "director_snapshot";
+  };
   workspaceActivity: WorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {
@@ -397,6 +402,12 @@ export function project(input: ProjectionInput): DashboardView {
       label: toDriver === "auto" ? "按原范围切换为全自动推进" : "按原范围切换为阶段确认"});
   }
 
+  const snapshotProvider = contract.modelConfig?.route?.trim();
+  const snapshotModel = contract.modelConfig?.model?.trim();
+  const activeModel = snapshotProvider && snapshotModel && snapshotProvider !== "default" && snapshotModel !== "default"
+    ? { provider: snapshotProvider, model: snapshotModel, source: "director_snapshot" as const }
+    : undefined;
+
   return {
     runId: contract.runId,
     novelId: contract.novelId,
@@ -412,6 +423,7 @@ export function project(input: ProjectionInput): DashboardView {
     ...(control.status === "paused" && input.production?.unknownClaims ? {unknownClaims: input.production.unknownClaims} : {}),
     ...(control.status === "paused" && control.pause?.kind === "replan" && input.production?.replanTarget ? {replanTarget: input.production.replanTarget} : {}),
     ...(input.experimentalTelemetry ? {experimentalTelemetry: input.experimentalTelemetry} : {}),
+    ...(activeModel ? {activeModel} : {}),
     workspaceActivity: projectWorkspaceActivity(input),
     progress: { done, total: inScope.length, source: "artifact_ledger" },
     debts: { count: facts.debts.length, chapterOrders, items: debtItems },

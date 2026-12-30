@@ -384,6 +384,10 @@ export default function LLMSelector({
         <div className="text-xs text-muted-foreground">{uiI18n.t("noEnabledProviders", {ns: "commonControls"})}</div>
       ) : null}
 
+      {showHelperText && hasRunnableProviders && !onChange ? (
+        <div className="text-xs text-muted-foreground">{uiI18n.t("newTasksOnlyScopeHint", {ns: "commonControls"})}</div>
+      ) : null}
+
       {showParameters ? (
         <div className="grid gap-2 md:grid-cols-2">
           <label className="space-y-1 text-sm">

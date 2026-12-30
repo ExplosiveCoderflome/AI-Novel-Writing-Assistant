@@ -23,8 +23,10 @@ import {
 } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
 import UiText from "@/components/i18n/LocalizedText";
+import SearchableSelect from "@/components/common/SearchableSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { formatDateTime, i18n as uiI18n, presentUiFeedback, toUiText as uiTextValue, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
@@ -32,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { MODEL_ROUTE_LABELS } from "./modelRouteLabels";
 import {
   buildRouteSavePayload,
+  getModelOptions,
   getPreferredModel,
   getProviderConfig,
   getProviderDisplayName,
@@ -57,6 +60,7 @@ import { RoutePresetsSection } from "./models/routes/RoutePresetsSection";
 import { StructuredFallbackCard } from "./models/routes/StructuredFallbackCard";
 
 type ModelRoutesTab = "routes" | "resilience";
+type RouteSetupViewMode = "unified" | "advanced";
 
 function RouteStatusDot({ state }: { state: ConnectivityState }) {
   const colorClass = state === "healthy"
@@ -74,6 +78,8 @@ export default function ModelRoutesPage() {
   useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ModelRoutesTab>("routes");
+  const [routeViewModeOverride, setRouteViewModeOverride] = useState<RouteSetupViewMode | null>(null);
+  const [unifiedSelection, setUnifiedSelection] = useState<{ provider: string; model: string } | null>(null);
   const [actionResult, setActionResult] = useState<UiFeedback>("");
   const [routeDrafts, setRouteDrafts] = useState<Record<string, RouteDraft>>({});
   const [bulkDraft, setBulkDraft] = useState<RouteDraft | null>(null);
@@ -551,6 +557,51 @@ export default function ModelRoutesPage() {
         ? "healthy"
         : "idle";
 
+  const distinctRouteTargets = useMemo(() => {
+    const targets = new Map<string, { provider: string; model: string }>();
+    for (const taskType of taskTypes) {
+      const draft = getRouteDraft(taskType);
+      const p = draft.provider.trim();
+      const m = draft.model.trim();
+      if (p && m) {
+        targets.set(`${p}::${m}`, { provider: p, model: m });
+      }
+    }
+    return [...targets.values()];
+  }, [effectiveRouteMap, routeDrafts, routeMap, taskTypes]);
+
+  const effectiveRouteViewMode: RouteSetupViewMode = routeViewModeOverride
+    ?? (distinctRouteTargets.length <= 1 ? "unified" : "advanced");
+
+  const unifiedProvider = unifiedSelection?.provider
+    ?? distinctRouteTargets[0]?.provider
+    ?? defaultProvider;
+  const unifiedModel = unifiedSelection?.model
+    ?? distinctRouteTargets[0]?.model
+    ?? getPreferredModel(getProviderConfig(providerConfigs, unifiedProvider))
+    ?? defaultModel;
+  const unifiedModelOptions = useMemo(
+    () => getModelOptions(providerConfigs, unifiedProvider, unifiedModel),
+    [providerConfigs, unifiedProvider, unifiedModel],
+  );
+
+  const handleApplyUnifiedModel = () => {
+    const provider = unifiedProvider.trim();
+    const model = unifiedModel.trim();
+    if (!provider || !model || taskTypes.length === 0) return;
+    handleExecuteQuickSwitch({
+      targetTaskTypes: [...taskTypes],
+      provider,
+      primaryModel: model,
+      lightweightModel: "",
+      preserveTuning: true,
+      temperature: "",
+      maxTokens: "",
+      syncStructuredFallback: false,
+      saveImmediately: true,
+    });
+  };
+
   return (
     <div className="space-y-5 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
@@ -655,6 +706,121 @@ export default function ModelRoutesPage() {
 
       {activeTab === "routes" ? (
         <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-muted/45 p-1">
+              <button
+                type="button"
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                  effectiveRouteViewMode === "unified"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setRouteViewModeOverride("unified")}
+              >
+                {uiI18n.t("modelManagement.routeSetupMode.unifiedTab", { ns: "settingsPages" })}
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                  effectiveRouteViewMode === "advanced"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setRouteViewModeOverride("advanced")}
+              >
+                {uiI18n.t("modelManagement.routeSetupMode.advancedTab", {
+                  ns: "settingsPages",
+                  count: taskTypes.length,
+                })}
+              </button>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {uiI18n.t("modelManagement.routeSetupMode.preserveNotice", { ns: "settingsPages" })}
+            </span>
+          </div>
+
+          {effectiveRouteViewMode === "unified" ? (
+            <section className="space-y-4 rounded-xl bg-muted/35 p-5">
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-foreground">
+                  {uiI18n.t("modelManagement.routeSetupMode.unifiedTitle", { ns: "settingsPages" })}
+                </h2>
+                <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                  {uiI18n.t("modelManagement.routeSetupMode.unifiedDescription", { ns: "settingsPages" })}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-background/70 px-3.5 py-2.5 text-xs text-muted-foreground">
+                {distinctRouteTargets.length === 1
+                  ? uiI18n.t("modelManagement.routeSetupMode.currentSummarySingle", {
+                      ns: "settingsPages",
+                      provider: getProviderDisplayName(providerConfigs, distinctRouteTargets[0].provider),
+                      model: distinctRouteTargets[0].model,
+                    })
+                  : uiI18n.t("modelManagement.routeSetupMode.currentSummaryMixed", {
+                      ns: "settingsPages",
+                      count: distinctRouteTargets.length,
+                    })}
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("modelManagement.routeSetupMode.providerLabel", { ns: "settingsPages" })}
+                  </span>
+                  <Select
+                    size="sm"
+                    value={unifiedProvider}
+                    onValueChange={(nextProvider) => {
+                      const nextModel = getPreferredModel(getProviderConfig(providerConfigs, nextProvider));
+                      setUnifiedSelection({ provider: nextProvider, model: nextModel });
+                    }}
+                    options={providerOptions.map((item) => ({
+                      value: item,
+                      label: getProviderDisplayName(providerConfigs, item),
+                    }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("modelManagement.routeSetupMode.modelLabel", { ns: "settingsPages" })}
+                  </span>
+                  <SearchableSelect
+                    value={unifiedModel}
+                    onValueChange={(nextModel) => setUnifiedSelection({ provider: unifiedProvider, model: nextModel })}
+                    options={unifiedModelOptions.map((item) => ({ value: item }))}
+                    placeholder={uiI18n.t("selectModel", { ns: "settingsPages" })}
+                    searchPlaceholder={uiI18n.t("routesSearchModels", { ns: "settingsPages" })}
+                    emptyText={uiI18n.t("noModelsAvailableEmpty", { ns: "settingsPages" })}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isSavingRoutes || !unifiedProvider.trim() || !unifiedModel.trim()}
+                  onClick={handleApplyUnifiedModel}
+                >
+                  {isSavingRoutes
+                    ? uiI18n.t("modelManagement.routeSetupMode.applyingButton", { ns: "settingsPages" })
+                    : uiI18n.t("modelManagement.routeSetupMode.applyToAllButton", { ns: "settingsPages" })}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setRouteViewModeOverride("advanced")}
+                >
+                  {uiI18n.t("modelManagement.routeSetupMode.expandAdvancedButton", { ns: "settingsPages" })}
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <>
           <RoutePresetsSection
             presets={presetsQuery.data?.data ?? []}
             isLoading={presetsQuery.isLoading}
@@ -728,7 +894,52 @@ export default function ModelRoutesPage() {
                       && !routeMap.has(taskType)
                       && !isDirty;
 
-                    return (
+                    const distinctRouteTargets = useMemo(() => {
+    const targets = new Map<string, { provider: string; model: string }>();
+    for (const taskType of taskTypes) {
+      const draft = getRouteDraft(taskType);
+      const p = draft.provider.trim();
+      const m = draft.model.trim();
+      if (p && m) {
+        targets.set(`${p}::${m}`, { provider: p, model: m });
+      }
+    }
+    return [...targets.values()];
+  }, [effectiveRouteMap, routeDrafts, routeMap, taskTypes]);
+
+  const effectiveRouteViewMode: RouteSetupViewMode = routeViewModeOverride
+    ?? (distinctRouteTargets.length <= 1 ? "unified" : "advanced");
+
+  const unifiedProvider = unifiedSelection?.provider
+    ?? distinctRouteTargets[0]?.provider
+    ?? defaultProvider;
+  const unifiedModel = unifiedSelection?.model
+    ?? distinctRouteTargets[0]?.model
+    ?? getPreferredModel(getProviderConfig(providerConfigs, unifiedProvider))
+    ?? defaultModel;
+  const unifiedModelOptions = useMemo(
+    () => getModelOptions(providerConfigs, unifiedProvider, unifiedModel),
+    [providerConfigs, unifiedProvider, unifiedModel],
+  );
+
+  const handleApplyUnifiedModel = () => {
+    const provider = unifiedProvider.trim();
+    const model = unifiedModel.trim();
+    if (!provider || !model || taskTypes.length === 0) return;
+    handleExecuteQuickSwitch({
+      targetTaskTypes: [...taskTypes],
+      provider,
+      primaryModel: model,
+      lightweightModel: "",
+      preserveTuning: true,
+      temperature: "",
+      maxTokens: "",
+      syncStructuredFallback: false,
+      saveImmediately: true,
+    });
+  };
+
+  return (
                       <ModelRouteRow
                         key={taskType}
                         taskType={taskType}
@@ -786,6 +997,8 @@ export default function ModelRoutesPage() {
             onDiscard={() => setRouteDrafts({})}
             onSaveAll={handleSaveAllDirty}
           />
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-5">

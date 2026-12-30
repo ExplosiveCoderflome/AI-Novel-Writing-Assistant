@@ -259,6 +259,11 @@ export interface DashboardView {
   unknownClaims?: import("@ai-novel/shared/types/director/unknownClaims").DirectorUnknownClaimsView;
   replanTarget?: {chapterId: string; chapterOrder: number; planId: string | null; routeSaved: boolean};
   experimentalTelemetry?: import("@ai-novel/shared/types/director/experimentalOptions").DirectorExperimentalTelemetryView;
+  activeModel?: {
+    provider: string;
+    model: string;
+    source: "director_snapshot";
+  };
   workspaceActivity?: import("@ai-novel/shared/types/director/generation").DirectorWorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {

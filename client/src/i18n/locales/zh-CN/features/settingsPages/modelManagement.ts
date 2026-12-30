@@ -187,5 +187,19 @@ export default {
       "builtin_default": "内置推荐",
       "unknown": "未知"
     }
+  },
+  "routeSetupMode": {
+    "unifiedTab": "统一单模型（推荐）",
+    "advancedTab": "按任务精细分配（{{count, number}} 项）",
+    "unifiedTitle": "统一使用一个默认模型",
+    "unifiedDescription": "适合大多数创作者：所有新建任务（大纲、正文、审核、精修等）默认使用下方选定的模型；已启动的自动导演会保持原有模型快照不受影响。",
+    "currentSummarySingle": "当前所有任务统一使用：{{provider}} / {{model}}",
+    "currentSummaryMixed": "当前已为不同任务配置了 {{count, number}} 组模型；保留各自配置可直接切换到“按任务精细分配”。",
+    "providerLabel": "模型厂商",
+    "modelLabel": "默认模型",
+    "applyToAllButton": "应用到全部新建任务",
+    "applyingButton": "正在应用…",
+    "expandAdvancedButton": "按任务精细分配",
+    "preserveNotice": "切换视图模式不会删除或覆盖任何已保存的任务路由。"
   }
 } as const;

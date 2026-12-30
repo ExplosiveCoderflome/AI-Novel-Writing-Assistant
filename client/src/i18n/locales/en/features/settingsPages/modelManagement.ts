@@ -191,5 +191,19 @@ export default {
       "builtin_default": "Recommended",
       "unknown": "Unknown"
     }
+  },
+  "routeSetupMode": {
+    "unifiedTab": "Single model (Recommended)",
+    "advancedTab": "Per-task routing ({{count, number}} tasks)",
+    "unifiedTitle": "Use one model for all new tasks",
+    "unifiedDescription": "Recommended for most authors: new planning, writing, review, and repair tasks will use the selected model below. Running directors keep their locked snapshot model.",
+    "currentSummarySingle": "All tasks currently use: {{provider}} / {{model}}",
+    "currentSummaryMixed": "Tasks currently use {{count, number}} distinct models. Switch to Per-task routing to inspect or adjust each task individually.",
+    "providerLabel": "Provider",
+    "modelLabel": "Default model",
+    "applyToAllButton": "Apply to all new tasks",
+    "applyingButton": "Applying…",
+    "expandAdvancedButton": "Open per-task routing",
+    "preserveNotice": "Switching view modes never deletes or overwrites your saved per-task routes."
   }
 } as const;
