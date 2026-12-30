@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 //! Lightweight native Win32 full-stack supervisor & kill-switch host (`ga-tray.exe`).
 //!
 //! Supports:

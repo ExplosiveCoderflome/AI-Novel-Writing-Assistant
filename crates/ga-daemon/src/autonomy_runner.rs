@@ -414,7 +414,9 @@ pub fn run_target_cycle_with_source(
             if dry_run {
                 ps_args.push("-DryRun".into());
             }
-            let parsed: Value = match std::process::Command::new("powershell")
+            let mut ps_cmd = std::process::Command::new("powershell");
+            crate::no_window(&mut ps_cmd);
+            let parsed: Value = match ps_cmd
                 .args(&ps_args)
                 .current_dir(&state.repo_root)
                 .output()

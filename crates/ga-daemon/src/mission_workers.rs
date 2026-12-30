@@ -24,7 +24,9 @@ pub struct ProcOutcome {
 }
 
 fn which_binary(name: &str) -> Option<PathBuf> {
-    let out = Command::new("where.exe").arg(name).output().ok()?;
+    let mut wcmd = Command::new("where.exe");
+    crate::no_window(&mut wcmd);
+    let out = wcmd.arg(name).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -257,6 +259,7 @@ pub fn run_hermes_worker(
         .filter(|s| !s.is_empty());
 
     let mut cmd = Command::new(bin);
+    crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
         .envs(safe_worker_env())
@@ -327,6 +330,7 @@ pub fn run_agy_worker(
         };
     };
     let mut cmd = Command::new(bin);
+    crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
         .envs(safe_worker_env())
