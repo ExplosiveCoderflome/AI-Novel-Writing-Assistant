@@ -122,6 +122,8 @@ function harness(options = {}) {
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": {},
     "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
+    "@/components/common/SelectControl": { default: "SelectControl" },
+    "@/components/layout/resizableWorkspace": { WorkspaceColumns: "WorkspaceColumns" },
     "@/components/onboarding/CreationSetupContext": {
       useCreationSetup: () => ({
         loading: creationSetupLoading,
@@ -180,7 +182,7 @@ function harness(options = {}) {
     }
     return out;
   }
-  const select = () => find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
+  const select = () => find(node => node.type === "SelectControl" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
   const panel = () => find(node => node.type === "BriefPanel");
   render();
   return { sent, launched, inspirations, sessions, render, select, panel, findAll,

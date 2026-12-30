@@ -42,7 +42,7 @@ export default function AppLayout() {
   const isSettingsRoute = location.pathname === "/settings" || location.pathname.startsWith("/settings/");
   const pageTransitionKey = isSettingsRoute ? "/settings" : location.pathname;
   const isManuscriptWorkspace = Boolean(matchPath("/novels/:id/revision", location.pathname) || location.pathname === "/novels/import-manuscript");
-  const isTitlesWorkspace = location.pathname === "/titles";
+  const isSplitWorkspace = location.pathname === "/titles" || location.pathname === "/novels/opening-chat";
   const isDirectorNovel = Boolean(matchPath("/lab/director/:novelId", location.pathname));
   const isDirectorWorkbench = Boolean(
     isDirectorNovel
@@ -156,12 +156,12 @@ export default function AppLayout() {
               />
             )}
           </div> : null}
-          <main className={(isDirectorNovel || isManuscriptWorkspace) ? DIRECTOR_APP_MAIN_CLASS_NAME : isTitlesWorkspace ? SPLIT_WORKSPACE_APP_MAIN_CLASS_NAME : useMobileFullWidthContent ? AUTO_DIRECTOR_MOBILE_CLASSES.appMain : DEFAULT_APP_MAIN_CLASS_NAME}>
+          <main className={(isDirectorNovel || isManuscriptWorkspace) ? DIRECTOR_APP_MAIN_CLASS_NAME : isSplitWorkspace ? SPLIT_WORKSPACE_APP_MAIN_CLASS_NAME : useMobileFullWidthContent ? AUTO_DIRECTOR_MOBILE_CLASSES.appMain : DEFAULT_APP_MAIN_CLASS_NAME}>
             <div
               key={pageTransitionKey}
               className={(isDirectorNovel || isManuscriptWorkspace)
                 ? "app-page-enter h-full min-h-0 min-w-0 flex-1"
-                : isTitlesWorkspace
+                : isSplitWorkspace
                   ? "app-page-enter flex min-h-full min-w-0 flex-1 flex-col lg:h-full lg:min-h-0"
                   : "app-page-enter flex min-h-full min-w-0 flex-1 flex-col"}
             >
