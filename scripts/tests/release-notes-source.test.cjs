@@ -91,3 +91,28 @@ test("v0.9.11 credits match release history, bilingual READMEs, Mintlify summary
     assert.ok(read("README.en.md").includes("v0.9.11"));
   }
 });
+
+test("v0.9.12 credits match release history, bilingual READMEs, Mintlify summary, and isolated GitHub Release preview", () => {
+  const notes = read("docs/releases/release-notes.md");
+  const sections = notes.split(/^### /m).slice(1);
+  const block = sections.find((section) => /^\d{4}-\d{2}-\d{2} · v0\.9\.12\s*$/m.test(section));
+  assert.ok(block, "release-notes.md must contain a dated v0.9.12 section");
+  const credits = block.split("#### 致谢")[1];
+  assert.ok(credits, "v0.9.12 section must include a dedicated #### 致谢 section");
+  for (const token of ["@Evanchy88", "@juhuakaipingagier", "@adminckfjadkfja", "@Aotola", "@supermiee", "#684", "#687", "#688", "#689", "#725–#730", "#508", "#647", "#721"]) {
+    assert.ok(credits.includes(token), `v0.9.12 credits missing ${token}`);
+  }
+  assert.doesNotMatch(credits, /@ducnt3/, "v0.9.12 credits must not bleed in v0.9.11 contributors");
+  const accounts = (text) => [...new Set(text.match(/@[a-zA-Z0-9-]+/g) ?? [])].sort();
+  const summary = JSON.parse(read("docs/releases/mintlify/v0.9.12.json"));
+  for (const language of ["zh", "en"]) {
+    assert.deepEqual(accounts(summary[language].join("\n")), accounts(credits));
+  }
+  if (sections[0] === block) {
+    assert.ok(read("README.md").includes(block.trim()));
+    for (const handle of accounts(credits)) {
+      assert.ok(read("README.en.md").includes(handle), `README.en.md missing ${handle}`);
+    }
+    assert.ok(read("README.en.md").includes("v0.9.12"));
+  }
+});
