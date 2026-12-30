@@ -23,6 +23,7 @@ import { loadCapability, storedCapacityOverride } from "./compatibility";
 import {
   buildEffectiveModelConfigSummary,
   checkModelRouteCompatibility,
+  resolveModelCapacitySummary,
 } from "./modelCapabilities";
 import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { normalizeTaskType } from "./modelRouter";
@@ -125,6 +126,35 @@ export async function resolveEffectiveModelRoutePreflight(
   }
   const budgetSourceOverride = outputBudget.summaryBudgetSource;
   const effectiveMaxTokensOverride = outputBudget.effectiveMaxTokens;
+
+  // Built-in catalog output limits are reference hints rather than silent runtime clamps so user/task
+  // allowances are never quietly truncated by stale defaults. Warn explicitly if effective > reference.
+  const capacitySummary = resolveModelCapacitySummary({
+    provider: input.provider,
+    model: input.model,
+    baseURL: effectiveBaseUrl,
+  });
+  if (
+    !providerSetsLimit
+    && effectiveMaxTokensOverride != null
+    && capacitySummary.maxOutputTokens.source === "builtin_default"
+    && capacitySummary.maxOutputTokens.value != null
+    && effectiveMaxTokensOverride > capacitySummary.maxOutputTokens.value
+  ) {
+    const fallbackText = `当前生效输出上限（${effectiveMaxTokensOverride}）高于内置参考上限（${capacitySummary.maxOutputTokens.value}）；内置参考值不会自动截断请求，如模型实际支持更高输出可忽略，否则可在「模型与厂商」为该模型设置硬上限。`;
+    compatibility.warnings.push(fallbackText);
+    compatibility.warningUiMessages = [
+      ...(compatibility.warningUiMessages ?? []),
+      {
+        key: "settingsPages:modelManagement.routePreflight.warnings.effectiveOutputExceedsBuiltinReference",
+        params: {
+          effective: effectiveMaxTokensOverride,
+          reference: capacitySummary.maxOutputTokens.value,
+        },
+        fallback: fallbackText,
+      },
+    ];
+  }
 
   // Resolve task-accurate fallback target:
   // Text tasks (`writer` / `chat`) use route fallback chain; structured tasks use structured fallback plan.

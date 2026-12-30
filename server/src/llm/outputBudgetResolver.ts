@@ -5,6 +5,8 @@ import type { EffectiveModelConfigSummary } from "@ai-novel/shared/types/novel/e
 export interface OutputBudgetResolutionInput {
   requestedMaxTokens?: number | null;
   routeMaxTokens?: number | null;
+  /** Resolved fallback numeric allowance (e.g. route default maxTokens) when neither requested nor routeMaxTokens is set. */
+  fallbackBaseMaxTokens?: number | null;
   automaticMaxTokens?: number | null;
   budgetOrigin?: Pick<LlmOutputBudgetTrace, "requestedMaxTokens" | "routeMaxTokens" | "automaticMaxTokens">;
   frozenMaxTokens?: number | null;
@@ -35,7 +37,10 @@ export function computeEffectiveOutputBudget(
   const automaticAllowance = input.automaticMaxTokens != null && Number.isSafeInteger(input.automaticMaxTokens)
     ? Math.max(DEFAULT_MODEL_OUTPUT_TOKENS, input.automaticMaxTokens)
     : DEFAULT_MODEL_OUTPUT_TOKENS;
-  const resolvedBase = input.requestedMaxTokens ?? input.routeMaxTokens ?? automaticAllowance;
+  const resolvedBase = input.requestedMaxTokens
+    ?? input.routeMaxTokens
+    ?? input.fallbackBaseMaxTokens
+    ?? automaticAllowance;
   const origin = input.budgetOrigin ?? {
     requestedMaxTokens: input.requestedMaxTokens ?? null,
     routeMaxTokens: input.routeMaxTokens ?? null,

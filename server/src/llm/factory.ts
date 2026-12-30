@@ -512,7 +512,8 @@ export async function resolveLLMClientOptions(
   const outputBudget = computeEffectiveOutputBudget({
     requestedMaxTokens: options.maxTokens ?? null,
     routeMaxTokens: routeMaxTokens ?? null,
-    automaticMaxTokens: options.automaticMaxTokens ?? resolvedMaxTokens ?? automaticMaxTokens,
+    fallbackBaseMaxTokens: resolvedMaxTokens ?? null,
+    automaticMaxTokens: options.automaticMaxTokens ?? null,
     budgetOrigin: options.budgetOrigin,
     frozenMaxTokens,
     endpointMaxTokens: capability.maxOutputTokens ?? null,

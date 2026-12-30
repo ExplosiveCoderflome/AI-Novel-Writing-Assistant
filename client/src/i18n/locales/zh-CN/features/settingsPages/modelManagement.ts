@@ -163,7 +163,8 @@ export default {
       "toolCallingUnknown": "当前模型工具调用能力未知。",
       "contextWindowUnknown": "上下文窗口长度未知，无法保证满足 {{required, number}} tokens 需求。",
       "maxOutputTokensUnknown": "最大输出额度未知，无法保证满足 {{required, number}} tokens 需求。",
-      "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。"
+      "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。",
+      "effectiveOutputExceedsBuiltinReference": "当前生效输出上限（{{effective, number}}）高于内置参考上限（{{reference, number}}）；内置参考值不会自动截断请求，如模型实际支持更高输出可忽略，否则可在「模型与厂商」为该模型设置硬上限。"
     },
     "staleHint": "草稿已修改，可重新点击“能力预检”查看最新生效配置。"
   },

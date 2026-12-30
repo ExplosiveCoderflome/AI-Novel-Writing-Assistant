@@ -369,9 +369,13 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
       caching: { promptCache: "unknown" },
       modalities: ["text"],
     };
+    const unknownFields = collectUnknownFields(base);
+    if (!unknownFields.includes("modalities")) {
+      unknownFields.push("modalities");
+    }
     return {
       ...base,
-      unknownFields: collectUnknownFields(base),
+      unknownFields,
     };
   }
 
@@ -785,7 +789,7 @@ export function classifyVisionSupport(capabilities: ModelCapabilities): Capabili
   if (capabilities.modalities.includes("image")) {
     return "supported";
   }
-  if (capabilities.capabilitySource === "unknown") {
+  if (capabilities.capabilitySource === "unknown" || capabilities.unknownFields.includes("modalities")) {
     return "unknown";
   }
   return "unsupported";

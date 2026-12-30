@@ -11,7 +11,7 @@ const { registerModelCompatibilityRoutes } = require("../dist/llm/compatibility/
 const compat = require("../dist/llm/compatibility");
 const factory = require("../dist/llm/factory");
 const { resolveEffectiveModelRoutePreflight } = require("../dist/llm/effectiveModelConfig");
-const { resolveModelCapabilities, resolveModelCapacitySummary } = require("../dist/llm/modelCapabilities");
+const { classifyVisionSupport, resolveModelCapabilities, resolveModelCapacitySummary } = require("../dist/llm/modelCapabilities");
 const { saveProviderRequestProtocol } = require("../dist/services/settings/ProviderProtocolSettingsService");
 const { saveStructuredFallbackSettings } = require("../dist/llm/structuredFallbackSettings");
 const { saveRouteFallbackSettings } = require("../dist/llm/routeFallbackSettings");
@@ -247,11 +247,12 @@ test("Stage 1B: 128K output works when explicitly requested without inflating or
   assert.equal(highCapPreflight.effectiveSummary.maxOutputTokens, 128_000);
   assert.equal(highCapPreflight.effectiveSummary.contextWindow, 1_000_000);
 
-  // 4. Capabilities on custom relay reflect user_override instead of unknown
+  // 4. Capabilities on custom relay reflect user_override instead of unknown, while vision stays "unknown" (never falsely unsupported)
   const caps = resolveModelCapabilities(identity);
   assert.equal(caps.capabilitySource, "user_override");
   assert.equal(caps.contextWindow, 1_000_000);
   assert.equal(caps.maxOutputTokens, 128_000);
+  assert.equal(classifyVisionSupport(caps), "unknown");
   const summary = resolveModelCapacitySummary(identity);
   assert.equal(summary.contextWindow.source, "user_override");
   assert.equal(summary.maxOutputTokens.source, "user_override");

@@ -167,7 +167,8 @@ export default {
       "toolCallingUnknown": "Tool calling capability is unknown for the selected model.",
       "contextWindowUnknown": "Context window size is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
       "maxOutputTokensUnknown": "Maximum output token limit is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
-      "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation."
+      "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation.",
+      "effectiveOutputExceedsBuiltinReference": "Effective output limit ({{effective, number}}) exceeds the built-in reference ({{reference, number}}). Built-in references do not silently clamp requests; ignore if the model supports higher output, or set a per-model cap in Models & Providers."
     },
     "staleHint": "Route fields changed since the last preflight. Run preflight again to refresh."
   },
