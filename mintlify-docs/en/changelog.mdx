@@ -12,6 +12,21 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-30" description="v0.9.13">
+
+- Added independent AI reader cold-reading with engagement/fatigue curves, persistent second-draft revision with AI safe chapter rewriting, author preference learning, a unified read/edit/revise prose workspace, and a context-aware AI Writing Assistant forming an end-to-end revision and re-read loop.
+- Added natural-language cross-chapter focused review, resumable full-book health checks, same-range reference book study, 5-layer Project Time Machine version recovery, and pre-delivery verification summaries.
+- Upgraded the Book Opening, Book Edit, and Outline assistants with unified multi-session management, context scoping, automatic history compression, and document/image multimodal uploads.
+- Added independent per-model context window and max output configuration, relaxing legacy 16K/32K output token caps across key endpoints without inflating routine chapter token budgets, along with model routing preset libraries, one-click provider switching, task fallback chains, and default-route compatibility preflight.
+- Added read-only multi-branch story exploration, opt-in anonymized diagnostics (off by default), sanitized local diagnostic log exports, and in-app bug feedback.
+- Improved resizable desktop split panes, full-width dual-pane Title Studio and AI Book Opening workspaces, 4 new light/dark themes with live preview, a borderless top-bar AI Live status strip, queue-wait timeout exclusion, custom provider `/v1` resolution with base-URL API key protection, reverse-proxy auth passthrough, and Markdown chapter import.
+- Fixed preflight vs. runtime model resolution mismatches, false cross-model fallback context budget rejections, 404 collection errors after switching same-dimension Embedding models or Qdrant URLs, blank timeout settings clamped to 5000ms, truncated book-analysis retries, cross-chapter focused review context isolation, second-draft lock/undo invalidation issues, and Anthropic-compatible endpoint protocol mismatches causing 404 errors or empty short-story outputs.
+- Thanks to @Evanchy88 for merged PRs #684 and #687–#689, plus 12 additional improvements absorbed into beta (#685 via #712, #686 via #714, #724 via #735, #731 via #734, and #725–#730, #732, #733 via #737) along with extensive regression tests.
+- Thanks to @juhuakaipingagier for proposals adopted in task fallback chains (#549, #618), book-analysis and outline validation/budgets (#564, #566, #578, #590, #591), AI Live observation and cache governance (#627–#629), and book creation handoff and approval scope clarity (#638, #641, #646).
+- Thanks to @adminckfjadkfja (#508 assistant sessions & multimodal suggestion), @Aotola (#647 director safe chapter rewrite suggestion), @supermiee (#721 root-cause report on blank timeout settings clamped to 5000ms), and @xellossrobin (#718 Anthropic-compatible endpoint mismatch report) for their feedback and help.
+
+</Update>
+
 <Update label="2026-12-27" description="v0.9.11">
 
 - Fixed an issue where chapter material sync could stay stuck in a syncing state if the app was closed or restarted after a manual chapter save; incomplete sync jobs now recover automatically on restart, and interrupted or failed syncs report clear failure states that can be manually retried.
