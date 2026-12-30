@@ -42,6 +42,7 @@ import {
   resolveAutoDirectorResetStepsForWorkflowProgress,
   shouldShowBookAutomationProjectionWithoutActiveTask,
 } from "./novelWorkspaceRailState";
+import { shouldQueryLongFormWorkspaceRailData } from "./novelWorkspaceRailPolicy";
 import {
   NOVEL_WORKSPACE_FLOW_STEPS,
   normalizeNovelWorkspaceTab,
@@ -110,25 +111,31 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
     queryFn: () => getNovelDetail(novelId),
     enabled: Boolean(novelId),
   });
+  const novelDetail = novelDetailQuery.data?.data;
+  const shouldLoadLongFormData = shouldQueryLongFormWorkspaceRailData({
+    novelId,
+    isDetailResolved: Boolean(novelDetail),
+    narrativeForm: novelDetail?.narrativeForm,
+  });
   const novelWorldQuery = useQuery({
     queryKey: queryKeys.novels.novelWorld(novelId),
     queryFn: () => getNovelWorld(novelId),
-    enabled: Boolean(novelId),
+    enabled: shouldLoadLongFormData,
   });
   const volumeWorkspaceQuery = useQuery({
     queryKey: queryKeys.novels.volumeWorkspace(novelId),
     queryFn: () => getNovelVolumeWorkspace(novelId),
-    enabled: Boolean(novelId),
+    enabled: shouldLoadLongFormData,
   });
   const qualityReportQuery = useQuery({
     queryKey: queryKeys.novels.qualityReport(novelId),
     queryFn: () => getNovelQualityReport(novelId),
-    enabled: Boolean(novelId),
+    enabled: shouldLoadLongFormData,
   });
   const activeTaskQuery = useQuery({
     queryKey: queryKeys.novels.autoDirectorTask(novelId),
     queryFn: () => getActiveAutoDirectorTask(novelId),
-    enabled: Boolean(novelId),
+    enabled: shouldLoadLongFormData,
     refetchInterval: (query) => {
       const task = query.state.data?.data;
       return task && (task.status === "queued" || task.status === "running" || task.status === "waiting_approval")
@@ -139,7 +146,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
   const bookAutomationQuery = useQuery({
     queryKey: queryKeys.novels.directorBookAutomation(novelId),
     queryFn: () => getDirectorBookAutomationProjection(novelId),
-    enabled: Boolean(novelId),
+    enabled: shouldLoadLongFormData,
     retry: false,
     refetchInterval: (query) => {
       const status = query.state.data?.data?.projection?.status;
@@ -147,7 +154,6 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
     },
   });
 
-  const novelDetail = novelDetailQuery.data?.data;
   const workspace = volumeWorkspaceQuery.data?.data;
   const qualitySummary = qualityReportQuery.data?.data?.summary;
   const latestActiveTask = activeTaskQuery.isFetchedAfterMount

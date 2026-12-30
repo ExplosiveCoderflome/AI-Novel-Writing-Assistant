@@ -12,6 +12,7 @@ const LEGACY_MESSAGES: Readonly<Record<string, string>> = {
   "服务器错误，请稍后重试。": "errors:serverError",
   "请求参数校验失败。": "errors:validationFailed",
   "请求体过大，请缩短文本或分段上传。": "errors:bodyTooLarge",
+  "请求体不是合法的 JSON。": "errors:invalidJson",
   "请求失败。": "errors:requestFailed",
   "网络连接失败，请检查网络后重试。": "errors:networkUnavailable",
   "请输入有效的访问令牌。": "errors:tokenRequired",
@@ -19,6 +20,7 @@ const LEGACY_MESSAGES: Readonly<Record<string, string>> = {
 const ERROR_CODES: Readonly<Record<string, string>> = {
   INTERNAL_SERVER_ERROR: "errors:serverError",
   REQUEST_BODY_TOO_LARGE: "errors:bodyTooLarge",
+  INVALID_JSON: "errors:invalidJson",
   VALIDATION_ERROR: "errors:validationFailed",
 };
 

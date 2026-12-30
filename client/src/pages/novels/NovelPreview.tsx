@@ -229,7 +229,7 @@ export default function NovelPreview() {
               <BookOpen className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("fullBook", {ns: "novelReader"})}</span>
             </Button>
             <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" title={uiI18n.t("openWorkspace", {ns: "novelReader"})} aria-label={uiI18n.t("openWorkspace", {ns: "novelReader"})}>
-              <Link to={`/novels/${id}/edit`}><Settings2 className="h-4 w-4" /></Link>
+              <Link to={workspaceHref}><Settings2 className="h-4 w-4" /></Link>
             </Button>
           </div>
         </div>
