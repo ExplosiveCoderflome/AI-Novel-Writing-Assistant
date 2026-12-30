@@ -379,6 +379,9 @@ func (c *Client) routeOwnerCommandWithButtons(env envelope.Envelope) (string, []
 	if reply, handled, err := c.handleMissionCommand(cmd, text, fields); handled {
 		return reply, nil, err
 	}
+	if reply, btns, handled, err := c.handleMailCommand(cmd, text, fields); handled {
+		return reply, btns, err
+	}
 	if cmd == "" {
 		if text == "安全体检" || text == "安全状态" {
 			reply, _, err := c.formatSecurityStatus()
@@ -396,6 +399,9 @@ func (c *Client) routeOwnerCommandWithButtons(env envelope.Envelope) (string, []
 		if reply, handled, err := c.tryPlainMissionLookup(text); handled {
 			return reply, nil, err
 		}
+		if reply, btns, handled, err := c.tryPlainMailLookup(text); handled {
+			return reply, btns, err
+		}
 		if reply, handled, err := c.tryPlainGateDecision(text, env.InReplyTo); handled {
 			return reply, nil, err
 		}
@@ -411,8 +417,9 @@ func (c *Client) routeOwnerCommandWithButtons(env envelope.Envelope) (string, []
 func (c *Client) routeStandardOwnerCommand(cmd, text string, fields []string, env envelope.Envelope) (string, error) {
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.9.0 在线。\n" +
+		return "GeneralAgent Always-On v1.10.0 在线。\n" +
 			"直接说人话可自动识别多步任务派单（或走 Lane B 脱敏对话）；开头加「纯本地:」不出网。\n" +
+			"邮件助理：/mail [all]（或「看邮件」） | /draft <邮箱|#编号> <要点>（只写草稿绝不发送）\n" +
 			"多步任务：/do [@工作区] [hermes|agy] <任务> | /missions [id] | /cancel <id>\n" +
 			"配方与定时：/recipe | /run <配方名> | /schedule <配方名> [daily|weekly|12h] | /unschedule <配方名>\n" +
 			"速查：/features（功能列表） | /jobs（定时任务） | /brain（大脑状态 / 待审提案）\n" +

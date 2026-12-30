@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 $reposRoot = Join-Path $CacheRoot "repos"
 $manifestPath = Join-Path $CacheRoot "cache_manifest.json"
@@ -23,7 +23,13 @@ function Test-PathWithTimeout {
     try {
         [void]$ps.AddScript({
             param($p)
-            return [System.IO.Directory]::Exists($p)
+            try {
+                if (-not [System.IO.Directory]::Exists($p)) { return $false }
+                $null = [System.IO.Directory]::GetFileSystemEntries($p)
+                return $true
+            } catch {
+                return $false
+            }
         }).AddArgument($TargetPath)
         $handle = $ps.BeginInvoke()
         if ($handle.AsyncWaitHandle.WaitOne($TimeoutMs)) {

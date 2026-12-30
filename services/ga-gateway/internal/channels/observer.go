@@ -239,6 +239,40 @@ func NewObserverMuxWithHooks(
 		writeJSON(w, http.StatusOK, map[string]any{"items": TailObservations(dataDir, limit)})
 	})
 
+	mux.HandleFunc("/mail/recent", func(w http.ResponseWriter, r *http.Request) {
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
+		limit := 8
+		if q, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && q > 0 && q <= 50 {
+			limit = q
+		}
+		includeSelf := r.URL.Query().Get("all") == "1" || strings.EqualFold(r.URL.Query().Get("all"), "true")
+		cfg, imapOn := LoadImapConfigFromEnv()
+		items := ListRecentMail(dataDir, limit, includeSelf, cfg.User)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":        items,
+			"count":        len(items),
+			"imap_enabled": imapOn,
+			"account":      cfg.User,
+		})
+	})
+
+	mux.HandleFunc("/mail/item", func(w http.ResponseWriter, r *http.Request) {
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
+		cfg, _ := LoadImapConfigFromEnv()
+		item, ok := FindMailByShortID(dataDir, r.URL.Query().Get("id"), cfg.User)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "mail item not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, item)
+	})
+
 	mux.HandleFunc("/brief", func(w http.ResponseWriter, r *http.Request) {
 		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
