@@ -25,6 +25,7 @@ import {
   enqueueNovelSecondDraftIssue,
   generateNovelReviewCandidatePreview,
   getNovelReviewTask,
+  isManuscriptReviewRestartPaused,
   listNovelReviewTasks,
   pauseNovelReviewTask,
   planNovelFocusedReview,
@@ -511,7 +512,7 @@ export function ManuscriptReviewPanel({
 
           {activeTask ? (
             <div className="space-y-4 rounded-lg bg-muted/25 p-4 text-xs leading-5">
-              {activeTask.pendingManualRecovery && activeTask.pauseReason === "server_restarted" ? (
+              {isManuscriptReviewRestartPaused(activeTask) ? (
                 <div className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-foreground">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
                   <span>{t("readerStudio.manuscriptReview.restartRecoveryNotice")}</span>

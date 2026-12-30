@@ -101,7 +101,7 @@ test('proposal generation maps a transport failure to a readable 502', async (t)
   };
   await assert.rejects(
     new OutlineProposalService(repository).generate('project-1', { kind: 'edit', requestText: '改一下' }),
-    (error) => error instanceof AppError && error.statusCode === 502 && error.message.includes('网络错误'),
+    (error) => error instanceof AppError && error.statusCode === 502 && error.message.includes('无法连接模型服务'),
   );
 });
 

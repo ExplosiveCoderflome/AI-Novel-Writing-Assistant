@@ -11,7 +11,18 @@ test("language changes re-render saved provider tests, receipts and event option
   const { document, HTMLInputElement, Event } = dom.window;
   const restore = [];
   t.after(() => { restore.reverse().forEach(fn => fn()); dom.window.close(); });
-  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+  for (const [name, value] of Object.entries({
+    window: dom.window,
+    document,
+    DocumentFragment: dom.window.DocumentFragment,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     restore.push(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);

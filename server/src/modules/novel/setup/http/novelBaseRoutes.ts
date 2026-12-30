@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { createManualWorkflowNovelWithFoundation } from "../application/createManualWorkflowNovel";
-import { buildFoundationBrief, type ManualCreateFoundationSnapshot } from "../../../../services/novel/director/foundationBrief";
+import { buildFoundationBrief, type ManualCreateFoundationSnapshot } from "../../../../services/novel/director/state/foundationBrief";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {

@@ -1,6 +1,6 @@
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
-import { prisma } from "../../../db/prisma";
+import { prisma } from "../../../../db/prisma";
 
 export const FOUNDATION_BRIEF_MAX_CHARS = 1800;
 

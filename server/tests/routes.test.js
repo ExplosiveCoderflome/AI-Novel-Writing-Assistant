@@ -410,10 +410,10 @@ test("POST /api/llm/model-routes/connectivity returns per-task connectivity stat
 
 test("GET and PUT /api/llm/structured-fallback expose the global fallback configuration", async () => {
   const originalGetStructuredFallbackSettings = structuredFallbackSettings.getStructuredFallbackSettings;
+  const originalGetStructuredFallbackAdminSettings = structuredFallbackSettings.getStructuredFallbackAdminSettings;
   const originalSaveStructuredFallbackSettings = structuredFallbackSettings.saveStructuredFallbackSettings;
   let savedPayload = null;
-
-  structuredFallbackSettings.getStructuredFallbackSettings = async () => ({
+  let currentSettings = {
     enabled: false,
     provider: "deepseek",
     model: "deepseek-chat",
@@ -423,10 +423,17 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
     requestProtocol: "auto",
     structuredResponseFormat: "auto",
     reasoningEffort: null,
+  };
+
+  structuredFallbackSettings.getStructuredFallbackSettings = async () => currentSettings;
+  structuredFallbackSettings.getStructuredFallbackAdminSettings = async () => ({
+    ...currentSettings,
+    taskOverrides: {},
+    coolingDownTargets: [],
   });
   structuredFallbackSettings.saveStructuredFallbackSettings = async (input) => {
     savedPayload = input;
-    return {
+    currentSettings = {
       enabled: true,
       provider: "openai",
       model: "gpt-4o-mini",
@@ -437,6 +444,7 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
       structuredResponseFormat: "json_schema",
       reasoningEffort: "high",
     };
+    return currentSettings;
   };
 
   const app = createApp();
@@ -490,6 +498,7 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
     assert.equal(putPayload.data.reasoningEffort, "high");
   } finally {
     structuredFallbackSettings.getStructuredFallbackSettings = originalGetStructuredFallbackSettings;
+    structuredFallbackSettings.getStructuredFallbackAdminSettings = originalGetStructuredFallbackAdminSettings;
     structuredFallbackSettings.saveStructuredFallbackSettings = originalSaveStructuredFallbackSettings;
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

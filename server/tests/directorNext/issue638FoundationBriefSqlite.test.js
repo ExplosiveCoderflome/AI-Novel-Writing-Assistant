@@ -13,7 +13,7 @@ const {
   extractFoundationBriefFromSeedPayload,
   mergeFoundationIntoSeedPayload,
   readNovelManualFoundationBrief,
-} = require("../../dist/services/novel/director/foundationBrief.js");
+} = require("../../dist/services/novel/director/state/foundationBrief.js");
 const {
   buildDirectorBookContractContextBlocks,
   buildStoryMacroDecompositionContextBlocks,

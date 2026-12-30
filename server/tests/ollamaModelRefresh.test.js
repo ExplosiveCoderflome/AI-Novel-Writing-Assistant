@@ -14,8 +14,9 @@ test("refreshing Ollama models explains a refused connection and preserves endpo
   const endpoints = [];
   let compatibleEndpointAvailable = false;
   t.mock.method(globalThis, "fetch", async (url) => {
-    endpoints.push(url);
-    if (compatibleEndpointAvailable && url === baseURL + "/v1/models") {
+    const href = String(url);
+    endpoints.push(href);
+    if (compatibleEndpointAvailable && href === baseURL + "/v1/models") {
       return Response.json({ data: [{ id: "llama3.2" }] });
     }
     throw new TypeError("fetch failed", { cause: refused });

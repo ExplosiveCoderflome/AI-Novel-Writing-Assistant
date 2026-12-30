@@ -57,7 +57,7 @@ import {
 } from "./storyMacroPlanService.shared";
 import { WorldContextGateway } from "../worldContext/WorldContextGateway";
 import { NovelContinuationService } from "../NovelContinuationService";
-import { readNovelManualFoundationBrief } from "../director/foundationBrief";
+import { readNovelManualFoundationBrief } from "../director/state/foundationBrief";
 
 interface LLMOptions {
   provider?: LLMProvider;
