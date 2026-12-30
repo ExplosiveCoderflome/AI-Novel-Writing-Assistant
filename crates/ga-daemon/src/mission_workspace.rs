@@ -209,7 +209,9 @@ pub fn prepare_mission_workspace(
     if entry.mode == "worktree" && src_canon.join(".git").exists() {
         let wt_dir = base_dir.join("worktree");
         fs::create_dir_all(&base_dir).map_err(|e| format!("create mission dir: {e}"))?;
-        let out = Command::new("git")
+        let mut gcmd = Command::new("git");
+        crate::no_window(&mut gcmd);
+        let out = gcmd
             .arg("-C")
             .arg(&src_canon)
             .args(["worktree", "add", "--detach"])
@@ -250,7 +252,9 @@ pub fn capture_worktree_diff_summary(workdir: &Path, mission_dir: &Path) -> Stri
     if !workdir.join(".git").exists() {
         return String::new();
     }
-    let st = Command::new("git")
+    let mut st_cmd = Command::new("git");
+    crate::no_window(&mut st_cmd);
+    let st = st_cmd
         .arg("-C")
         .arg(workdir)
         .args(["status", "--short"])
@@ -258,7 +262,9 @@ pub fn capture_worktree_diff_summary(workdir: &Path, mission_dir: &Path) -> Stri
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
-    let stat = Command::new("git")
+    let mut stat_cmd = Command::new("git");
+    crate::no_window(&mut stat_cmd);
+    let stat = stat_cmd
         .arg("-C")
         .arg(workdir)
         .args(["diff", "--stat"])
@@ -266,7 +272,9 @@ pub fn capture_worktree_diff_summary(workdir: &Path, mission_dir: &Path) -> Stri
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
-    if let Ok(full) = Command::new("git").arg("-C").arg(workdir).arg("diff").output() {
+    let mut full_cmd = Command::new("git");
+    crate::no_window(&mut full_cmd);
+    if let Ok(full) = full_cmd.arg("-C").arg(workdir).arg("diff").output() {
         if !full.stdout.is_empty() {
             let _ = fs::write(mission_dir.join("diff.patch"), &full.stdout);
         }

@@ -58,6 +58,17 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(windows)]
+pub(crate) fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd
+}
+
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|a| a == "--simulate-crash") {

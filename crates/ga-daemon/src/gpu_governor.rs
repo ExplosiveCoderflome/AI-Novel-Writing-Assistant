@@ -61,7 +61,9 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Result<GpuVramStatus, String> {
 
 /// Probe live RTX 4090 VRAM usage via `nvidia-smi`.
 pub fn probe_gpu_vram() -> Result<GpuVramStatus, String> {
-    let out = Command::new("nvidia-smi")
+    let mut cmd = Command::new("nvidia-smi");
+    crate::no_window(&mut cmd);
+    let out = cmd
         .args([
             "--query-gpu=name,memory.used,memory.total,utilization.gpu",
             "--format=csv,noheader,nounits",
