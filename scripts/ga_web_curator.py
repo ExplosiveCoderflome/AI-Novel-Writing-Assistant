@@ -303,9 +303,12 @@ def fetch_huggingface(limit: int) -> tuple[list[dict[str, Any]], str]:
 def fetch_github(limit: int) -> tuple[list[dict[str, Any]], str]:
     since = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%d")
     hdrs = {"Accept": "application/vnd.github+json"}
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    proxy_base = os.environ.get("GA_GITHUB_PROXY_URL", "").strip().rstrip("/")
+    placeholder = os.environ.get("GA_GITHUB_PLACEHOLDER", "").strip()
+    token = placeholder or os.environ.get("GITHUB_TOKEN", "").strip()
     if token:
         hdrs["Authorization"] = f"Bearer {token}"
+    api_base = proxy_base if (proxy_base and placeholder) else "https://api.github.com"
 
     queries = [
         f'(agent OR mcp OR "context engineering" OR harness) stars:>=200 pushed:>={since}',
@@ -313,7 +316,7 @@ def fetch_github(limit: int) -> tuple[list[dict[str, Any]], str]:
     ]
     by_name: dict[str, dict[str, Any]] = {}
     for q in queries:
-        url = f"https://api.github.com/search/repositories?q={quote(q)}&sort=stars&order=desc&per_page=10"
+        url = f"{api_base}/search/repositories?q={quote(q)}&sort=stars&order=desc&per_page=10"
         data = http_get_json(url, headers=hdrs, timeout=20)
         for repo in data.get("items") or []:
             fn = str(repo.get("full_name") or "").strip()

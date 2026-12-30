@@ -96,6 +96,11 @@ pub fn run_target_cycle_with_source(
     let now = now_unix();
     let cfg_val: Value = serde_json::from_str(&target.config_json).unwrap_or_else(|_| json!({}));
 
+    let mark_run = |status: &str| {
+        if !dry_run {
+            let _ = store.mark_target_run(&target.id, now, status, None);
+        }
+    };
     let mut run_status = "ok".to_string();
     let outcome = match target.kind.as_str() {
         "machine_b_health" => {
@@ -117,7 +122,7 @@ pub fn run_target_cycle_with_source(
             let live = res.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
             let status_str = if live { "live" } else { "offline" };
             run_status = status_str.into();
-            let _ = store.mark_target_run(&target.id, now, status_str, None);
+            mark_run(status_str);
             if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
                 let _ = mem.record_bench_card(&BenchCard {
                     id: format!("bc-{}", Uuid::new_v4().simple()),
@@ -148,7 +153,7 @@ pub fn run_target_cycle_with_source(
                     Ok(m) => m,
                     Err(e) => {
                         let msg = e.to_string();
-                        let _ = store.mark_target_run(&target.id, now, "error", None);
+                        mark_run("error");
                         crate::jobs_view::record_run_outcome(
                             state, target_id, &target.kind, trigger_source, started_at,
                             t0.elapsed().as_millis() as i64, "error", &json!({"error": msg}),
@@ -160,7 +165,7 @@ pub fn run_target_cycle_with_source(
                     *g = Some(manifest.created_at_utc.clone());
                 }
                 run_status = "backup_ok".into();
-                let _ = store.mark_target_run(&target.id, now, "backup_ok", None);
+                mark_run("backup_ok");
                 serde_json::to_value(manifest).unwrap_or_else(|_| json!({"ok": true}))
             }
         }
@@ -168,7 +173,7 @@ pub fn run_target_cycle_with_source(
             if !dry_run {
                 let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
                 if used >= 24 {
-                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    mark_run("quota_paused");
                     let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
                     crate::jobs_view::record_run_outcome(
                         state, target_id, &target.kind, trigger_source, started_at,
@@ -193,7 +198,7 @@ pub fn run_target_cycle_with_source(
             if !dry_run {
                 let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
                 if used >= 24 {
-                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    mark_run("quota_paused");
                     let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
                     crate::jobs_view::record_run_outcome(
                         state, target_id, &target.kind, trigger_source, started_at,
@@ -253,7 +258,7 @@ pub fn run_target_cycle_with_source(
                 "kb_sync": kb_stats,
                 "brain_kb_sync": brain_kb_stats,
             });
-            let _ = store.mark_target_run(&target.id, now, "ok", None);
+            mark_run("ok");
             let _lg = state.ledger_lock.lock();
             if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
                 let _ = rec.append(target_id, "memory_maintenance_completed", "autonomy", res.clone());
@@ -264,7 +269,7 @@ pub fn run_target_cycle_with_source(
             let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
             let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
             if !dry_run && is_quiet_hours(qs, qe) {
-                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                mark_run("quiet_hours_deferred");
                 let res = json!({"deferred": true, "reason": "quiet_hours"});
                 crate::jobs_view::record_run_outcome(
                     state, target_id, &target.kind, trigger_source, started_at,
@@ -310,14 +315,14 @@ pub fn run_target_cycle_with_source(
                 notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &digest, Some(&state.control_token), None)
             };
             run_status = if sent { "sent" } else { "dry_or_offline" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             json!({"sent": sent, "digest": digest})
         }
         "web_kb_curator" => {
             let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
             let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
             if !dry_run && is_quiet_hours(qs, qe) {
-                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                mark_run("quiet_hours_deferred");
                 let res = json!({"deferred": true, "reason": "quiet_hours"});
                 crate::jobs_view::record_run_outcome(
                     state, target_id, &target.kind, trigger_source, started_at,
@@ -344,10 +349,17 @@ pub fn run_target_cycle_with_source(
             if dry_run {
                 args.push("--dry-run".into());
             }
-            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job(
+            let gh_binding = crate::secretless_proxy::ensure_github_secretless_binding(state);
+            let mut extra_env: Vec<(&str, &str)> = Vec::new();
+            if let Some((ref gw_url, ref ph)) = gh_binding {
+                extra_env.push(("GA_GITHUB_PROXY_URL", gw_url.as_str()));
+                extra_env.push(("GA_GITHUB_PLACEHOLDER", ph.as_str()));
+            }
+            let parsed: Value = match crate::security_sandbox::run_command_in_hardened_job_with_env(
                 "python",
                 &args,
                 Some(&state.repo_root),
+                &extra_env,
                 Duration::from_secs(300),
             ) {
                 Ok((code, stdout, _stderr)) => serde_json::from_str(stdout.trim()).unwrap_or_else(|_| {
@@ -359,7 +371,7 @@ pub fn run_target_cycle_with_source(
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             let status = if !ok { "error" } else if added > 0 { "ok" } else { "empty" };
             run_status = status.into();
-            let _ = store.mark_target_run(&target.id, now, status, None);
+            mark_run(status);
             {
                 let _lg = state.ledger_lock.lock();
                 if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
@@ -409,7 +421,7 @@ pub fn run_target_cycle_with_source(
             };
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             {
                 let _lg = state.ledger_lock.lock();
                 if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
@@ -422,28 +434,28 @@ pub fn run_target_cycle_with_source(
             let parsed = crate::security_ops::run_supply_chain_guard_script(state, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             parsed
         }
         "security_rsi" => {
             let parsed = crate::security_ops::run_security_rsi_script(state, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             parsed
         }
         "brain_sync" => {
             let parsed = crate::brain_bridge::run_brain_sync_job(state, &cfg_val, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             parsed
         }
         "brain_dream" => {
             let parsed = crate::brain_bridge::run_brain_dream_job(state, &cfg_val, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "error" }.into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             parsed
         }
         "z_cache_sync" => {
@@ -487,7 +499,7 @@ pub fn run_target_cycle_with_source(
                 "error"
             }
             .into();
-            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+            mark_run(&run_status);
             {
                 let _lg = state.ledger_lock.lock();
                 if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
@@ -501,7 +513,7 @@ pub fn run_target_cycle_with_source(
             let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
             if trigger_source == "scheduled" && is_quiet_hours(qs, qe) {
                 run_status = "deferred_quiet_hours".into();
-                let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                mark_run(&run_status);
                 json!({"deferred": true, "reason": "quiet_hours"})
             } else {
                 let rname = cfg_val.get("recipe_name").and_then(|v| v.as_str()).unwrap_or("").trim();
@@ -518,12 +530,12 @@ pub fn run_target_cycle_with_source(
                     })) {
                         Ok(out) => {
                             run_status = "dispatched".into();
-                            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                            mark_run(&run_status);
                             out
                         }
                         Err((_, msg)) => {
                             run_status = "error".into();
-                            let _ = store.mark_target_run(&target.id, now, &run_status, None);
+                            mark_run(&run_status);
                             json!({"ok": false, "error": msg})
                         }
                     }
@@ -531,7 +543,7 @@ pub fn run_target_cycle_with_source(
             }
         }
         other => {
-            let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
+            mark_run("unsupported_kind");
             let err_msg = format!("unsupported target kind: {other}");
             crate::jobs_view::record_run_outcome(
                 state, target_id, &target.kind, trigger_source, started_at,
