@@ -1,0 +1,6 @@
+{
+  "suite": "reflex_v20_ablation",
+  "llm_baseline_warm_ms": 630.7,
+  "llm_baseline_tokens_per_call": 420,
+  "notes": "Zero overlap between dev_cases.jsonl and held_out_cases.jsonl. Outside read-only eval/."
+}

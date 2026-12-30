@@ -839,6 +839,56 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10m: v2.0.0 Reflex Compiler & Heuristic Self-Healing (ReflexPack v1)
+# ---------------------------------------------------------------------------
+try {
+    $rfxUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/reflexes"
+    $rfxAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/reflexes" -Headers $AuthHeaders
+    $rfxJson   = ConvertFrom-JsonSafe $rfxAuth.Body
+    $rfxCount  = if ($rfxJson -and $null -ne $rfxJson.count) { [int]$rfxJson.count } else { 0 }
+
+    $vrfRes    = Invoke-ProbeHttp -Uri "$DaemonUrl/reflexes/verify" -Method "POST" -Headers $AuthHeaders -JsonBody "{}"
+    $vrfJson   = ConvertFrom-JsonSafe $vrfRes.Body
+    $vrfOk     = ($vrfRes.StatusCode -eq 200) -and [bool]$vrfJson.all_passed
+
+    $gmBody    = @{
+        slug = "gmail-triage-digest"
+        input = @{ items = @(@{ sender = "ACE Music <hello@acemusic.ai>"; subject = "=?UTF-8?q?ACE_Music=E2=80=99s_MCP_server_is_now_live?="; snippet = ""; self_addr = "uncleclaw56@gmail.com" }) }
+    } | ConvertTo-Json -Depth 5 -Compress
+    $gmRes     = Invoke-ProbeHttp -Uri "$DaemonUrl/reflexes/run" -Method "POST" -Headers $AuthHeaders -JsonBody $gmBody
+    $gmJson    = ConvertFrom-JsonSafe $gmRes.Body
+    $gmOk      = ($gmRes.StatusCode -eq 200) -and [bool]$gmJson.invariant_ok -and ($gmJson.output.items[0].subject -notmatch "=\?UTF-8\?")
+
+    $clsBody   = @{ text = "hello there" } | ConvertTo-Json -Compress
+    $clsRes    = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/classify" -Method "POST" -Headers $AuthHeaders -JsonBody $clsBody
+    $clsJson   = ConvertFrom-JsonSafe $clsRes.Body
+    $clsBy     = if ($clsJson -and $clsJson.PSObject.Properties["classified_by"]) { [string]$clsJson.classified_by } else { "" }
+    $clsReason = if ($clsJson -and $clsJson.PSObject.Properties["reason"]) { [string]$clsJson.reason } else { "" }
+    $clsOk     = ($clsRes.StatusCode -eq 200) -and (($clsBy -eq "reflex:nl-intent-router") -or ($clsReason -eq "no_mission_cue"))
+
+    $clsHitB   = @{ text = "please fix this python bug script" } | ConvertTo-Json -Compress
+    $clsHit    = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/classify" -Method "POST" -Headers $AuthHeaders -JsonBody $clsHitB
+    $clsHitJ   = ConvertFrom-JsonSafe $clsHit.Body
+    $hitBy     = if ($clsHitJ -and $clsHitJ.PSObject.Properties["classified_by"]) { [string]$clsHitJ.classified_by } else { "" }
+    $hitMs     = if ($clsHitJ -and $clsHitJ.PSObject.Properties["latency_ms"]) { [int]$clsHitJ.latency_ms } else { 9999 }
+    $hitOk     = ($clsHit.StatusCode -eq 200) -and ($hitBy -eq "reflex:nl-intent-router") -and ($hitMs -lt 250)
+
+    $tlaPath   = Join-Path $RepoRoot "formal\ReflexLifecycle.tla"
+    $tlaOk     = Test-Path $tlaPath
+    if ($tlaOk -and (Get-Command relman -ErrorAction SilentlyContinue)) {
+        $fRaw = (& relman formal -repo-dir $RepoRoot -tla-file $tlaPath -json 2>&1 | Out-String).Trim()
+        $tlaOk = ($LASTEXITCODE -eq 0) -and ($fRaw -match "ReflexLifecycle")
+    }
+
+    $ok10m = ($rfxUnauth.StatusCode -eq 401) -and ($rfxAuth.StatusCode -eq 200) -and ($rfxCount -ge 2) -and $vrfOk -and $gmOk -and $clsOk -and $hitOk -and $tlaOk
+    $ev10m = "rfx=({0}/{1},n={2}); verify={3}; gmail_inv={4}; nl_hit={5}({6}ms); tla={7}" -f `
+        $rfxUnauth.StatusCode, $rfxAuth.StatusCode, $rfxCount, $vrfOk, $gmOk, $hitOk, $hitMs, $tlaOk
+    Add-Result "10m" "ReflexCompilerV20" $(if ($ok10m) { "PASS" } else { "FAIL" }) $ev10m
+} catch {
+    Add-Result "10m" "ReflexCompilerV20" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

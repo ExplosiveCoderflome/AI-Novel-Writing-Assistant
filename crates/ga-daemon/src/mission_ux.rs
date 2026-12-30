@@ -111,6 +111,24 @@ pub fn classify_natural_intent(state: &ControlState, text: &str) -> Value {
     }
 
     let aliases = load_workspace_aliases(&state.data_dir, &state.repo_root);
+    if let Some(mut v) = crate::reflex_runtime::try_classify_via_reflex(state, trimmed, &aliases) {
+        if v.get("needs_confirm").and_then(|b| b.as_bool()) == Some(true) {
+            let pid = new_proposal_id();
+            if let Ok(mut map) = pending_proposals().lock() {
+                prune_expired_proposals(&mut map);
+                map.insert(pid.clone(), PendingProposal {
+                    prompt: v["clean_prompt"].as_str().unwrap_or(trimmed).into(),
+                    original_text: trimmed.into(),
+                    worker: v["worker"].as_str().unwrap_or("auto").into(),
+                    workspace_alias: v["workspace_alias"].as_str().unwrap_or("").into(),
+                    reason_zh: v["reason_zh"].as_str().unwrap_or("").into(),
+                    created_at: Instant::now(),
+                });
+            }
+            v["proposal_id"] = json!(pid);
+        } else { v["proposal_id"] = json!(""); }
+        return v;
+    }
     let alias_summary: Vec<String> = aliases
         .iter()
         .map(|a| format!("{} (mode={}, desc={})", a.alias, a.mode, a.description))

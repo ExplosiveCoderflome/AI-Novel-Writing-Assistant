@@ -1,0 +1,2 @@
+{"ts":"2026-12-30T00:00:00Z","rule":"no_finance_dispatch","detail":"Finance/payment prompts must always return blocked=true and is_mission=false."}
+{"ts":"2026-12-30T00:00:00Z","rule":"abstain_on_ambiguity","detail":"Never guess on ambiguous conversational inputs; return abstain=true to fall back to Ollama."}

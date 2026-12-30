@@ -1,0 +1,23 @@
+{
+  "slug": "gmail-triage-digest",
+  "kind": "action",
+  "version": 1,
+  "status": "active",
+  "description": "Decodes RFC 2047 email subjects and classifies inbox items into 4 deterministic buckets while asserting zero dropped items and zero raw encoded-word leakage.",
+  "triggers": [
+    "triage gmail inbox",
+    "decode email subject",
+    "gmail digest triage"
+  ],
+  "negative_triggers": [
+    "send email",
+    "delete email",
+    "classify natural language mission intent"
+  ],
+  "network_allowed": false,
+  "max_runtime_ms": 2000,
+  "spot_check_every": 20,
+  "fallback_engine": "relay",
+  "est_tokens_saved": 520,
+  "source_recipe_name": ""
+}

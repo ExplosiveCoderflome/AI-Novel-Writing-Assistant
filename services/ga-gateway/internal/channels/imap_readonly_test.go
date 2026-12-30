@@ -154,4 +154,8 @@ func TestListRecentMailFiltersSelfAndQuarantine(t *testing.T) {
 	if snip := sanitizeImapSnippet([]string{"* 1 FETCH (BODY[TEXT]<0.1024> {12}", "<b>Hello</b> world", "Content-Type: text/plain", ")"}); snip != "Hello world" {
 		t.Fatalf("unexpected snippet: %q", snip)
 	}
+	got := decodeRFC2047("=?UTF-8?q?ACE_Music=E2=80=99s_MCP_server_is_now_live?=")
+	if strings.Contains(got, "=?UTF-8?") || !strings.Contains(got, "ACE Music") {
+		t.Fatalf("RFC 2047 decode failed: %q", got)
+	}
 }

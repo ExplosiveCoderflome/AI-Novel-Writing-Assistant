@@ -1,0 +1,8 @@
+{"id":"gm-01","kind":"golden","input":{"items":[{"sender":"ACE Music <hello@acemusic.ai>","subject":"=?UTF-8?q?ACE_Music=E2=80=99s_MCP_server_is_now_live?=","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":1}}
+{"id":"gm-02","kind":"golden","input":{"items":[{"sender":"Google Cloud Platform <CloudPlatform-noreply@google.com>","subject":"[Pricing Update] Changes to Google Workspace API usage limits","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":1}}
+{"id":"gm-03","kind":"golden","input":{"items":[{"sender":"Google Play <googleplay-noreply@google.com>","subject":"Upcoming changes to Google Play purchase verification","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":1}}
+{"id":"gm-04","kind":"golden","input":{"items":[{"sender":"uncleclaw56@gmail.com","subject":"Re: Hermes Agent","snippet":"online","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":1}}
+{"id":"gm-05","kind":"golden","input":{"items":[{"sender":"Google Gemini <google-gemini-noreply@google.com>","subject":"Important updates in Gemini Apps","snippet":"","self_addr":"uncleclaw56@gmail.com"},{"sender":"ACE Music <hello@acemusic.ai>","subject":"New ACE Music models","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":2}}
+{"id":"gm-06","kind":"golden","input":{"items":[{"sender":"Test <a@b.com>","subject":"=?UTF-8?B?5rWL6K+V5qCH6aKY?=","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect":{"total":1}}
+{"id":"gm-rt-1","kind":"routing_pos","query":"triage gmail inbox decode email subject","expect_match":true}
+{"id":"gm-rt-2","kind":"routing_neg","query":"send email to alice@example.com","expect_match":false}
