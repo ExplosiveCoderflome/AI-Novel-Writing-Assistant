@@ -86,15 +86,27 @@ export default function TitleSuggestionList({
           isSelected ? uiI18n.t("presentation.selected", { ns: "titles" }) : null,
         ].filter((item): item is string => Boolean(item));
         const actions = (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {onPrimaryAction ? (
-              <Button type="button" size="sm" className="gap-1.5" onClick={() => onPrimaryAction(suggestion)}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-8 gap-1.5 bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15"
+                onClick={() => onPrimaryAction(suggestion)}
+              >
                 {primaryActionKind === "copy" ? <Copy className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                 {primaryActionLabel}
               </Button>
             ) : null}
             {showSecondaryCopy ? (
-              <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => onCopy?.(suggestion)}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => onCopy?.(suggestion)}
+              >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 {uiI18n.t("copy", { ns: "titles" })}
               </Button>
@@ -104,7 +116,7 @@ export default function TitleSuggestionList({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="gap-1.5"
+                className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                 disabled={savingTitle === suggestion.title}
                 onClick={() => onSave(suggestion)}
               >

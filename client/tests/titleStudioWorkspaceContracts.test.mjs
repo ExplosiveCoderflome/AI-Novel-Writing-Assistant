@@ -38,7 +38,7 @@ test("title suggestions use studio grid cards without changing embedded lists an
   assert.doesNotMatch(suggestions, /rounded-3xl/);
   assert.doesNotMatch(suggestions, /rounded-full/);
   assert.match(library, /AssetLibraryEmptyState/);
-  assert.match(library, /grid gap-3 xl:grid-cols-2/);
+  assert.match(library, /divide-y/);
   assert.match(library, /markUsedMutation\.mutate/);
   assert.match(library, /deleteMutation\.mutate/);
   assert.match(library, /onUseAsReference/);
