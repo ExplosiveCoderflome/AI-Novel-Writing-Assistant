@@ -619,6 +619,11 @@ router.post(
         success: boolean;
         model: string;
         latency: number | null;
+        requestProtocol: typeof result.requestProtocol;
+        testedProtocol: typeof result.testedProtocol;
+        recommendedProtocol: typeof result.recommendedProtocol;
+        protocolMismatch: boolean;
+        configuredProtocolError: string | null;
         plain: typeof result.plain;
         structured: typeof result.structured;
       }> = {
@@ -627,6 +632,11 @@ router.post(
           success: result.ok || result.structured?.ok === true,
           model: result.model,
           latency: result.latency,
+          requestProtocol: result.requestProtocol,
+          testedProtocol: result.testedProtocol,
+          recommendedProtocol: result.recommendedProtocol,
+          protocolMismatch: result.protocolMismatch,
+          configuredProtocolError: result.configuredProtocolError,
           plain: result.plain,
           structured: result.structured,
         },

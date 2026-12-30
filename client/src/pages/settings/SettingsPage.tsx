@@ -17,6 +17,7 @@ import {
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
 import {
   applyProviderPreview,
+  getRecommendedTestProtocol,
   isMissingCustomProviderBaseUrl,
   isProviderTestFailure,
   modelError,
@@ -288,6 +289,30 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     },
   });
 
+  const switchProtocolMutation = useMutation({
+    mutationFn: (payload: { provider: LLMProvider; requestProtocol: ProviderRequestProtocol }) =>
+      saveAPIKeySetting(payload.provider, { requestProtocol: payload.requestProtocol }),
+    onSuccess: async (_response, variables) => {
+      const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
+      setProviderTestResults((prev) => ({
+        ...prev,
+        [variables.provider]: null,
+      }));
+      setActionResult(modelMessage("protocolSwitched", {
+        provider: providerName,
+        protocol: variables.requestProtocol === "anthropic"
+          ? "Anthropic"
+          : variables.requestProtocol === "openai_responses"
+            ? "OpenAI Responses"
+            : "OpenAI Chat Completions",
+      }));
+      await invalidateProviderQueries();
+    },
+    onError: (error) => {
+      setActionResult(modelError(error, "protocolSwitchFailed"));
+    },
+  });
+
   const modelControlsMutation = useMutation({
     mutationFn: (payload: {
       provider: LLMProvider;
@@ -392,7 +417,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   const handleDialogFormChange: Dispatch<SetStateAction<ProviderFormState>> = (value) => {
     setDialogSaveError("");
-    setForm(value);
+    const next = typeof value === "function" ? value(formRef.current) : value;
+    if (next.requestProtocol !== formRef.current.requestProtocol) {
+      setDialogTestResult(null);
+    }
+    setForm(next);
   };
 
   const handleSubmitProviderDialog = () => {
@@ -545,6 +574,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           providerTestResults={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, presentProviderTest(result)]))}
           providerTestFailures={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, isProviderTestFailure(result)]))}
           providerTestAttempts={providerTestAttempts}
+          providerRecommendedProtocols={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, getRecommendedTestProtocol(result)]))}
+          switchingProtocolProvider={switchProtocolMutation.isPending ? switchProtocolMutation.variables?.provider : undefined}
           refreshingModelProvider={refreshModelsMutation.isPending ? refreshModelsMutation.variables : undefined}
           refreshingBalanceProvider={refreshBalanceMutation.isPending ? refreshBalanceMutation.variables : undefined}
           reasoningProvider={modelControlsMutation.isPending ? modelControlsMutation.variables?.provider : undefined}
@@ -586,6 +617,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
             setActionResult("");
             modelControlsMutation.mutate({ provider, hiddenModels, message });
           }}
+          onApplyRecommendedProtocol={(provider, requestProtocol) => {
+            setActionResult("");
+            switchProtocolMutation.mutate({ provider, requestProtocol });
+          }}
           removingProvider={removeProviderMutation.isPending ? removeProviderMutation.variables?.provider : undefined}
         />
       </div>
@@ -618,6 +653,12 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         testResult={presentProviderTest(dialogTestResult)}
         testFailed={isProviderTestFailure(dialogTestResult)}
         testAttempt={dialogTestAttempt}
+        recommendedProtocol={getRecommendedTestProtocol(dialogTestResult)}
+        onApplyRecommendedProtocol={(requestProtocol) => {
+          setDialogTestResult(null);
+          setDialogSaveError("");
+          setForm((prev) => ({ ...prev, requestProtocol }));
+        }}
         requiresNewKeyForBaseUrlChange={needsKeyForBaseUrlChange}
         requiresCustomProviderBaseUrl={missingCustomProviderBaseUrl}
         saveError={presentUiFeedback(dialogSaveError)}

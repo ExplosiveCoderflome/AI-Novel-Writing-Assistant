@@ -2,7 +2,7 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { formatModelError } from "@ai-novel/shared/errors";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
-import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -59,6 +59,10 @@ export interface StructuredConnectivityProbeStatus extends ConnectivityProbeStat
 export interface LLMConnectivityStatus extends ConnectivityProbeStatus {
   provider: LLMProvider;
   model: string;
+  testedProtocol: ModelRouteRequestProtocol | null;
+  recommendedProtocol: ProviderRequestProtocol | null;
+  protocolMismatch: boolean;
+  configuredProtocolError: string | null;
   plain: ConnectivityProbeStatus | null;
   structured: StructuredConnectivityProbeStatus | null;
 }
@@ -116,14 +120,27 @@ function toErrorMessage(
   return hint ? `${hint}（原始错误：${base}）` : base;
 }
 
-function getProtocolCandidates(preferred?: ModelRouteRequestProtocol): ModelRouteRequestProtocol[] {
+export function isLikelyAnthropicBaseUrl(baseURL?: string): boolean {
+  if (!baseURL || !URL.canParse(baseURL)) {
+    return false;
+  }
+  const pathname = new URL(baseURL).pathname.replace(/\/+$/u, "");
+  return /\/anthropic(?:\/v1(?:\/messages)?)?$/i.test(pathname) || /\/messages$/i.test(pathname);
+}
+
+function getProtocolCandidates(
+  preferred?: ModelRouteRequestProtocol,
+  baseURL?: string,
+): ProviderRequestProtocol[] {
   if (preferred === "openai_responses") {
     return ["openai_responses"];
   }
   if (preferred === "openai_compatible" || preferred === "anthropic") {
     return [preferred, preferred === "anthropic" ? "openai_compatible" : "anthropic"];
   }
-  return ["openai_compatible", "anthropic"];
+  return isLikelyAnthropicBaseUrl(baseURL)
+    ? ["anthropic", "openai_compatible"]
+    : ["openai_compatible", "anthropic"];
 }
 
 function getStructuredFormatCandidates(input: {
@@ -217,6 +234,10 @@ async function testPlainConnection(input: {
       latency: plain.latency,
       error: plain.error,
       requestProtocol: plain.requestProtocol,
+      testedProtocol: input.requestProtocol ?? null,
+      recommendedProtocol: null,
+      protocolMismatch: false,
+      configuredProtocolError: null,
       plain,
       structured: null,
     };
@@ -235,6 +256,10 @@ async function testPlainConnection(input: {
       latency: plain.latency,
       error: plain.error,
       requestProtocol: plain.requestProtocol,
+      testedProtocol: input.requestProtocol ?? null,
+      recommendedProtocol: null,
+      protocolMismatch: false,
+      configuredProtocolError: null,
       plain,
       structured: null,
     };
@@ -307,6 +332,10 @@ async function testStructuredConnection(input: {
       latency: structured.latency,
       error: structured.error,
       requestProtocol: structured.requestProtocol,
+      testedProtocol: input.requestProtocol ?? null,
+      recommendedProtocol: null,
+      protocolMismatch: false,
+      configuredProtocolError: null,
       plain: null,
       structured,
     };
@@ -337,6 +366,10 @@ async function testStructuredConnection(input: {
       latency: structured.latency,
       error: structured.error,
       requestProtocol: structured.requestProtocol,
+      testedProtocol: input.requestProtocol ?? null,
+      recommendedProtocol: null,
+      protocolMismatch: false,
+      configuredProtocolError: null,
       plain: null,
       structured,
     };
@@ -346,6 +379,9 @@ async function testStructuredConnection(input: {
 async function mergeProbeStatuses(input: {
   provider: LLMProvider;
   model?: string;
+  testedProtocol: ModelRouteRequestProtocol | null;
+  configuredProtocol: ProviderRequestProtocol | null;
+  configuredProtocolError: string | null;
   plain: LLMConnectivityStatus | null;
   structured: LLMConnectivityStatus | null;
 }): Promise<LLMConnectivityStatus> {
@@ -357,6 +393,16 @@ async function mergeProbeStatuses(input: {
     error: "连接测试失败。",
     requestProtocol: null,
   };
+  const plainSucceededProtocol = input.plain?.plain?.ok ? input.plain.plain.requestProtocol : null;
+  const structuredSucceededProtocol = input.structured?.structured?.ok ? input.structured.structured.requestProtocol : null;
+  const succeededProtocols = [structuredSucceededProtocol, plainSucceededProtocol].filter(
+    (value): value is ProviderRequestProtocol => value === "openai_compatible" || value === "openai_responses" || value === "anthropic",
+  );
+  const mismatchedProtocol = input.configuredProtocol
+    ? succeededProtocols.find((protocol) => protocol !== input.configuredProtocol) ?? null
+    : null;
+  const recommendedProtocol = mismatchedProtocol;
+  const protocolMismatch = recommendedProtocol !== null;
   return {
     provider,
     model,
@@ -364,6 +410,10 @@ async function mergeProbeStatuses(input: {
     latency: top.latency,
     error: top.error,
     requestProtocol: top.requestProtocol,
+    testedProtocol: input.testedProtocol,
+    recommendedProtocol,
+    protocolMismatch,
+    configuredProtocolError: protocolMismatch ? input.configuredProtocolError : null,
     plain: input.plain?.plain ?? null,
     structured: input.structured?.structured ?? null,
   };
@@ -386,10 +436,23 @@ async function testConnection(input: {
   const effectivePreferred = input.requestProtocol && input.requestProtocol !== "auto"
     ? input.requestProtocol
     : (await getProviderRequestProtocol(input.provider).catch(() => undefined)) ?? input.requestProtocol;
-  const protocolCandidates = getProtocolCandidates(effectivePreferred);
+  const configuredProtocol: ProviderRequestProtocol | null = input.requestProtocol === "auto"
+    ? null
+    : effectivePreferred === "openai_compatible" || effectivePreferred === "openai_responses" || effectivePreferred === "anthropic"
+      ? effectivePreferred
+      : null;
+  const protocolCandidates = getProtocolCandidates(
+    input.requestProtocol === "auto" ? "auto" : effectivePreferred,
+    input.baseURL,
+  );
+  let configuredPlainError: string | null = null;
+  let configuredStructuredError: string | null = null;
   if (probeMode === "plain" || probeMode === "both") {
     for (const requestProtocol of protocolCandidates) {
       const result = await withRequiredLlmOutputLimit(() => testPlainConnection({ ...input, requestProtocol }));
+      if (!result.ok && configuredProtocol && requestProtocol === configuredProtocol && configuredPlainError === null) {
+        configuredPlainError = result.error;
+      }
       if (!plain || result.ok) plain = result;
       if (plain.ok) {
         break;
@@ -397,7 +460,12 @@ async function testConnection(input: {
     }
   }
   if (probeMode === "structured" || probeMode === "both") {
-    for (const requestProtocol of protocolCandidates) {
+    const plainPassedProtocol = plain?.plain?.ok ? plain.plain.requestProtocol : null;
+    const structuredCandidates = plainPassedProtocol
+      && (plainPassedProtocol === "openai_compatible" || plainPassedProtocol === "openai_responses" || plainPassedProtocol === "anthropic")
+      ? [plainPassedProtocol, ...protocolCandidates.filter((item) => item !== plainPassedProtocol)]
+      : protocolCandidates;
+    for (const requestProtocol of structuredCandidates) {
       for (const structuredResponseFormat of getStructuredFormatCandidates({
         provider: input.provider,
         model: input.model,
@@ -406,8 +474,20 @@ async function testConnection(input: {
         preferred: input.structuredResponseFormat,
       })) {
         const result = await withRequiredLlmOutputLimit(() => testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat }));
+        if (!result.ok && configuredProtocol && requestProtocol === configuredProtocol && configuredStructuredError === null) {
+          configuredStructuredError = result.error;
+        }
         if (!structured || result.ok) structured = result;
         if (structured.ok) {
+          break;
+        }
+        if (
+          structuredCandidates.length > 1
+          && configuredProtocol
+          && requestProtocol === configuredProtocol
+          && result.structured?.error
+          && /（404）|\b404\b|model_endpoint_not_found/i.test(result.structured.error)
+        ) {
           break;
         }
       }
@@ -419,6 +499,9 @@ async function testConnection(input: {
   return mergeProbeStatuses({
     provider: input.provider,
     model: input.model,
+    testedProtocol: configuredProtocol ?? input.requestProtocol ?? null,
+    configuredProtocol,
+    configuredProtocolError: configuredPlainError ?? configuredStructuredError,
     plain,
     structured,
   });
@@ -496,6 +579,9 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
       latency: result.latency,
       error: result.error,
       requestProtocol: result.requestProtocol,
+      recommendedProtocol: result.recommendedProtocol,
+      protocolMismatch: result.protocolMismatch,
+      configuredProtocolError: result.configuredProtocolError,
       plain: result.plain,
       structured: result.structured,
     };

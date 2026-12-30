@@ -274,6 +274,7 @@ export async function completeQuickSetup(
     apiKey,
     model,
     baseURL,
+    requestProtocol: "auto",
     probeMode: "both",
   });
   const plainReady = probe.plain?.ok === true;

@@ -207,6 +207,7 @@ export function buildProviderModelHeaders(
   provider: LLMProvider,
   apiKey?: string,
   authMode: ProviderAuthMode = "bearer",
+  protocol?: ProviderRequestProtocol,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -220,6 +221,10 @@ export function buildProviderModelHeaders(
     headers["x-api-key"] = apiKey;
     headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
     return headers;
+  }
+
+  if (protocol === "anthropic") {
+    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
   }
 
   if (!isBuiltInProvider(provider) && authMode === "none") {
@@ -280,6 +285,7 @@ async function fetchProviderModels(
   apiKey?: string,
   customBaseURL?: string,
   authMode?: ProviderAuthMode,
+  protocol?: ProviderRequestProtocol,
 ): Promise<string[]> {
   const baseURL = resolveProviderBaseUrl(provider, customBaseURL, customBaseURL);
   if (!baseURL) {
@@ -291,7 +297,7 @@ async function fetchProviderModels(
 
   const payload = await fetchJson(resolveModelsEndpoint(baseURL), {
     method: "GET",
-    headers: buildProviderModelHeaders(provider, apiKey, authMode),
+    headers: buildProviderModelHeaders(provider, apiKey, authMode, protocol),
   });
 
   const models = uniqueModels(parseModelIds(payload));
@@ -379,7 +385,7 @@ export async function refreshProviderModels(
     });
   }
   const attempt = async (resolvedBaseURL: string) => {
-    const models = await fetchProviderModels(provider, apiKey?.trim(), resolvedBaseURL, authMode);
+    const models = await fetchProviderModels(provider, apiKey?.trim(), resolvedBaseURL, authMode, protocol);
     return { models: setCachedModels(provider, models, resolvedBaseURL), resolvedBaseURL };
   };
 

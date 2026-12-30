@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ErrorDiagnosticsGuidance } from "@/components/diagnostics";
+import { formatProviderProtocolLabel, inferSuggestedProtocolFromBaseUrl } from "../models/providerPresentation";
 import ProviderRequestLimitFields from "./ProviderRequestLimitFields";
 
 export interface ProviderFormState {
@@ -43,6 +44,8 @@ interface ProviderConfigDialogProps {
   testResult: string;
   testFailed?: boolean;
   testAttempt?: number;
+  recommendedProtocol?: ProviderRequestProtocol | null;
+  onApplyRecommendedProtocol?: (protocol: ProviderRequestProtocol) => void;
   onDeleteCustomProvider: () => void;
   deleteDisabled: boolean;
   deleteLabel: string;
@@ -72,6 +75,8 @@ export default function ProviderConfigDialog({
   testResult,
   testFailed,
   testAttempt,
+  recommendedProtocol,
+  onApplyRecommendedProtocol,
   onDeleteCustomProvider,
   deleteDisabled,
   deleteLabel,
@@ -190,10 +195,15 @@ export default function ProviderConfigDialog({
               value={form.baseURL}
               placeholder={editingConfig?.defaultBaseURL ?? "https://api.example.com/v1"}
               onChange={(event) => {
+                const nextBaseURL = event.target.value;
+                const suggestedProtocol = supportsProtocolSelection ? inferSuggestedProtocolFromBaseUrl(nextBaseURL) : null;
                 setForm((prev) => ({
                   ...prev,
-                  baseURL: event.target.value,
+                  baseURL: nextBaseURL,
                   model: isCreatingCustomProvider ? "" : prev.model,
+                  ...(suggestedProtocol && prev.requestProtocol === "openai_compatible"
+                    ? { requestProtocol: suggestedProtocol }
+                    : {}),
                 }));
                 if (isCreatingCustomProvider) {
                   onClearPreviewModels();
@@ -224,6 +234,7 @@ export default function ProviderConfigDialog({
                 options={[
                   { value: "openai_compatible", label: t("requestProtocolOpenaiCompatibleOption") },
                   { value: "openai_responses", label: t("requestProtocolOpenaiResponsesOption") },
+                  { value: "anthropic", label: t("requestProtocolAnthropicOption") },
                 ]}
                 placeholder={uiI18n.t("requestProtocol", {ns: "settingsPages"})}
               />
@@ -315,8 +326,22 @@ export default function ProviderConfigDialog({
           ) : null}
 
           {testResult ? (
-            <div className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            <div className="space-y-2 break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
               <div>{testResult}</div>
+              {recommendedProtocol && recommendedProtocol !== form.requestProtocol && onApplyRecommendedProtocol ? (
+                <div className="flex flex-wrap items-center justify-end gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onApplyRecommendedProtocol(recommendedProtocol)}
+                  >
+                    {t("modelManagement.switchProtocolAction", {
+                      protocol: formatProviderProtocolLabel(recommendedProtocol),
+                    })}
+                  </Button>
+                </div>
+              ) : null}
               {testFailed ? (
                 <ErrorDiagnosticsGuidance
                   compact

@@ -770,15 +770,22 @@ export async function testLLMConnection(payload: {
       success: boolean;
       model: string;
       latency: number | null;
+      requestProtocol?: ModelRouteRequestProtocol | null;
+      testedProtocol?: ModelRouteRequestProtocol | null;
+      recommendedProtocol?: ProviderRequestProtocol | null;
+      protocolMismatch?: boolean;
+      configuredProtocolError?: string | null;
       plain: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        requestProtocol?: ModelRouteRequestProtocol | null;
       } | null;
       structured: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        requestProtocol?: ModelRouteRequestProtocol | null;
         strategy: string | null;
         reasoningForcedOff: boolean;
         fallbackAvailable: boolean;

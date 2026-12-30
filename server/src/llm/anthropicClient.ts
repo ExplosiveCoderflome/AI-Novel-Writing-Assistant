@@ -124,6 +124,12 @@ function detectRole(message: BaseMessage): "system" | AnthropicRole {
 
 function normalizeBaseURL(baseURL: string): string {
   const trimmed = baseURL.trim().replace(/\/+$/u, "");
+  if (/\/v1\/messages$/i.test(trimmed)) {
+    return trimmed.slice(0, -"/messages".length);
+  }
+  if (/\/messages$/i.test(trimmed)) {
+    return trimmed.slice(0, -"/messages".length);
+  }
   return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
 }
 
@@ -182,6 +188,23 @@ function extractTextContent(payload: unknown): string {
   }).join("");
 }
 
+function extractThinkingContent(payload: unknown): string {
+  if (!payload || typeof payload !== "object") {
+    return "";
+  }
+  const content = (payload as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content.map((part) => {
+    if (!part || typeof part !== "object") {
+      return "";
+    }
+    const candidate = part as { type?: unknown; thinking?: unknown };
+    return candidate.type === "thinking" && typeof candidate.thinking === "string" ? candidate.thinking : "";
+  }).join("");
+}
+
 function parseStreamLine(line: string): unknown | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith("data:")) {
@@ -202,12 +225,38 @@ function extractDeltaText(event: unknown): string {
   if (!event || typeof event !== "object") {
     return "";
   }
-  const delta = (event as { delta?: unknown }).delta;
+  const record = event as { type?: unknown; delta?: unknown; content_block?: unknown };
+  if (record.type === "content_block_start" && record.content_block && typeof record.content_block === "object") {
+    const block = record.content_block as { type?: unknown; text?: unknown };
+    if (block.type === "text" && typeof block.text === "string") {
+      return block.text;
+    }
+  }
+  const delta = record.delta;
   if (!delta || typeof delta !== "object") {
     return "";
   }
   const candidate = delta as { type?: unknown; text?: unknown };
   return candidate.type === "text_delta" && typeof candidate.text === "string" ? candidate.text : "";
+}
+
+function extractDeltaThinking(event: unknown): string {
+  if (!event || typeof event !== "object") {
+    return "";
+  }
+  const record = event as { type?: unknown; delta?: unknown; content_block?: unknown };
+  if (record.type === "content_block_start" && record.content_block && typeof record.content_block === "object") {
+    const block = record.content_block as { type?: unknown; thinking?: unknown };
+    if (block.type === "thinking" && typeof block.thinking === "string") {
+      return block.thinking;
+    }
+  }
+  const delta = record.delta;
+  if (!delta || typeof delta !== "object") {
+    return "";
+  }
+  const candidate = delta as { type?: unknown; thinking?: unknown };
+  return candidate.type === "thinking_delta" && typeof candidate.thinking === "string" ? candidate.thinking : "";
 }
 
 export function createAnthropicLLM(options: AnthropicLLMOptions): {
@@ -269,7 +318,15 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
       });
       if (!response.ok) {
         const detail = await response.text();
-        throw new Error(`Anthropic request failed (${response.status}): ${detail || response.statusText}`);
+        const error = new Error(`Anthropic request failed (${response.status}): ${detail || response.statusText}`) as Error & {
+          status?: number;
+          statusCode?: number;
+          headers?: Headers;
+        };
+        error.status = response.status;
+        error.statusCode = response.status;
+        error.headers = response.headers;
+        throw error;
       }
       return { response, controller, cleanup };
     } catch (error) {
@@ -283,8 +340,10 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
       const { response, cleanup } = await postMessages(messages, callOptions, false);
       try {
         const payload = await response.json();
+        const thinking = extractThinkingContent(payload);
         return new AIMessage({
           content: extractTextContent(payload),
+          additional_kwargs: thinking ? { reasoning_content: thinking } : {},
           response_metadata: payload && typeof payload === "object" ? payload as Record<string, unknown> : {},
         });
       } finally {
@@ -325,9 +384,11 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
             const reported = e.message?.usage ?? e.usage;
             if (reported) usage = { ...usage, ...reported };
             const text = extractDeltaText(event);
+            const thinking = extractDeltaThinking(event);
             const stopReason = control.type === "message_delta" ? e.delta?.stop_reason : undefined;
-            return text || reported || stopReason ? new AIMessageChunk({
+            return text || thinking || reported || stopReason ? new AIMessageChunk({
               content: text,
+              additional_kwargs: thinking ? { reasoning_content: thinking } : {},
               response_metadata: { ...(reported ? { usage } : {}), ...(stopReason ? { stop_reason: stopReason } : {}) },
             }) : null;
           }

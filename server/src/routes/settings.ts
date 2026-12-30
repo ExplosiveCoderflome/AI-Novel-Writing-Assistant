@@ -988,7 +988,7 @@ router.post(
       const currentModel = normalizeOptionalText(keyConfig?.model)
         ?? getProviderEnvModel(provider)
         ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : "");
-      const requestProtocol = isBuiltInProvider(provider) ? undefined : await getProviderRequestProtocol(provider);
+      const requestProtocol = await getProviderRequestProtocol(provider);
       const catalog = await refreshProviderModels(
         provider,
         effectiveKey,

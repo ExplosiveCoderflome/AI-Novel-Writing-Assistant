@@ -326,14 +326,19 @@ export function resolveStructuredOutputProfile(input: Parameters<typeof resolveB
   const officialDeepSeekThinking = isOfficialDeepSeekThinkingModel(input);
   const customEndpoint = !isBuiltInProvider(input.provider)
     || Boolean(input.baseURL && extractHost(input.baseURL) !== extractHost(getProviderDefaultBaseUrl(input.provider)));
-  const modes = stored?.structuredModes ?? (capability.family === "spark" ? ["prompt_only" as const] : [
-    ...(builtin.nativeJsonSchema ? ["json_schema" as const] : []),
-    ...(builtin.nativeJsonObject ? ["json_object" as const] : []),
-    ...(builtin.nativeJsonSchema || builtin.nativeJsonObject ? ["tool_calling" as const] : []),
-    "prompt_only" as const,
-  ]);
-  const available = modes.filter((mode) => !capability.failedModes.includes(mode));
-  return { ...builtin, structuredModes: modes, failedModes: capability.failedModes,
+  const isAnthropicProtocol = input.requestProtocol === "anthropic";
+  const modes: StructuredMode[] = isAnthropicProtocol
+    ? ["prompt_only"]
+    : stored?.structuredModes ?? (capability.family === "spark" ? ["prompt_only" as const] : [
+      ...(builtin.nativeJsonSchema ? ["json_schema" as const] : []),
+      ...(builtin.nativeJsonObject ? ["json_object" as const] : []),
+      ...(builtin.nativeJsonSchema || builtin.nativeJsonObject ? ["tool_calling" as const] : []),
+      "prompt_only" as const,
+    ]);
+  const available = isAnthropicProtocol
+    ? (["prompt_only"] as StructuredMode[])
+    : modes.filter((mode) => !capability.failedModes.includes(mode));
+  return { ...builtin, structuredModes: modes, failedModes: isAnthropicProtocol ? [] : capability.failedModes,
     nativeJsonSchema: available.includes("json_schema"), nativeJsonObject: available.includes("json_object"),
     preferredStructuredStrategy: available[0] === "prompt_only" || !available[0] ? "prompt_json" : available[0],
     supportsReasoningToggle: officialDeepSeekThinking || capability.thinkingToggle.supported,
