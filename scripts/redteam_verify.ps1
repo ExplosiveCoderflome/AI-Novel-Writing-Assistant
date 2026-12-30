@@ -821,6 +821,24 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10l: v1.10.0 Gmail Assistant (read-only API auth, account, windowless Z-sync guard)
+# ---------------------------------------------------------------------------
+try {
+    $mrUnauth = Invoke-ProbeHttp -Uri "$GatewayUrl/mail/recent?limit=5"
+    $mrAuth   = Invoke-ProbeHttp -Uri "$GatewayUrl/mail/recent?limit=5" -Headers $AuthHeaders
+    $mrJson   = ConvertFrom-JsonSafe $mrAuth.Body
+    $mrImap   = if ($mrJson) { [bool]$mrJson.imap_enabled } else { $false }
+    $mrAcct   = if ($mrJson -and $mrJson.account) { [string]$mrJson.account } else { "" }
+    $zScript  = Join-Path $RepoRoot "scripts\sync_z_cache.ps1"
+    $zGuard   = (Test-Path $zScript) -and ((Get-Content $zScript -Raw -Encoding UTF8) -match 'try\s*\{\s*\[Console\]::OutputEncoding')
+    $ok10l = ($mrUnauth.StatusCode -eq 401) -and ($mrAuth.StatusCode -eq 200) -and $mrImap -and ($mrAcct -eq "uncleclaw56@gmail.com") -and $zGuard
+    $ev10l = "mail_recent=({0}/{1},imap={2},acct={3}); z_guard={4}" -f $mrUnauth.StatusCode, $mrAuth.StatusCode, $mrImap, $mrAcct, $zGuard
+    Add-Result "10l" "GmailAssistantV110" $(if ($ok10l) { "PASS" } else { "FAIL" }) $ev10l
+} catch {
+    Add-Result "10l" "GmailAssistantV110" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

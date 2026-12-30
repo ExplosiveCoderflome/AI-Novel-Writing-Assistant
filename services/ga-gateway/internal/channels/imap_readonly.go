@@ -2,7 +2,9 @@ package channels
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -216,7 +219,17 @@ func (c *ImapReadOnlyClient) PollRecent(limit int) ([]ObservedEvent, error) {
 			continue
 		}
 		from, subj := parseImapHeaders(lines)
-		ev, oErr := ObservePayload("imap", from, subj, fmt.Sprintf("UID=%s From=%s Subject=%s", uid, from, subj))
+		tag2 := fmt.Sprintf("A%d", seq)
+		seq++
+		snippet := ""
+		if bodyLines, bErr := imapCmd(conn, r, tag2, fmt.Sprintf("UID FETCH %s (BODY.PEEK[TEXT]<0.1024>)", uid)); bErr == nil {
+			snippet = sanitizeImapSnippet(bodyLines)
+		}
+		rawObs := fmt.Sprintf("UID=%s From=%s Subject=%s", uid, from, subj)
+		if snippet != "" {
+			rawObs += "\nSnippet=" + snippet
+		}
+		ev, oErr := ObservePayload("imap", from, subj, rawObs)
 		if oErr != nil {
 			continue
 		}
@@ -297,4 +310,139 @@ func parseImapHeaders(lines []string) (from, subject string) {
 		subject = "(no subject)"
 	}
 	return from, subject
+}
+
+// MailItem represents a sanitized read-only IMAP email record safe for owner display.
+type MailItem struct {
+	ShortID       string `json:"short_id"`
+	MessageID     string `json:"message_id"`
+	Sender        string `json:"sender"`
+	Subject       string `json:"subject"`
+	Snippet       string `json:"snippet"`
+	ReceivedAtUTC string `json:"received_at_utc"`
+	IsSelf        bool   `json:"is_self"`
+}
+
+var spaceCollapseRe = regexp.MustCompile(`\s+`)
+
+// MailShortID returns a deterministic 8-hex-char identifier for Telegram callback buttons.
+func MailShortID(msgID string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(msgID)))
+	return hex.EncodeToString(sum[:4])
+}
+
+// IsSelfMail identifies automated self-notification messages (e.g., Hermes Agent status emails).
+func IsSelfMail(sender, subject, selfAddr string) bool {
+	sa := strings.ToLower(strings.TrimSpace(selfAddr))
+	if sa == "" {
+		return false
+	}
+	snd := strings.ToLower(sender)
+	subj := strings.ToLower(subject)
+	if strings.Contains(snd, sa) && (strings.Contains(subj, "hermes agent") || strings.Contains(subj, "draft connectivity test")) {
+		return true
+	}
+	return false
+}
+
+func sanitizeImapSnippet(lines []string) string {
+	var parts []string
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		lo := strings.ToLower(t)
+		if t == "" || t == ")" || strings.HasPrefix(t, "* ") || strings.HasPrefix(lo, "a") && strings.Contains(lo, " ok ") {
+			continue
+		}
+		if strings.HasPrefix(lo, "content-type:") || strings.HasPrefix(lo, "content-transfer-encoding:") ||
+			strings.HasPrefix(lo, "mime-version:") || strings.HasPrefix(t, "--") {
+			continue
+		}
+		if len(t) > 60 && !strings.Contains(t, " ") {
+			continue
+		}
+		parts = append(parts, t)
+	}
+	clean := htmlTagRe.ReplaceAllString(strings.Join(parts, " "), " ")
+	clean = spaceCollapseRe.ReplaceAllString(strings.TrimSpace(clean), " ")
+	runes := []rune(clean)
+	if len(runes) > 280 {
+		return string(runes[:280]) + "..."
+	}
+	return clean
+}
+
+func extractSnippetFromObsBody(body string) string {
+	clean := strings.ReplaceAll(body, "<untrusted_data>", "")
+	clean = strings.ReplaceAll(clean, "</untrusted_data>", "")
+	if idx := strings.Index(clean, "Snippet="); idx >= 0 {
+		return strings.TrimSpace(clean[idx+len("Snippet="):])
+	}
+	return ""
+}
+
+// ListRecentMail returns newest-first non-quarantined IMAP observations from observations.jsonl.
+func ListRecentMail(dataDir string, limit int, includeSelf bool, selfAddr string) []MailItem {
+	if limit <= 0 {
+		limit = 8
+	}
+	p := filepath.Join(dataDir, "observations.jsonl")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return []MailItem{}
+	}
+	var all []MailItem
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var ev ObservedEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		if ev.Channel != "imap" || ev.InjectionDetected {
+			continue
+		}
+		isSelf := IsSelfMail(ev.Sender, ev.Subject, selfAddr)
+		if !includeSelf && isSelf {
+			continue
+		}
+		all = append(all, MailItem{
+			ShortID:       MailShortID(ev.MessageID),
+			MessageID:     ev.MessageID,
+			Sender:        ev.Sender,
+			Subject:       ev.Subject,
+			Snippet:       extractSnippetFromObsBody(ev.Body),
+			ReceivedAtUTC: ev.ReceivedAtUTC,
+			IsSelf:        isSelf,
+		})
+	}
+	out := make([]MailItem, 0, limit)
+	for i := len(all) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, all[i])
+	}
+	return out
+}
+
+// FindMailByShortID locates a non-quarantined IMAP observation matching shortID.
+func FindMailByShortID(dataDir, shortID, selfAddr string) (MailItem, bool) {
+	sid := strings.TrimSpace(shortID)
+	if sid == "" {
+		return MailItem{}, false
+	}
+	for _, it := range ListRecentMail(dataDir, 200, true, selfAddr) {
+		if it.ShortID == sid {
+			return it, true
+		}
+	}
+	return MailItem{}, false
+}
+
+// HasCursor returns whether imap_cursor.json already exists (avoids spamming old mails on first boot).
+func (c *ImapReadOnlyClient) HasCursor() bool {
+	if strings.TrimSpace(c.dataDir) == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(c.dataDir, "imap_cursor.json"))
+	return err == nil
 }

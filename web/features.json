@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "version": "v1.9.0",
-  "updated_at": "2026-12-29",
+  "version": "v1.10.0",
+  "updated_at": "2026-12-30",
   "categories": [
     {
       "id": "brain",
@@ -76,6 +76,36 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "gmail-assistant-v110",
+      "category": "control",
+      "status": "active",
+      "since": "v1.10.0",
+      "name": "Read-Only Gmail Assistant & Draft-Only Reply Bot",
+      "name_zh": "Gmail 只读邮箱助理与草稿回复（绝不外发）",
+      "summary": "Activates uncleclaw56@gmail.com via Constitution-3 read-only IMAP (EXAMINE + BODY.PEEK snippet sanitizer, zero mark-read/delete/SMTP), authenticated GET /mail/recent and /mail/item (quarantine-filtered), owner-only new-mail Telegram push with 1-tap AI draft and mission buttons, /mail and /draft commands, and enriched morning brief.",
+      "summary_zh": "接入专用 Gmail 小号（纯只读不改已读状态，绝不外发/删信）：支持 Telegram 发「看邮件 / /mail」查摘要、新外部邮件自动推送、一键让 AI 起草回复存入 Drafts 草稿箱、一键把邮件转成多步任务，以及升级版早报汇总。",
+      "how_to_use": "Send /mail (or /mail all) or '看邮件' in Telegram; tap buttons to draft a reply in [Gmail]/Drafts or spin up a summary mission; or use /draft <#1|email> <points>.",
+      "how_to_use_zh": "在 Telegram 发「/mail」或「看邮件」（「/mail all」含系统通知），点按钮直接生成草稿存入 Gmail Drafts；也可以发「/draft #1 回复要点」。",
+      "triggers": [
+        "/mail",
+        "/draft",
+        "看邮件",
+        "查邮件",
+        "所有邮件",
+        "mail:* buttons"
+      ],
+      "endpoints": [
+        "GET /mail/recent",
+        "GET /mail/item",
+        "POST /draft/email"
+      ],
+      "files": [
+        "services/ga-gateway/internal/channels/imap_readonly.go",
+        "services/ga-gateway/internal/telegram/commands_mail.go",
+        "docs/wiki/v1.10-gmail-assistant-plan.md"
       ]
     },
     {

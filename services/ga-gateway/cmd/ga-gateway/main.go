@@ -137,8 +137,30 @@ func main() {
 			ticker := time.NewTicker(time.Duration(imapCfg.PollIntervalSecs) * time.Second)
 			defer ticker.Stop()
 			poll := func() {
-				if _, err := imapCli.PollRecent(10); err != nil && ctx.Err() == nil {
-					fmt.Fprintf(os.Stderr, "[gateway] IMAP poll error: %v\n", err)
+				hadCursor := imapCli.HasCursor()
+				evs, err := imapCli.PollRecent(10)
+				if err != nil {
+					if ctx.Err() == nil {
+						fmt.Fprintf(os.Stderr, "[gateway] IMAP poll error: %v\n", err)
+					}
+					return
+				}
+				if !hadCursor || len(evs) == 0 {
+					return
+				}
+				pushed := 0
+				for _, ev := range evs {
+					if pushed >= 3 || ev.InjectionDetected || channels.IsSelfMail(ev.Sender, ev.Subject, imapCfg.User) {
+						continue
+					}
+					sid := channels.MailShortID(ev.MessageID)
+					text := fmt.Sprintf("📬 新邮件：%s\n主题：%s", ev.Sender, ev.Subject)
+					rows := [][]telegram.InlineButton{{
+						{Text: "✍️ AI 写回复草稿", CallbackData: "mail:draft:" + sid},
+						{Text: "🚀 转成多步任务", CallbackData: "mail:mission:" + sid},
+					}}
+					_ = cli.SendToOwnerWithButtons(ownerID, 0, text, rows)
+					pushed++
 				}
 			}
 			poll()
