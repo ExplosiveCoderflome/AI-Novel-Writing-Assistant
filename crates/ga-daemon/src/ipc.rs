@@ -334,6 +334,8 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 res
             } else if let Some(res) = crate::ipc_missions::try_handle_missions(&mut stream, state, method, path, query, &body) {
                 res
+            } else if let Some(res) = crate::ipc_reflexes::try_handle_reflexes(&mut stream, state, method, path, query, &body) {
+                res
             } else if let Some(res) = crate::ipc_v11::try_handle_v11(&mut stream, state, method, path, query, &body) {
                 res
             } else {

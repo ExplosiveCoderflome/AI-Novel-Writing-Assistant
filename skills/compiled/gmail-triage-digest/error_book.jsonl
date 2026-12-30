@@ -1,0 +1,2 @@
+{"ts":"2026-12-30T00:00:00Z","rule":"no_silent_item_drop","detail":"output.items length must always equal input.items length."}
+{"ts":"2026-12-30T00:00:00Z","rule":"no_raw_rfc2047","detail":"Never emit undecoded =?UTF-8?q?... or =?UTF-8?b?... tokens in subject."}
