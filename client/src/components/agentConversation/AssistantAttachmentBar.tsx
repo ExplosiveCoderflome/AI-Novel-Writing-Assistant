@@ -19,6 +19,7 @@ export function AssistantAttachmentBar({
   onImageFallbackModeChange,
   onFilesSelected,
   onRemove,
+  compact = false,
 }: {
   attachments: AssistantAttachmentInput[];
   uploading: boolean;
@@ -28,6 +29,7 @@ export function AssistantAttachmentBar({
   onImageFallbackModeChange: (mode: AssistantImageFallbackMode) => void;
   onFilesSelected: (files: FileList) => void;
   onRemove: (id: string) => void;
+  compact?: boolean;
 }) {
   useUiTranslation("agentConversation");
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -80,6 +82,12 @@ export function AssistantAttachmentBar({
           size="sm"
           disabled={disabled || uploading}
           onClick={() => inputRef.current?.click()}
+          title={compact
+            ? [
+              uiI18n.t("attachmentHint", { ns: "agentConversation" }),
+              visionCapability ? `${uiI18n.t(visionBadgeKey, { ns: "agentConversation" })}${visionReasonText ? ` · ${visionReasonText}` : ""}` : "",
+            ].filter(Boolean).join(" | ")
+            : undefined}
           className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
         >
           {uploading ? (
@@ -93,7 +101,7 @@ export function AssistantAttachmentBar({
               : uiI18n.t("attachmentUploadButton", { ns: "agentConversation" })}
           </span>
         </Button>
-        {visionCapability ? (
+        {!compact && visionCapability ? (
           <span
             className={visionBadgeClass}
             title={visionReasonText || undefined}
@@ -101,9 +109,11 @@ export function AssistantAttachmentBar({
             {uiI18n.t(visionBadgeKey, { ns: "agentConversation" })}
           </span>
         ) : null}
-        <span className="truncate text-[10px] text-muted-foreground/80">
-          {uiI18n.t("attachmentHint", { ns: "agentConversation" })}
-        </span>
+        {!compact ? (
+          <span className="truncate text-[10px] text-muted-foreground/80">
+            {uiI18n.t("attachmentHint", { ns: "agentConversation" })}
+          </span>
+        ) : null}
       </div>
 
       {attachments.length > 0 ? (

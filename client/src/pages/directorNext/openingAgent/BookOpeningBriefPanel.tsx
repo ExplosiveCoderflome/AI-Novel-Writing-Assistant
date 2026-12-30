@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { BookEndingComparisonDialog } from "./BookEndingComparisonDialog";
 import type {
   BookOpeningBrief,
+  BookOpeningReferenceClosenessMode,
   BookOpeningRunMode,
   BookOpeningTrialPreference,
   BookOpeningWorldMode,
@@ -101,6 +102,8 @@ interface BookOpeningBriefPanelProps {
   brief: BookOpeningBrief | null;
   hasConversation?: boolean;
   otherSession?: { sessionId: string; title: string };
+  activeReferenceTitle?: string;
+  referenceClosenessMode?: BookOpeningReferenceClosenessMode | null;
   authorNotes?: string;
   readyToLaunch: boolean;
   missingNotes: string[];
@@ -128,6 +131,8 @@ export function BookOpeningBriefPanel({
   brief,
   hasConversation = false,
   otherSession,
+  activeReferenceTitle = "",
+  referenceClosenessMode = null,
   authorNotes,
   readyToLaunch,
   missingNotes,
@@ -208,25 +213,100 @@ export function BookOpeningBriefPanel({
   const canLaunch = Boolean(brief && effectiveTitle && brief.logline.trim()) && !isBusy && !isLaunching;
 
   if (!brief) {
+    const blueprintSteps = [
+      {
+        num: "01",
+        title: uiI18n.t("bookOpeningBlueprintStep1Title", { ns: "directorNext" }),
+        desc: uiI18n.t("bookOpeningBlueprintStep1Desc", { ns: "directorNext" }),
+      },
+      {
+        num: "02",
+        title: uiI18n.t("bookOpeningBlueprintStep2Title", { ns: "directorNext" }),
+        desc: uiI18n.t("bookOpeningBlueprintStep2Desc", { ns: "directorNext" }),
+      },
+      {
+        num: "03",
+        title: uiI18n.t("bookOpeningBlueprintStep3Title", { ns: "directorNext" }),
+        desc: uiI18n.t("bookOpeningBlueprintStep3Desc", { ns: "directorNext" }),
+      },
+      {
+        num: "04",
+        title: uiI18n.t("bookOpeningBlueprintStep4Title", { ns: "directorNext" }),
+        desc: uiI18n.t("bookOpeningBlueprintStep4Desc", { ns: "directorNext" }),
+      },
+    ];
+
     return (
-      <aside className="flex h-full flex-col justify-between bg-muted/20 p-5 lg:border-l lg:border-border/60">
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <BookOpenText className="h-3.5 w-3.5" aria-hidden="true" />
+      <aside className="flex h-full min-h-0 flex-col bg-muted/20 lg:border-l lg:border-border/60">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-5 py-3.5">
+          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <BookOpenText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <span>{uiI18n.t("bookOpeningBriefTitle", { ns: "directorNext" })}</span>
           </div>
-          <p className="text-sm leading-6 text-muted-foreground">
-            {uiI18n.t(hasConversation
-              ? otherSession ? "bookOpeningBriefOtherSession" : "bookOpeningBriefPending"
-              : "bookOpeningBriefEmpty", { ns: "directorNext" })}
-          </p>
-          {hasConversation && otherSession ? (
-            <Link className="text-sm text-primary underline underline-offset-4" to={`/novels/opening-chat?sessionId=${encodeURIComponent(otherSession.sessionId)}`}>
-              {uiI18n.t("bookOpeningViewOtherSession", { ns: "directorNext", title: otherSession.title })}
-            </Link>
+          <span className="text-[11px] text-muted-foreground">
+            {uiI18n.t("bookOpeningStatusDrafting", { ns: "directorNext" })}
+          </span>
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {otherSession ? (
+            <div className="rounded-lg border border-primary/25 bg-primary/[0.04] p-3.5 space-y-2">
+              <p className="text-xs leading-5 text-muted-foreground">
+                {uiI18n.t(hasConversation ? "bookOpeningBriefOtherSession" : "bookOpeningBriefEmpty", { ns: "directorNext" })}
+              </p>
+              <Link
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                to={`/novels/opening-chat?sessionId=${encodeURIComponent(otherSession.sessionId)}`}
+              >
+                <span>{uiI18n.t("bookOpeningViewOtherSession", { ns: "directorNext", title: otherSession.title })}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null}
+
+          {activeReferenceTitle ? (
+            <div className="rounded-lg bg-background/85 p-3.5 ring-1 ring-border/60 space-y-1.5">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                {uiI18n.t("bookOpeningActiveReferenceHint", { ns: "directorNext" })}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm font-medium text-foreground">{activeReferenceTitle}</span>
+                {referenceClosenessMode ? (
+                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    {uiI18n.t(`bookOpeningRefCloseness_${referenceClosenessMode}`, { ns: "directorNext" })}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-3">
+            <div className="text-xs font-medium text-foreground">
+              {uiI18n.t("bookOpeningBlueprintTitle", { ns: "directorNext" })}
+            </div>
+            <ol className="divide-y divide-border/50 rounded-lg bg-background/70 px-3.5 ring-1 ring-border/50">
+              {blueprintSteps.map((step) => (
+                <li key={step.num} className="flex items-start gap-3 py-3">
+                  <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+                    {step.num}
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-medium text-foreground">{step.title}</div>
+                    <p className="text-xs leading-5 text-muted-foreground">{step.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {hasConversation && !otherSession ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {uiI18n.t("bookOpeningBriefPending", { ns: "directorNext" })}
+            </p>
           ) : null}
         </div>
-        <div className="mt-6 border-t border-border/50 pt-4 text-xs leading-5 text-muted-foreground">
+
+        <div className="shrink-0 border-t border-border/50 px-5 py-3.5 text-xs leading-5 text-muted-foreground">
           {uiI18n.t("bookOpeningBriefEmptyFooter", { ns: "directorNext" })}
         </div>
       </aside>
@@ -241,12 +321,12 @@ export function BookOpeningBriefPanel({
           <span>{uiI18n.t("bookOpeningBriefTitle", { ns: "directorNext" })}</span>
         </div>
         {launchedNovelId ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
             <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
             {uiI18n.t("bookOpeningStatusLaunched", { ns: "directorNext" })}
           </span>
         ) : readyToLaunch ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+          <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             {uiI18n.t("bookOpeningStatusReady", { ns: "directorNext" })}
           </span>

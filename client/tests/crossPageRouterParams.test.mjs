@@ -1280,6 +1280,8 @@ function createBookOpeningHarness(options = {}) {
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": { AgentThinking: "AgentThinking" },
     "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
+    "@/components/common/SelectControl": { default: "SelectControl" },
+    "@/components/layout/resizableWorkspace": { WorkspaceColumns: "WorkspaceColumns" },
     "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },

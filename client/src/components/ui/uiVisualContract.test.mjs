@@ -24,7 +24,6 @@ function collectTsxFiles(dir, out = []) {
 // Ratchet list of legacy files outside directorNext/workspace still awaiting raw <select> migration.
 // This list may ONLY shrink until it reaches 0; adding any new raw <select> fails CI.
 const LEGACY_RAW_SELECT_ALLOWLIST = new Set([
-  "components/agentConversation/AssistantSessionBar.tsx",
   "components/chapterEditing/AuthorPreferenceCandidateBanner.tsx",
   "components/characterConversation/CharacterConversationWorkbench.tsx",
   "components/creation/WritingLanguageField.tsx",
@@ -32,7 +31,6 @@ const LEGACY_RAW_SELECT_ALLOWLIST = new Set([
   "components/directorVersion/DirectorVersionControl.tsx",
   "components/settings/ChapterReviewRetryFields.tsx",
   "mobile/terminal/MobileNovel.tsx",
-  "pages/directorNext/openingAgent/BookOpeningAgentPage.tsx",
   "pages/directorNext/openingAgent/BookOpeningBriefPanel.tsx",
   "pages/directorNext/openingAgent/BookOpeningTrialDialog.tsx",
   "pages/novels/autoDirector/StageModelRun.tsx",

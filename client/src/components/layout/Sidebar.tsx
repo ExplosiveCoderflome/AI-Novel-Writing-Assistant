@@ -265,7 +265,14 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
               }
 
               return (
-                <NavLink key={item.to} to={item.to} title={collapsed ? t(item.label) : undefined} onClick={onNavigate} className="block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === "/novels" || item.to === "/"}
+                  title={collapsed ? t(item.label) : undefined}
+                  onClick={onNavigate}
+                  className="block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                >
                   {({ isActive }) => (
                     <div
                       className={cn(

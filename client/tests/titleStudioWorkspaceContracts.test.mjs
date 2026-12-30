@@ -6,30 +6,41 @@ import { resolve } from "node:path";
 const clientRoot = resolve(import.meta.dirname, "..");
 const read = (relativePath) => readFileSync(resolve(clientRoot, relativePath), "utf8");
 
-test("title studio keeps one primary navigation and a focused factory flow", () => {
+test("title studio unifies factory and title library in a full-width resizable workspace", () => {
   const page = read("src/pages/titles/TitleStudioPage.tsx");
   const factory = read("src/pages/titles/components/TitleFactoryPanel.tsx");
 
-  assert.match(page, /max-w-6xl/);
-  assert.match(page, /TabsTrigger value="factory" className="rounded-full"/);
-  assert.match(page, /TabsTrigger value="library" className="rounded-full"/);
-  assert.match(factory, /TabsTrigger value="novel" className="rounded-full"/);
+  assert.match(page, /AssetLibraryHeader/);
+  assert.doesNotMatch(page, /max-w-6xl/);
+  assert.doesNotMatch(page, /rounded-full/);
+  assert.match(page, /libraryPanel=\{libraryPanel\}/);
+  assert.match(factory, /WorkspaceColumns/);
+  assert.match(factory, /layoutId="title-studio-factory"/);
+  assert.match(factory, /lg:workspace-split/);
+  assert.match(factory, /TabsTrigger value="novel"/);
+  assert.doesNotMatch(factory, /rounded-full/);
+  assert.doesNotMatch(factory, /rounded-3xl/);
   assert.doesNotMatch(factory, /<h2[^>]*>\{modeCopy\.title\}<\/h2>/);
   assert.match(factory, /layout="grid"/);
   assert.match(factory, /generateMutation\.error/);
 });
 
-test("title suggestions use gallery cards in the studio without changing embedded lists", () => {
+test("title suggestions use studio grid cards without changing embedded lists and keep library actions", () => {
   const suggestions = read("src/pages/titles/components/TitleSuggestionList.tsx");
   const library = read("src/pages/titles/components/TitleLibraryPanel.tsx");
 
   assert.match(suggestions, /layout\?: "list" \| "grid"/);
   assert.match(suggestions, /layout = "list"/);
-  assert.match(suggestions, /md:grid-cols-2/);
+  assert.match(suggestions, /xl:grid-cols-2/);
   assert.match(suggestions, /uiI18n\.t\("yourFirstTitleIdeasWillAppearHere"/);
   assert.match(suggestions, /primaryActionKind\?: "copy" \| "custom"/);
   assert.doesNotMatch(suggestions, /primaryActionLabel\s*[!=]==?/);
-  assert.match(library, /grid gap-3 md:grid-cols-2/);
+  assert.doesNotMatch(suggestions, /rounded-3xl/);
+  assert.doesNotMatch(suggestions, /rounded-full/);
+  assert.match(library, /AssetLibraryEmptyState/);
+  assert.match(library, /divide-y/);
   assert.match(library, /markUsedMutation\.mutate/);
   assert.match(library, /deleteMutation\.mutate/);
+  assert.match(library, /onUseAsReference/);
+  assert.doesNotMatch(library, /rounded-full/);
 });

@@ -1,25 +1,44 @@
 import { formatNumber, getLocale } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Trash2 } from "lucide-react";
+import { Bookmark, Check, Copy, Search, Sparkles, Trash2 } from "lucide-react";
 import { buildTitleLibraryListKey, deleteTitleLibraryEntry, listTitleLibrary, markTitleLibraryUsed } from "@/api/title";
+import { queryKeys } from "@/api/queryKeys";
+import { AssetLibraryEmptyState } from "@/components/assetLibrary";
+import SelectControl from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { queryKeys } from "@/api/queryKeys";
 import { toast } from "@/components/ui/toast";
 import { truncateText } from "../titleStudio.shared";
-import SelectControl from "@/components/common/SelectControl";
 
 interface TitleLibraryPanelProps {
   genreOptions: Array<{ id: string; label: string; path: string }>;
+  onTotalChange?: (total: number) => void;
+  onUseAsReference?: (title: string) => void;
 }
 
-const controlClassName = "h-11 rounded-lg border-0 bg-muted/35 ring-1 ring-transparent transition hover:bg-muted/50 focus-visible:ring-primary/25";
-const selectClassName = "w-full rounded-lg border-0 bg-muted/35 px-3 py-2.5 text-sm outline-none ring-1 ring-transparent transition hover:bg-muted/50 focus:bg-background focus:ring-2 focus:ring-primary/25";
+const selectTriggerClassName = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelProps) {
+function buildEntrySubtitle(description: string | null | undefined, keywords: string | null | undefined): string {
+  const desc = (description ?? "").trim();
+  const kw = (keywords ?? "").trim();
+  if (!desc && !kw) return "";
+  if (!desc) return truncateText(kw, 96);
+  if (!kw) return truncateText(desc, 96);
+  const normalizedDesc = desc.toLowerCase();
+  const normalizedKw = kw.toLowerCase();
+  if (normalizedDesc.includes(normalizedKw)) return truncateText(desc, 96);
+  if (normalizedKw.includes(normalizedDesc)) return truncateText(kw, 96);
+  return truncateText(`${desc} · ${kw}`, 110);
+}
+
+export default function TitleLibraryPanel({
+  genreOptions,
+  onTotalChange,
+  onUseAsReference,
+}: TitleLibraryPanelProps) {
   useUiTranslation("titles");
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -48,11 +67,20 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
     queryFn: () => listTitleLibrary(listParams),
   });
 
+  const rows = libraryQuery.data?.data?.items ?? [];
+  const pagination = libraryQuery.data?.data;
+
+  useEffect(() => {
+    if (typeof pagination?.total === "number" && !search && !genreId) {
+      onTotalChange?.(pagination.total);
+    }
+  }, [genreId, onTotalChange, pagination?.total, search]);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteTitleLibraryEntry(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.titles.all });
-      toast.success(uiI18n.t("presentation.titleDeleted", {ns: "titles"}));
+      toast.success(uiI18n.t("presentation.titleDeleted", { ns: "titles" }));
     },
   });
 
@@ -60,141 +88,217 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
     mutationFn: (id: string) => markTitleLibraryUsed(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.titles.all });
-      toast.success(uiI18n.t("presentation.titleUsageCountUpdated", {ns: "titles"}));
+      toast.success(uiI18n.t("presentation.titleUsageCountUpdated", { ns: "titles" }));
     },
   });
 
   const handleCopy = async (title: string) => {
     await navigator.clipboard.writeText(title);
-    toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", {ns: "titles"}));
+    toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", { ns: "titles" }));
   };
 
-  const rows = libraryQuery.data?.data?.items ?? [];
-  const pagination = libraryQuery.data?.data;
-
   return (
-    <div className="space-y-5">
-      <div className="grid gap-3 rounded-2xl bg-muted/20 p-4 md:grid-cols-[minmax(0,1fr)_220px_180px]">
-        <label className="space-y-2 text-sm">
-          <span className="font-medium text-foreground">{uiI18n.t("search", {ns: "titles"})}</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid shrink-0 gap-2.5 sm:grid-cols-[minmax(0,1fr)_168px_140px]">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
+            aria-label={uiI18n.t("search", { ns: "titles" })}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder={uiI18n.t("searchTitlesDescriptionsOrKeywords", {ns: "titles"})}
-            className={controlClassName}
+            placeholder={uiI18n.t("searchTitlesDescriptionsOrKeywords", { ns: "titles" })}
+            className="h-9 bg-background pl-8"
           />
-        </label>
-        <label className="space-y-2 text-sm">
-          <span className="font-medium text-foreground">{uiI18n.t("typeFilterLabel", {ns: "titles"})}</span>
-          <SelectControl
-            className={selectClassName}
-            value={genreId}
-            onChange={(event) => setGenreId(event.target.value)}
-          >
-            <option value="">{uiI18n.t("allGenres", {ns: "titles"})}</option>
-            {genreOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.path}
-              </option>
-            ))}
-          </SelectControl>
-        </label>
-        <label className="space-y-2 text-sm">
-          <span className="font-medium text-foreground">{uiI18n.t("sort", {ns: "titles"})}</span>
-          <SelectControl
-            className={selectClassName}
-            value={sort}
-            onChange={(event) => setSort(event.target.value as "newest" | "hot" | "clickRate")}
-          >
-            <option value="newest">{uiI18n.t("recentlyAdded", {ns: "titles"})}</option>
-            <option value="hot">{uiI18n.t("usageCount", {ns: "titles"})}</option>
-            <option value="clickRate">{uiI18n.t("clickPotential", {ns: "titles"})}</option>
-          </SelectControl>
-        </label>
+        </div>
+        <SelectControl
+          aria-label={uiI18n.t("typeFilterLabel", { ns: "titles" })}
+          className={selectTriggerClassName}
+          value={genreId}
+          onChange={(event) => setGenreId(event.target.value)}
+        >
+          <option value="">{uiI18n.t("allGenres", { ns: "titles" })}</option>
+          {genreOptions.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.path}
+            </option>
+          ))}
+        </SelectControl>
+        <SelectControl
+          aria-label={uiI18n.t("sort", { ns: "titles" })}
+          className={selectTriggerClassName}
+          value={sort}
+          onChange={(event) => setSort(event.target.value as "newest" | "hot" | "clickRate")}
+        >
+          <option value="newest">{uiI18n.t("recentlyAdded", { ns: "titles" })}</option>
+          <option value="hot">{uiI18n.t("usageCount", { ns: "titles" })}</option>
+          <option value="clickRate">{uiI18n.t("clickPotential", { ns: "titles" })}</option>
+        </SelectControl>
       </div>
 
       {libraryQuery.isLoading ? (
-        <div className="py-10 text-center text-sm text-muted-foreground">{uiI18n.t("loadingTheTitleLibrary", {ns: "titles"})}</div>
-      ) : null}
-
-      {!libraryQuery.isLoading && rows.length === 0 ? (
-        <div className="py-10 text-center">
-          <div className="text-sm font-medium text-foreground">{uiI18n.t("yourTitleLibraryIsEmpty", {ns: "titles"})}</div>
-          <div className="mt-1 text-sm text-muted-foreground">{uiI18n.t("generateCandidatesInTheTitleWorkshopThenSaveThe", {ns: "titles"})}</div>
+        <div className="py-10 text-center text-sm text-muted-foreground">
+          {uiI18n.t("loadingTheTitleLibrary", { ns: "titles" })}
         </div>
       ) : null}
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {rows.map((entry) => (
-          <article key={entry.id} className="flex min-h-56 flex-col rounded-2xl border border-border/35 bg-card/70 p-5 transition-all hover:border-border/65 hover:shadow-[0_12px_32px_rgba(15,23,42,0.035)]">
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <div className="flex flex-wrap gap-x-2 gap-y-1">
-                  {entry.genre?.name ? <span>{entry.genre.name}</span> : null}
-                  <span><UiText namespace="titles" messageKey="presentation.usageCount" count={entry.usedCount} values={{quantity:formatNumber(entry.usedCount)}} /></span>
-                  <span>{new Date(entry.createdAt).toLocaleDateString(getLocale())}</span>
-                  </div>
-                  <span className="rounded-full bg-muted/60 px-2.5 py-1 font-medium tabular-nums text-foreground"><UiText namespace="titles" messageKey="potential" values={{value1: (typeof entry.clickRate === "number" ? entry.clickRate : "-")}} /></span>
-                </div>
-                <div className="pt-2 text-xl font-semibold leading-8 tracking-normal text-foreground">{entry.title}</div>
-                {entry.description ? (
-                  <div className="line-clamp-3 text-sm leading-6 text-muted-foreground">
-                    {truncateText(entry.description, 180)}
-                  </div>
-                ) : null}
-                {entry.keywords ? (
-                  <div className="line-clamp-2 text-xs leading-5 text-muted-foreground">{truncateText(entry.keywords, 140)}</div>
-                ) : null}
-              </div>
+      {!libraryQuery.isLoading && rows.length === 0 ? (
+        <div className="flex flex-1 flex-col justify-center">
+          <AssetLibraryEmptyState
+            icon={Bookmark}
+            title={uiI18n.t("yourTitleLibraryIsEmpty", { ns: "titles" })}
+            description={uiI18n.t("generateCandidatesInTheTitleWorkshopThenSaveThe", { ns: "titles" })}
+          />
+        </div>
+      ) : null}
 
-              <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
-                <Button type="button" size="sm" className="gap-1.5 rounded-full" onClick={() => void handleCopy(entry.title)}>
-                  <Copy className="h-3.5 w-3.5" />
-                  {uiI18n.t("copy", {ns: "titles"})}</Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="gap-1.5 rounded-full"
-                  disabled={markUsedMutation.isPending && markUsedMutation.variables === entry.id}
-                  onClick={() => markUsedMutation.mutate(entry.id)}
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  {markUsedMutation.isPending && markUsedMutation.variables === entry.id ? uiI18n.t("updating", {ns: "titles"}) : uiI18n.t("use", {ns: "titles"})}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="gap-1.5 rounded-full text-muted-foreground hover:text-destructive"
-                  disabled={deleteMutation.isPending && deleteMutation.variables === entry.id}
-                  onClick={() => {
-                    const confirmed = window.confirm(uiI18n.t("presentation.deleteTitleConfirmation",{ns:"titles",title:entry.title}));
-                    if (confirmed) {
-                      deleteMutation.mutate(entry.id);
-                    }
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {deleteMutation.isPending && deleteMutation.variables === entry.id ? uiI18n.t("deleting", {ns: "titles"}) : uiI18n.t("delete", {ns: "titles"})}
-                </Button>
-              </div>
-          </article>
-        ))}
-      </div>
+      {rows.length > 0 ? (
+        <div className="min-h-0 flex-1 divide-y divide-border/50 border-y border-border/50 lg:overflow-y-auto lg:pr-1">
+          {rows.map((entry) => {
+            const subtitle = buildEntrySubtitle(entry.description, entry.keywords);
+            const score = typeof entry.clickRate === "number" ? entry.clickRate : null;
+            const isMarkingUsed = markUsedMutation.isPending && markUsedMutation.variables === entry.id;
+            const isDeleting = deleteMutation.isPending && deleteMutation.variables === entry.id;
+
+            return (
+              <article
+                key={entry.id}
+                className="group flex flex-col gap-2.5 px-2.5 py-3.5 transition-colors hover:bg-muted/[0.28] sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                  <div
+                    className="flex w-11 shrink-0 flex-col items-center justify-center rounded-md bg-muted/45 py-1.5 text-center"
+                    title={uiI18n.t("potential", { ns: "titles", value1: score ?? "-" })}
+                  >
+                    <span className="text-sm font-semibold leading-none tabular-nums text-foreground">
+                      {score ?? "—"}
+                    </span>
+                    <span className="mt-1 text-[10px] leading-none text-muted-foreground">
+                      {uiI18n.t("estimate", { ns: "titles" })}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <h3 className="text-[15px] font-semibold leading-6 tracking-normal text-foreground">
+                        {entry.title}
+                      </h3>
+                      {entry.genre?.name ? (
+                        <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {entry.genre.name}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                      {subtitle ? <span className="truncate max-w-xl">{subtitle}</span> : null}
+                      {subtitle ? <span aria-hidden="true">·</span> : null}
+                      <span className="shrink-0">
+                        <UiText
+                          namespace="titles"
+                          messageKey="presentation.usageCount"
+                          count={entry.usedCount}
+                          values={{ quantity: formatNumber(entry.usedCount) }}
+                        />
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0 tabular-nums">
+                        {new Date(entry.createdAt).toLocaleDateString(getLocale())}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 gap-1.5 px-2.5 text-xs font-medium text-foreground hover:bg-background"
+                    onClick={() => void handleCopy(entry.title)}
+                  >
+                    <Copy className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    {uiI18n.t("copy", { ns: "titles" })}
+                  </Button>
+                  {onUseAsReference ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:bg-background hover:text-foreground"
+                      onClick={() => onUseAsReference(entry.title)}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      {uiI18n.t("useAsReference", { ns: "titles" })}
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={isMarkingUsed ? uiI18n.t("updating", { ns: "titles" }) : uiI18n.t("use", { ns: "titles" })}
+                    title={isMarkingUsed ? uiI18n.t("updating", { ns: "titles" }) : uiI18n.t("use", { ns: "titles" })}
+                    className="h-8 w-8 p-0 text-muted-foreground hover:bg-background hover:text-foreground"
+                    disabled={isMarkingUsed}
+                    onClick={() => markUsedMutation.mutate(entry.id)}
+                  >
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={isDeleting ? uiI18n.t("deleting", { ns: "titles" }) : uiI18n.t("delete", { ns: "titles" })}
+                    title={isDeleting ? uiI18n.t("deleting", { ns: "titles" }) : uiI18n.t("delete", { ns: "titles" })}
+                    className="h-8 w-8 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    disabled={isDeleting}
+                    onClick={() => {
+                      const confirmed = window.confirm(
+                        uiI18n.t("presentation.deleteTitleConfirmation", { ns: "titles", title: entry.title }),
+                      );
+                      if (confirmed) {
+                        deleteMutation.mutate(entry.id);
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
 
       {pagination && pagination.totalPages > 1 ? (
-        <div className="flex items-center justify-between border-t border-border/60 pt-4 text-sm">
-          <div className="text-muted-foreground"><UiText namespace="titles" messageKey="presentation.pageEntries" count={pagination.total} values={{page:formatNumber(pagination.page),pages:formatNumber(pagination.totalPages),quantity:formatNumber(pagination.total)}} /></div>
+        <div className="flex shrink-0 items-center justify-between pt-2 text-sm">
+          <div className="text-muted-foreground">
+            <UiText
+              namespace="titles"
+              messageKey="presentation.pageEntries"
+              count={pagination.total}
+              values={{
+                page: formatNumber(pagination.page),
+                pages: formatNumber(pagination.totalPages),
+                quantity: formatNumber(pagination.total),
+              }}
+            />
+          </div>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((prev) => prev - 1)}>{uiI18n.t("previous", {ns: "titles"})}</Button>
+            <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((prev) => prev - 1)}>
+              {uiI18n.t("previous", { ns: "titles" })}
+            </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={page >= pagination.totalPages}
               onClick={() => setPage((prev) => prev + 1)}
-            >{uiI18n.t("next", {ns: "titles"})}</Button>
+            >
+              {uiI18n.t("next", { ns: "titles" })}
+            </Button>
           </div>
         </div>
       ) : null}
