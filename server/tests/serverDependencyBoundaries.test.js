@@ -125,3 +125,27 @@ test("catalog and proposal entrypoints keep database concerns in their owned mod
     assert.doesNotMatch(compiled(entry), /require\("[^"\n]*db\/prisma"\)|payloadJson|JSON\.parse/);
   }
 });
+
+test("server/src/llm keeps zero reverse dependencies on business modules or novel services", () => {
+  const llmDir = path.join(sourceRoot, "llm");
+  const violations = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.name.endsWith(".ts")) {
+        const rel = path.relative(sourceRoot, full).replaceAll("\\", "/");
+        const output = compiled(rel);
+        for (const match of output.matchAll(/require\("(\.[^"]+)"\)/g)) {
+          const resolved = path.relative(sourceRoot, path.resolve(path.dirname(full), match[1])).replaceAll("\\", "/");
+          if (resolved.startsWith("modules/") || resolved.startsWith("services/novel/")) {
+            violations.push(`${rel} -> ${resolved}`);
+          }
+        }
+      }
+    }
+  }
+  walk(llmDir);
+  assert.deepEqual(violations, [], `server/src/llm must not depend on modules/ or services/novel/: ${violations.join(", ")}`);
+});

@@ -1,7 +1,4 @@
-import {
-  ProductionBudgetExceededError,
-  ProductionVersionConflictError,
-} from "../modules/production/common";
+import { isExecutionStopError } from "../platform/llm/execution";
 import { currentModelRequestBudget } from "../platform/llm/retries";
 import { StructuredOutputError } from "./structuredOutput";
 
@@ -157,10 +154,7 @@ export function classifyFallbackEligibility(
   }
 
   if (
-    error instanceof ProductionBudgetExceededError
-    || error instanceof ProductionVersionConflictError
-    || details.names.includes("BookAnalysisBudgetExceededError")
-    || details.names.includes("ProductionSnapshotConflictError")
+    isExecutionStopError(error)
     || currentModelRequestBudget()?.remaining() === 0
   ) {
     return {
@@ -292,17 +286,10 @@ export function isTerminalFallbackError(error: unknown, signal?: AbortSignal): b
   if (signal?.aborted) {
     return true;
   }
-  if (
-    error instanceof ProductionBudgetExceededError
-    || error instanceof ProductionVersionConflictError
-  ) {
+  if (isExecutionStopError(error)) {
     return true;
   }
-  if (error instanceof Error && (
-    error.name === "BookAnalysisBudgetExceededError"
-    || error.name === "ProductionSnapshotConflictError"
-    || error.name === "AbortError"
-  )) {
+  if (error instanceof Error && error.name === "AbortError") {
     return true;
   }
   if (currentModelRequestBudget()?.remaining() === 0) {

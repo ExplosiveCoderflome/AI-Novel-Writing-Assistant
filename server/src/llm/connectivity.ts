@@ -19,7 +19,7 @@ import { ReasoningStreamCollector, ThinkTagStreamFilter } from "./reasoning";
 import { describeOllamaConnectionError } from "../platform/llm/diagnostics/ollamaConnection";
 import { withRequiredLlmOutputLimit } from "../platform/llm/execution";
 import { getProviderRequestProtocol } from "../services/settings/ProviderProtocolSettingsService";
-import { toText } from "../services/novel/novelP0Utils";
+import { toText } from "../platform/llm/textUtils";
 import {
   resolveStructuredOutputProfile,
   selectStructuredOutputStrategy,

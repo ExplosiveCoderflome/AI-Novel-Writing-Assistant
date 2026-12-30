@@ -13,7 +13,7 @@ import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./inv
 import { logStructuredRepairSession } from "./repairLogging";
 import type { TaskType } from "./modelRouter";
 import type { StructuredOutputStrategy } from "./structuredOutput";
-import { toText } from "../services/novel/novelP0Utils";
+import { toText } from "../platform/llm/textUtils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { claimModelRequest } from "../platform/llm/retries";
 import { extractLlmTokenUsage, mergeStreamTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
