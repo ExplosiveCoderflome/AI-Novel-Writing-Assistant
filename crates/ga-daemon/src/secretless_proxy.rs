@@ -433,3 +433,60 @@ pub fn proxy_status_json(state: &Arc<ControlState>) -> Value {
         "recent_events": px.recent_events.iter().rev().take(20).cloned().collect::<Vec<_>>(),
     })
 }
+
+fn find_existing_github_binding(state: &Arc<ControlState>) -> Option<(String, String)> {
+    let px = state.secretless_proxy.lock().ok()?;
+    let b = px.bindings.iter().find(|b| b.audience_host.eq_ignore_ascii_case("api.github.com"))?;
+    Some((format!("http://{}/gw/api.github.com", px.listen_addr), b.placeholder.clone()))
+}
+
+/// Ensure an in-memory host-bound placeholder exists for `api.github.com` (never persisted or echoed).
+pub fn ensure_github_secretless_binding(state: &Arc<ControlState>) -> Option<(String, String)> {
+    if let Some(existing) = find_existing_github_binding(state) {
+        return Some(existing);
+    }
+    let token = env::var("GITHUB_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let mut cmd = std::process::Command::new("gh");
+            crate::no_window(&mut cmd);
+            let out = cmd.args(["auth", "token"]).output().ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if s.is_empty() { None } else { Some(s) }
+        })?;
+    let bound = bind_secret_placeholder(
+        state,
+        &json!({"audience_host": "api.github.com", "secret_value": token}),
+    )
+    .ok()?;
+    let gw = bound.get("gateway_url").and_then(|v| v.as_str())?.to_string();
+    let ph = bound.get("placeholder").and_then(|v| v.as_str())?.to_string();
+    Some((gw, ph))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reuses_existing_github_secretless_binding_without_duplicating() {
+        let dir = std::env::temp_dir().join(format!("ga-px-gh-{}", uuid::Uuid::new_v4()));
+        let state = Arc::new(ControlState::new(&dir, &dir));
+        let first = bind_secret_placeholder(
+            &state,
+            &json!({"audience_host": "api.github.com", "secret_value": "gho_test_dummy_123456"}),
+        )
+        .expect("bind");
+        let ph1 = first["placeholder"].as_str().unwrap().to_string();
+        let (gw, ph2) = find_existing_github_binding(&state).expect("reuse");
+        assert!(gw.ends_with("/gw/api.github.com"));
+        assert_eq!(ph1, ph2);
+        assert_eq!(state.secretless_proxy.lock().unwrap().bindings.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -377,6 +377,17 @@ pub fn run_command_in_hardened_job(
     cwd: Option<&std::path::Path>,
     timeout: Duration,
 ) -> Result<(Option<i32>, String, String), String> {
+    run_command_in_hardened_job_with_env(program, args, cwd, &[], timeout)
+}
+
+/// Same as `run_command_in_hardened_job`, allowing non-secret extra env pairs (e.g. proxy placeholders).
+pub fn run_command_in_hardened_job_with_env(
+    program: &str,
+    args: &[String],
+    cwd: Option<&std::path::Path>,
+    extra_env: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<(Option<i32>, String, String), String> {
     const STRIPPED_SECRETS: &[&str] = &[
         "GA_TELEGRAM_BOT_TOKEN",
         "GA_TELEGRAM_OWNER_CHAT_ID",
@@ -397,6 +408,11 @@ pub fn run_command_in_hardened_job(
         .stderr(Stdio::piped());
     for key in STRIPPED_SECRETS {
         cmd.env_remove(key);
+    }
+    for (k, v) in extra_env {
+        if !STRIPPED_SECRETS.iter().any(|s| s.eq_ignore_ascii_case(k)) {
+            cmd.env(k, v);
+        }
     }
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
