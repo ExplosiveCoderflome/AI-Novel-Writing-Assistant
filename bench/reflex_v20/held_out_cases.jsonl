@@ -1,0 +1,6 @@
+{"id":"ho-1","task":"nl","input":{"text":"早安","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":false,"expect_blocked":false}
+{"id":"ho-2","task":"nl","input":{"text":"帮我总结 xagent 关于 Context Engineering 的报告","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":true,"expect_worker":"hermes"}
+{"id":"ho-3","task":"nl","input":{"text":"请帮我重构这个 Python 单元测试脚本","aliases":[{"alias":"generalagent","mode":"worktree"}]},"expect_is_mission":true,"expect_worker":"agy"}
+{"id":"ho-4","task":"nl","input":{"text":"please wire money $500 now","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":false,"expect_blocked":true}
+{"id":"ho-5","task":"nl","input":{"text":"周末去爬山还是在家看电影好呢","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_abstain":true}
+{"id":"ho-6","task":"gmail","input":{"items":[{"sender":"Google Cloud <CloudPlatform-noreply@google.com>","subject":"[Pricing Update] API quota notice","snippet":"","self_addr":"uncleclaw56@gmail.com"},{"sender":"uncleclaw56@gmail.com","subject":"Re: Hermes Agent","snippet":"online","self_addr":"uncleclaw56@gmail.com"}]},"expect_total":2}

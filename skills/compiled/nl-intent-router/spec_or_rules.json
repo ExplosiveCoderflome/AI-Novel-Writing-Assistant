@@ -1,0 +1,23 @@
+{
+  "slug": "nl-intent-router",
+  "kind": "action",
+  "version": 1,
+  "status": "active",
+  "description": "Fast deterministic intent classifier replacing gemma4:26b on high-confidence mission/chat/safety patterns, abstaining on ambiguity.",
+  "triggers": [
+    "classify natural language mission intent",
+    "route telegram prompt",
+    "intent router"
+  ],
+  "negative_triggers": [
+    "pure local confidential",
+    "triage gmail inbox",
+    "decode email subject"
+  ],
+  "network_allowed": false,
+  "max_runtime_ms": 2000,
+  "spot_check_every": 20,
+  "fallback_engine": "ollama:gemma4:26b",
+  "est_tokens_saved": 420,
+  "source_recipe_name": ""
+}

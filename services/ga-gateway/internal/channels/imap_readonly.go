@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"os"
 	"path/filepath"
@@ -294,13 +295,24 @@ func (c *ImapReadOnlyClient) AppendDraft(subject, to, body string) error {
 	return nil
 }
 
+func decodeRFC2047(s string) string {
+	if !strings.Contains(s, "=?") {
+		return s
+	}
+	var dec mime.WordDecoder
+	if out, err := dec.DecodeHeader(s); err == nil && strings.TrimSpace(out) != "" {
+		return strings.TrimSpace(out)
+	}
+	return s
+}
+
 func parseImapHeaders(lines []string) (from, subject string) {
 	for _, l := range lines {
 		lo := strings.ToLower(strings.TrimSpace(l))
 		if strings.HasPrefix(lo, "from:") {
-			from = strings.TrimSpace(l[strings.Index(l, ":")+1:])
+			from = decodeRFC2047(strings.TrimSpace(l[strings.Index(l, ":")+1:]))
 		} else if strings.HasPrefix(lo, "subject:") {
-			subject = strings.TrimSpace(l[strings.Index(l, ":")+1:])
+			subject = decodeRFC2047(strings.TrimSpace(l[strings.Index(l, ":")+1:]))
 		}
 	}
 	if from == "" {
@@ -410,8 +422,8 @@ func ListRecentMail(dataDir string, limit int, includeSelf bool, selfAddr string
 		all = append(all, MailItem{
 			ShortID:       MailShortID(ev.MessageID),
 			MessageID:     ev.MessageID,
-			Sender:        ev.Sender,
-			Subject:       ev.Subject,
+			Sender:        decodeRFC2047(ev.Sender),
+			Subject:       decodeRFC2047(ev.Subject),
 			Snippet:       extractSnippetFromObsBody(ev.Body),
 			ReceivedAtUTC: ev.ReceivedAtUTC,
 			IsSelf:        isSelf,

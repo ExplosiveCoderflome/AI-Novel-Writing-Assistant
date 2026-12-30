@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.10.0`
+- **Catalog Version**: `v2.0.0`
 - **Last Updated**: `2026-12-30`
 - **Categories**: `8`
-- **Features**: `34` total (`33` active, `1` standby)
+- **Features**: `35` total (`34` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -146,6 +146,7 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Reflex Compiler & Heuristic Self-Healing Runtime (ReflexPack v1)** | Active | `v2.0.0` | Implements the shared 5-file ReflexPack v1 contract (code.py <= 12 KB, spec_or_rules.json with Skill++ positive/negative triggers, physically read-only invariants.py turning Silent Drift into InvariantViolation, append-only regression_tests.jsonl, error_book.jsonl), Schema v6 SQLite tables, 5-gate verifier, bounded Heuristic Self-Healing (<=3/day, SHA-256 invariant lock), and production reflexes nl-intent-router and gmail-triage-digest. | Use /reflex (or '条件反射'), /compile <recipe>, /heal <slug> in Telegram; inspect via GET /reflexes, POST /reflexes/verify, POST /reflexes/run. | `GET /reflexes`, `POST /reflexes/verify`, `POST /reflexes/run`, `POST /reflexes/compile`, `POST /reflexes/heal`, `POST /reflexes/rollback`, `crates/ga-core/src/reflex.rs`, `crates/ga-core/src/durable/reflexes_v20.rs`, `crates/ga-daemon/src/reflex_runtime.rs` |
 | **24x7 Autonomy Scheduler, Quiet Hours & T-Gates** | Active | `v1.1` | SQLite WAL durable scheduler running 7 built-in targets (plus 2 optional my-agent-brain bridge jobs when installed) with epoch-fenced leases, 24h quota circuit breaker, quiet hours (23:00-08:00) deferral for non-urgent notices, and 1-tap T-decision gates. | Use /autonomy [pause\|resume\|run <target_id>] or /approve /reject <gate_id> in Telegram. | `GET /autonomy`, `POST /autonomy/pause`, `POST /autonomy/resume`, `POST /autonomy/trigger`, `POST /autonomy/target`, `POST /autonomy/decide`, `crates/ga-daemon/src/autonomy.rs`, `crates/ga-core/src/durable/mod.rs`, `crates/ga-core/src/durable/gates.rs` |
 | **Self-Improvement RSI Flywheel & Optional Remote Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization. Provides a decoupled .runner/ queue adapter so external evaluation projects (such as ca-ts) can be tested without becoming built-in daemon jobs. | Check progress with /rsi in Telegram, or register external test targets explicitly via POST /autonomy/target. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `crates/ga-daemon/src/remote_runner.rs` |
 | **my-agent-brain Cross-Machine RSI Bridge** | Active | `v1.6.0` | Integrates C:\Users\lilin\my-agent-brain (v2.7, 3-machine, 4-agent Skill/Rule RSI) without modifying its core: scheduled sync/dream jobs, Telegram & Control Room 1-tap proposal review, namespace-isolated brain/ KB indexing, and Leak-Guard checked lesson export. | Send /brain or '待审提案' in Telegram, open the '🧠 大脑进化' panel at http://127.0.0.1:18790, or run ga-cli brain. | `GET /brain/status`, `POST /brain/review`, `POST /brain/export-lesson`, `scripts/ga_brain_bridge.py`, `crates/ga-daemon/src/brain_bridge.rs`, `services/ga-gateway/internal/telegram/commands_brain.go` |

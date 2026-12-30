@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.10.0",
+  "version": "v2.0.0",
   "updated_at": "2026-12-30",
   "categories": [
     {
@@ -76,6 +76,40 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "reflex-compiler-v20",
+      "category": "evolution",
+      "status": "active",
+      "since": "v2.0.0",
+      "name": "Reflex Compiler & Heuristic Self-Healing Runtime (ReflexPack v1)",
+      "name_zh": "条件反射编译器与防漂移自愈（ReflexPack v1）",
+      "summary": "Implements the shared 5-file ReflexPack v1 contract (code.py <= 12 KB, spec_or_rules.json with Skill++ positive/negative triggers, physically read-only invariants.py turning Silent Drift into InvariantViolation, append-only regression_tests.jsonl, error_book.jsonl), Schema v6 SQLite tables, 5-gate verifier, bounded Heuristic Self-Healing (<=3/day, SHA-256 invariant lock), and production reflexes nl-intent-router and gmail-triage-digest.",
+      "summary_zh": "把高频重复任务编译成 <=5KB（硬上限12KB）的沙盒条件反射脚本（0 Token、毫秒级执行）；每次运行强制跑只读 invariants.py 把静默跑偏变成显性拦截并无感切回大模型兜底；支持 /reflex 查看统计、/compile 编译配方、/heal 遇错自愈升级并零遗忘回归老用例。",
+      "how_to_use": "Use /reflex (or '条件反射'), /compile <recipe>, /heal <slug> in Telegram; inspect via GET /reflexes, POST /reflexes/verify, POST /reflexes/run.",
+      "how_to_use_zh": "在 Telegram 发「条件反射 / /reflex」查看命中率与省下的 Token；发「/compile 配方名」编译新反射；发「/heal 反射名」触发受控自愈。",
+      "triggers": [
+        "/reflex",
+        "/compile",
+        "/heal",
+        "条件反射",
+        "反射列表"
+      ],
+      "endpoints": [
+        "GET /reflexes",
+        "POST /reflexes/verify",
+        "POST /reflexes/run",
+        "POST /reflexes/compile",
+        "POST /reflexes/heal",
+        "POST /reflexes/rollback"
+      ],
+      "files": [
+        "crates/ga-core/src/reflex.rs",
+        "crates/ga-core/src/durable/reflexes_v20.rs",
+        "crates/ga-daemon/src/reflex_runtime.rs",
+        "crates/ga-daemon/src/reflex_compiler.rs",
+        "formal/ReflexLifecycle.tla"
       ]
     },
     {
