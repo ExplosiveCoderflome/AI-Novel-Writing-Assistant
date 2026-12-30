@@ -46,11 +46,11 @@ export default function TitleStudioPage() {
         )}
       />
 
-      <TabsContent value="factory" className="mt-0 flex min-h-0 flex-1 flex-col">
+      <TabsContent value="factory" className="mt-0 min-h-0 flex-1 flex-col data-[state=active]:flex data-[state=inactive]:hidden">
         <TitleFactoryPanel genreTree={genreTree} novels={novels} />
       </TabsContent>
 
-      <TabsContent value="library" className="mt-0 flex min-h-0 flex-1 flex-col">
+      <TabsContent value="library" className="mt-0 min-h-0 flex-1 flex-col data-[state=active]:flex data-[state=inactive]:hidden">
         <TitleLibraryPanel genreOptions={genreOptions} />
       </TabsContent>
     </Tabs>

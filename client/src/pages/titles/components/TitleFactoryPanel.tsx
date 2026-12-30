@@ -417,7 +417,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
     <div className="flex min-h-0 flex-1 flex-col">
       <WorkspaceColumns
         layoutId="title-studio-factory"
-        className="grid items-stretch gap-6 lg:workspace-split"
+        className="grid flex-1 items-stretch gap-6 lg:workspace-split"
         gap={24}
         minCenter={420}
         left={{ label: t("resizeSplitLabel"), initial: "420px", min: 340 }}

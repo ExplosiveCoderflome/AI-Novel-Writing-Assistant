@@ -120,11 +120,13 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
       ) : null}
 
       {!libraryQuery.isLoading && rows.length === 0 ? (
-        <AssetLibraryEmptyState
-          icon={Bookmark}
-          title={uiI18n.t("yourTitleLibraryIsEmpty", { ns: "titles" })}
-          description={uiI18n.t("generateCandidatesInTheTitleWorkshopThenSaveThe", { ns: "titles" })}
-        />
+        <div className="flex flex-1 flex-col justify-center">
+          <AssetLibraryEmptyState
+            icon={Bookmark}
+            title={uiI18n.t("yourTitleLibraryIsEmpty", { ns: "titles" })}
+            description={uiI18n.t("generateCandidatesInTheTitleWorkshopThenSaveThe", { ns: "titles" })}
+          />
+        </div>
       ) : null}
 
       {rows.length > 0 ? (
