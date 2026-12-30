@@ -29,17 +29,7 @@ export function classifyNovelWorkbenchBucket(novel: NovelWorkbenchStatusInput): 
     if (novel.bookProgress?.shortStoryCompleted) {
       return "ready";
     }
-    const task = novel.latestCreationStudioTask ?? null;
-    if (task?.status === "queued" || task?.status === "running") {
-      return "running";
-    }
-    if (task?.status === "waiting_approval") {
-      return "waiting";
-    }
-    if (task?.status === "failed" || task?.status === "cancelled" || task?.pendingManualRecovery) {
-      return "issue";
-    }
-    return "ready";
+    return classifyTask(novel.latestCreationStudioTask);
   }
 
   const director = novel.bookProgress?.director ?? null;
@@ -59,14 +49,18 @@ export function classifyNovelWorkbenchBucket(novel: NovelWorkbenchStatusInput): 
     return "ready";
   }
 
-  const task = novel.latestAutoDirectorTask ?? null;
+  return classifyTask(novel.latestAutoDirectorTask);
+}
+
+function classifyTask(task: NovelWorkbenchStatusInput["latestAutoDirectorTask"]): NovelWorkbenchBucket {
+  if (task?.pendingManualRecovery) return "issue";
   if (task?.status === "queued" || task?.status === "running") {
     return "running";
   }
   if (task?.status === "waiting_approval") {
     return "waiting";
   }
-  if (task?.status === "failed" || task?.status === "cancelled" || task?.pendingManualRecovery) {
+  if (task?.status === "failed" || task?.status === "cancelled") {
     return "issue";
   }
   return "ready";

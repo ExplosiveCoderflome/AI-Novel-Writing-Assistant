@@ -74,7 +74,7 @@ test("workbench summary classifies Director V2, short stories, and V1 tasks exha
       stdin: {
         resolveDir: root,
         loader: "ts",
-        contents: `export { setLocale } from './src/i18n'; export { buildNovelListSummary, buildNovelListSummaryItems, classifyNovelListStatus } from './src/pages/novels/components/list/novelListViewModel';`,
+        contents: `export { setLocale } from './src/i18n'; export { buildNovelListSummary, buildNovelListSummaryItems, buildWorkflowDisplay, classifyNovelListStatus } from './src/pages/novels/components/list/novelListViewModel';`,
       },
       bundle: true,
       platform: "node",
@@ -89,6 +89,7 @@ test("workbench summary classifies Director V2, short stories, and V1 tasks exha
       setLocale,
       buildNovelListSummary,
       buildNovelListSummaryItems,
+      buildWorkflowDisplay,
       classifyNovelListStatus,
     } = await import(pathToFileURL(output).href);
     t.after(() => setLocale("zh-CN"));
@@ -146,6 +147,14 @@ test("workbench summary classifies Director V2, short stories, and V1 tasks exha
     assert.equal(classifyNovelListStatus(novels[3]), "ready");
     assert.equal(classifyNovelListStatus(novels[4]), "waiting");
     assert.equal(classifyNovelListStatus(novels[5]), "issue");
+    for (const status of ["queued", "running", "waiting_approval"]) {
+      const paused = { status, pendingManualRecovery: true };
+      assert.equal(classifyNovelListStatus({ directorVersion: "v1", latestAutoDirectorTask: paused }), "issue");
+      assert.equal(classifyNovelListStatus({ narrativeForm: "short_story", latestCreationStudioTask: paused }), "issue");
+      assert.equal(classifyNovelListStatus({ ...novels[0], latestCreationStudioTask: paused }), "ready");
+      assert.equal(buildWorkflowDisplay({ directorVersion: "v1", latestAutoDirectorTask: paused }).running, false);
+      assert.equal(buildWorkflowDisplay({ narrativeForm: "short_story", latestCreationStudioTask: paused }).running, false);
+    }
 
     const summary = buildNovelListSummary(novels);
     const byId = Object.fromEntries(summary.map((item) => [item.id, item.value]));

@@ -72,6 +72,7 @@ test("markdown and json exports run inside payoff read scope, include short stor
   const { payoffLedgerReadOnly } = require("../dist/services/payoff/readScope.js");
   const { PayoffLedgerSyncService } = require("../dist/services/payoff/PayoffLedgerSyncService.js");
   const originals = {
+    chapterFindMany: prisma.chapter.findMany,
     manuscriptProjectFindUnique: prisma.manuscriptProject.findUnique,
     generationJobFindFirst: prisma.generationJob.findFirst,
     storyPlanFindMany: prisma.storyPlan.findMany,
@@ -80,6 +81,7 @@ test("markdown and json exports run inside payoff read scope, include short stor
     shortStorySegmentFindMany: prisma.shortStorySegment.findMany,
   };
   t.after(() => {
+    prisma.chapter.findMany = originals.chapterFindMany;
     prisma.manuscriptProject.findUnique = originals.manuscriptProjectFindUnique;
     prisma.generationJob.findFirst = originals.generationJobFindFirst;
     prisma.storyPlan.findMany = originals.storyPlanFindMany;
@@ -88,6 +90,7 @@ test("markdown and json exports run inside payoff read scope, include short stor
     prisma.shortStorySegment.findMany = originals.shortStorySegmentFindMany;
   });
 
+  prisma.chapter.findMany = async () => [];
   prisma.manuscriptProject.findUnique = async () => null;
   prisma.generationJob.findFirst = async () => null;
   prisma.storyPlan.findMany = async () => [];

@@ -6,6 +6,8 @@ const { prisma } = require("../dist/db/prisma.js");
 
 test("listNovels attaches latest visible auto director summary, skips archived tasks, and exposes deduplicated token usage", async () => {
   const originals = {
+    directorNextRunFindMany: prisma.directorNextRun.findMany,
+    manuscriptProjectFindMany: prisma.manuscriptProject.findMany,
     queryRaw: prisma.$queryRaw,
     novelFindMany: prisma.novel.findMany,
     novelCount: prisma.novel.count,
@@ -16,6 +18,8 @@ test("listNovels attaches latest visible auto director summary, skips archived t
     directorStepFindMany: prisma.directorStepRun.findMany,
   };
 
+  prisma.directorNextRun.findMany = async () => [];
+  prisma.manuscriptProject.findMany = async () => [];
   prisma.$queryRaw = async query => !query.sql.includes("LlmInvocationUsageRecord") ? [] : [
     {novelId:"novel_1",promptTokens:1290,completionTokens:660,totalTokens:1950,llmCallCount:5,lastTokenRecordedAt:new Date("2026-04-02T09:27:00.000Z")},
     {novelId:"novel_2",promptTokens:30,completionTokens:30,totalTokens:60,llmCallCount:1,lastTokenRecordedAt:new Date("2026-04-01T08:00:00.000Z")},
@@ -194,6 +198,8 @@ test("listNovels attaches latest visible auto director summary, skips archived t
     assert.equal(result.items[1].tokenUsage.totalTokens, 60);
     assert.deepEqual(result.workbenchSummary, { running: 1, waiting: 0, ready: 1, issue: 0 });
   } finally {
+    prisma.directorNextRun.findMany = originals.directorNextRunFindMany;
+    prisma.manuscriptProject.findMany = originals.manuscriptProjectFindMany;
     prisma.$queryRaw = originals.queryRaw;
     prisma.novel.findMany = originals.novelFindMany;
     prisma.novel.count = originals.novelCount;
@@ -239,9 +245,50 @@ test("listNovels aggregates workbenchSummary across all pages and includes Direc
     { id: "ss_done", narrativeForm: "short_story", directorVersion: "v1", directorEpoch: 0 },
     { id: "ss_running", narrativeForm: "short_story", directorVersion: "v1", directorEpoch: 0 },
     { id: "ss_failed", narrativeForm: "short_story", directorVersion: "v1", directorEpoch: 0 },
+    { id: "v1_switched", narrativeForm: "long_novel", directorVersion: "v1", directorEpoch: 2 },
+    { id: "v1_paused", narrativeForm: "long_novel", directorVersion: "v1", directorEpoch: 2 },
+    { id: "ss_blank", narrativeForm: "short_story", directorVersion: "v1", directorEpoch: 0 },
+    { id: "ss_english", narrativeForm: "short_story", directorVersion: "v1", directorEpoch: 0 },
   ];
 
-  prisma.$queryRaw = async () => [];
+  // Exercise the real summary SQL, including the order of archive/epoch filtering and LIMIT.
+  const db = new (require("better-sqlite3"))(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE Novel (id TEXT PRIMARY KEY, narrativeForm TEXT, directorEpoch INTEGER, writingLanguage TEXT);
+    CREATE TABLE NovelWorkflowTask (id TEXT PRIMARY KEY, novelId TEXT, lane TEXT, directorVersion TEXT,
+      directorEpoch INTEGER, status TEXT, pendingManualRecovery INTEGER, updatedAt INTEGER);
+    CREATE TABLE TaskCenterArchive (taskKind TEXT, taskId TEXT);
+    CREATE TABLE DirectorNextRun (id TEXT PRIMARY KEY, novelId TEXT, contractJson TEXT, createdAt INTEGER);
+    CREATE TABLE DirectorNextRunControl (runId TEXT PRIMARY KEY, status TEXT);
+    INSERT INTO DirectorNextRun VALUES ('r1','v2_gate','{}',1),('r2','v2_gate','{"executionEpoch":0}',2);
+    INSERT INTO DirectorNextRunControl VALUES ('r1','failed'),('r2','waiting_gate');
+    CREATE TABLE ShortStoryPlan (id TEXT, novelId TEXT, status TEXT);
+    CREATE TABLE ShortStorySegment (planId TEXT, content TEXT);
+    INSERT INTO NovelWorkflowTask VALUES
+      ('archived','v1_switched','auto_director','v1',2,'running',0,4),
+      ('old','v1_switched','auto_director','v1',0,'failed',0,3),
+      ('foreign','v1_switched','auto_director','v2',2,'failed',0,2),
+      ('older','v1_paused','auto_director','v1',2,'running',0,1),
+      ('paused','v1_paused','auto_director','v1',2,'queued',1,2),
+      ('done','ss_done','creation_studio',NULL,NULL,'failed',0,1),
+      ('draft','ss_running','creation_studio',NULL,NULL,'running',0,1),
+      ('error','ss_failed','creation_studio',NULL,NULL,'failed',0,1),
+      ('blank','ss_blank','creation_studio',NULL,NULL,'failed',0,1),
+      ('english','ss_english','creation_studio',NULL,NULL,'failed',0,1);
+    INSERT INTO TaskCenterArchive VALUES ('novel_workflow','archived');
+    INSERT INTO ShortStoryPlan VALUES ('p1','ss_done','completed'),('p2','ss_blank','completed'),('p3','ss_english','completed');
+    INSERT INTO ShortStorySegment VALUES ('p1','正文'),('p2','　 '),('p3','...');
+  `);
+  for (const book of allCatalogBooks) {
+    db.prepare("INSERT INTO Novel VALUES (?,?,?,?)").run(book.id, book.narrativeForm, book.directorEpoch,
+      book.id === "ss_english" ? "en" : "zh-CN");
+  }
+  prisma.$queryRaw = async query => {
+    if (query.sql.includes("LlmInvocationUsageRecord") || query.sql.includes('FROM "Chapter"')) return [];
+    assert.ok(!query.values.includes("v2_idle"));
+    return db.prepare(query.sql).all(...query.values);
+  };
   prisma.novel.count = async () => allCatalogBooks.length;
   prisma.novel.findMany = async (args) => {
     if (args?.take === 1) {
@@ -290,89 +337,17 @@ test("listNovels aggregates workbenchSummary across all pages and includes Direc
     }
     return allCatalogBooks;
   };
-  prisma.directorNextRun.findMany = async () => [
-    {
-      id: "run_gate",
-      novelId: "v2_gate",
-      contractJson: JSON.stringify({ executionEpoch: 0 }),
-      control: { status: "waiting_gate", cursorStepId: null, pauseJson: null },
-    },
-  ];
-  prisma.shortStoryPlan.findMany = async () => [
-    {
-      novelId: "ss_done",
-      status: "completed",
-      novel: { writingLanguage: "zh-CN" },
-      segments: [{ content: "短篇完稿正文内容" }],
-    },
-  ];
-  prisma.novelWorkflowTask.findMany = async (args) => {
-    if (args?.where?.lane !== "creation_studio") return [];
-    return [
-      {
-        id: "cs_done",
-        novelId: "ss_done",
-        lane: "creation_studio",
-        status: "succeeded",
-        progress: 1,
-        currentStage: "done",
-        currentItemKey: null,
-        currentItemLabel: null,
-        checkpointType: null,
-        checkpointSummary: null,
-        resumeTargetJson: null,
-        seedPayloadJson: null,
-        pendingManualRecovery: false,
-        lastError: null,
-        heartbeatAt: null,
-        finishedAt: new Date(),
-        milestonesJson: null,
-        title: "完稿短篇",
-        updatedAt: new Date(),
-      },
-      {
-        id: "cs_run",
-        novelId: "ss_running",
-        lane: "creation_studio",
-        status: "running",
-        progress: 0.4,
-        currentStage: "drafting",
-        currentItemKey: null,
-        currentItemLabel: null,
-        checkpointType: null,
-        checkpointSummary: null,
-        resumeTargetJson: null,
-        seedPayloadJson: null,
-        pendingManualRecovery: false,
-        lastError: null,
-        heartbeatAt: new Date(),
-        finishedAt: null,
-        milestonesJson: null,
-        title: "推进中短篇",
-        updatedAt: new Date(),
-      },
-      {
-        id: "cs_fail",
-        novelId: "ss_failed",
-        lane: "creation_studio",
-        status: "failed",
-        progress: 0.2,
-        currentStage: "drafting",
-        currentItemKey: null,
-        currentItemLabel: null,
-        checkpointType: null,
-        checkpointSummary: null,
-        resumeTargetJson: null,
-        seedPayloadJson: null,
-        pendingManualRecovery: false,
-        lastError: "boom",
-        heartbeatAt: null,
-        finishedAt: new Date(),
-        milestonesJson: null,
-        title: "失败短篇",
-        updatedAt: new Date(),
-      },
-    ];
+  prisma.directorNextRun.findMany = async args => {
+    assert.deepEqual(args.where.novelId.in, ["v2_idle"]);
+    return [];
+  };
+  prisma.shortStoryPlan.findMany = async args => {
+    assert.deepEqual(args.where.novelId.in, ["ss_english"]);
+    return [{ novelId: "ss_english", status: "completed", novel: { writingLanguage: "en" }, segments: [{ content: "..." }] }];
+  };
+  prisma.novelWorkflowTask.findMany = async args => {
+    assert.deepEqual(args.where.novelId.in, ["v2_idle"]);
+    return [];
   };
   prisma.imageAsset.findMany = async () => [];
   prisma.imageGenerationTask.findMany = async () => [];
@@ -383,8 +358,8 @@ test("listNovels aggregates workbenchSummary across all pages and includes Direc
   const service = new NovelCoreCrudService();
   const result = await service.listNovels({ page: 1, limit: 1 });
   assert.equal(result.items.length, 1);
-  assert.equal(result.total, 5);
-  assert.deepEqual(result.workbenchSummary, { running: 1, waiting: 1, ready: 2, issue: 1 });
+  assert.equal(result.total, 9);
+  assert.deepEqual(result.workbenchSummary, { running: 1, waiting: 1, ready: 3, issue: 4 });
   const bucketSum = result.workbenchSummary.running
     + result.workbenchSummary.waiting
     + result.workbenchSummary.ready

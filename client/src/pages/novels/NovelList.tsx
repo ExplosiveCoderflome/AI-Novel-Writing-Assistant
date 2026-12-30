@@ -43,6 +43,7 @@ import { createDefaultNovelBasicFormState, type NovelBasicFormState } from "./no
 import {
   buildNovelListSummary,
   buildNovelListSummaryItems,
+  classifyNovelListStatus,
   getNovelWorkflowTask,
   isNovelInContinueSection,
   NOVEL_LIST_PAGE_SIZE,
@@ -92,15 +93,13 @@ export default function NovelList() {
     },
     staleTime: 30_000,
     refetchInterval: (query) => {
-      const items = query.state.data?.data?.items ?? [];
-      return items.some((novel) => {
-        const task = novel.narrativeForm === "short_story"
-          ? novel.latestCreationStudioTask
-          : novel.latestAutoDirectorTask;
-        return task?.status === "queued" || task?.status === "running" || task?.status === "waiting_approval";
-      })
-        ? 4000
-        : false;
+      const data = query.state.data?.data;
+      const activeOnPage = data?.items.some((novel) => {
+        const status = classifyNovelListStatus(novel);
+        return status === "running" || status === "waiting";
+      });
+      if (activeOnPage) return 4000;
+      return data?.workbenchSummary?.running ? 30_000 : false;
     },
   });
 

@@ -10,11 +10,8 @@ import { listNovelTokenUsageByNovelIds } from "../../novelTokenUsageSummary";
 import { toImageAsset } from "../../../image/imageGenerationMappers";
 import { normalizeNovelOutput, type PaginationInput } from "../../novelCoreShared";
 import { catalogSearch, rankBySavedProse, savedProseRatio } from "./NovelCatalogOrder";
-import {
-  readBatchNovelBookDirectors,
-  readBatchShortStoryProgress,
-  readNovelBookProgress,
-} from "./NovelBookProgressQuery";
+import { readNovelBookProgress } from "./NovelBookProgressQuery";
+import { computeCatalogWorkbenchSummary } from "./NovelWorkbenchSummaryQuery";
 
 export async function listNovels({ page, limit, search, status, narrativeForm, writingMode, sort = "updated" }: PaginationInput) {
   const normalizedSearch = search?.trim();
@@ -97,8 +94,11 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
   }
 
   const novelIds = items.map((item) => item.id);
+  const v1Epochs = new Map(items
+    .filter((book) => book.narrativeForm !== "short_story" && book.directorVersion !== "v2")
+    .map((book) => [book.id, book.directorEpoch ?? 0]));
   const [latestAutoDirectorTaskByNovelId, latestCreationStudioTaskByNovelId, tokenUsageByNovelId, coverAssets, coverTasks, bookProgress] = await Promise.all([
-    listLatestVisibleAutoDirectorTasksByNovelIds(novelIds),
+    listLatestVisibleAutoDirectorTasksByNovelIds([...v1Epochs.keys()], v1Epochs),
     listLatestCreationStudioTasksByNovelIds(novelIds),
     listNovelTokenUsageByNovelIds(novelIds),
     prisma.imageAsset.findMany({
@@ -156,7 +156,7 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
 
   const workbenchSummary: NovelListWorkbenchSummary = total <= mappedItems.length
     ? aggregateNovelWorkbenchSummary(mappedItems)
-    : await computeCatalogWorkbenchSummary(where);
+    : await computeCatalogWorkbenchSummary(where, mappedItems);
 
   return {
     items: mappedItems,
@@ -166,53 +166,6 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
     totalPages: Math.max(1, Math.ceil(total / limit)),
     workbenchSummary,
   };
-}
-
-async function computeCatalogWorkbenchSummary(where: Record<string, unknown>): Promise<NovelListWorkbenchSummary> {
-  const allMatchingBooks = await prisma.novel.findMany({
-    where,
-    select: {
-      id: true,
-      narrativeForm: true,
-      directorVersion: true,
-      directorEpoch: true,
-    },
-  });
-  if (allMatchingBooks.length === 0) {
-    return { running: 0, waiting: 0, ready: 0, issue: 0 };
-  }
-  const shortStoryIds = allMatchingBooks
-    .filter((book) => book.narrativeForm === "short_story")
-    .map((book) => book.id);
-  const v1LongIds = allMatchingBooks
-    .filter((book) => book.narrativeForm !== "short_story" && book.directorVersion !== "v2")
-    .map((book) => book.id);
-
-  const [directorsByNovelId, shortStoryProgress, latestAutoDirectorTaskByNovelId, latestCreationStudioTaskByNovelId] = await Promise.all([
-    readBatchNovelBookDirectors(allMatchingBooks),
-    readBatchShortStoryProgress(shortStoryIds),
-    listLatestVisibleAutoDirectorTasksByNovelIds(v1LongIds),
-    listLatestCreationStudioTasksByNovelIds(shortStoryIds),
-  ]);
-
-  return aggregateNovelWorkbenchSummary(
-    allMatchingBooks.map((book) => {
-      const director = directorsByNovelId.get(book.id) ?? null;
-      const shortProgress = shortStoryProgress.get(book.id);
-      return {
-        narrativeForm: book.narrativeForm,
-        directorVersion: book.directorVersion,
-        bookProgress: {
-          director,
-          ...(shortProgress ? { shortStoryCompleted: shortProgress.shortStoryCompleted } : {}),
-        },
-        latestAutoDirectorTask: book.directorVersion === "v2" || director
-          ? null
-          : latestAutoDirectorTaskByNovelId.get(book.id) ?? null,
-        latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(book.id) ?? null,
-      };
-    }),
-  );
 }
 
 export async function listLatestCreationStudioTasksByNovelIds(
@@ -256,7 +209,7 @@ export async function listLatestCreationStudioTasksByNovelIds(
 
 export async function listLatestVisibleAutoDirectorTasksByNovelIds(
   novelIds: string[],
-  expectedEpochByNovelId?: ReadonlyMap<string, number>,
+  expectedEpochByNovelId: ReadonlyMap<string, number>,
 ): Promise<Map<string, NovelAutoDirectorTaskSummary>> {
   const uniqueNovelIds = Array.from(new Set(novelIds.filter((id) => id.trim().length > 0)));
   if (uniqueNovelIds.length === 0) {
@@ -307,15 +260,8 @@ export async function listLatestVisibleAutoDirectorTasksByNovelIds(
     if (!row.novelId || archivedTaskIds.has(row.id) || seenNovelIds.has(row.novelId)) {
       continue;
     }
-    if (expectedEpochByNovelId) {
-      if (row.directorVersion && row.directorVersion !== "v1") {
-        continue;
-      }
-      const expectedEpoch = expectedEpochByNovelId.get(row.novelId);
-      if (expectedEpoch !== undefined && (row.directorEpoch ?? 0) !== expectedEpoch) {
-        continue;
-      }
-    }
+    if (row.directorVersion && row.directorVersion !== "v1") continue;
+    if ((row.directorEpoch ?? 0) !== expectedEpochByNovelId.get(row.novelId)) continue;
     visibleRows.push(row);
     seenNovelIds.add(row.novelId);
   }

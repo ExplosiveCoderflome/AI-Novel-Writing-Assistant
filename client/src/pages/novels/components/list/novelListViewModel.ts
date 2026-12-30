@@ -132,7 +132,7 @@ export function getWorkflowTone(task?: NovelAutoDirectorTaskSummary | null): Nov
   if (!task) {
     return "neutral";
   }
-  if (task.status === "failed" || task.status === "cancelled") {
+  if (task.pendingManualRecovery || task.status === "failed" || task.status === "cancelled") {
     return "danger";
   }
   if (task.status === "waiting_approval") {
@@ -150,9 +150,12 @@ export function getWorkflowTone(task?: NovelAutoDirectorTaskSummary | null): Nov
 export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
   const task = getNovelWorkflowTask(novel);
   if (novel.narrativeForm === "short_story") {
+    const completed = novel.bookProgress?.shortStoryCompleted || task?.status === "succeeded";
+    const paused = task?.pendingManualRecovery && !novel.bookProgress?.shortStoryCompleted;
     return {
-      tone: task?.status === "failed" ? "danger" : task?.status === "succeeded" ? "success" : "info",
-      label: task?.status === "succeeded" ? uiI18n.t("presentation.completeShortStory", {ns: "novelList"}) : uiI18n.t("presentation.shortStoryInProgress", {ns: "novelList"}),
+      tone: paused ? "danger" : completed ? "success" : task?.status === "failed" ? "danger" : "info",
+      label: paused ? uiI18n.t("recoveryNeeded", {ns: "novelList"})
+        : completed ? uiI18n.t("presentation.completeShortStory", {ns: "novelList"}) : uiI18n.t("presentation.shortStoryInProgress", {ns: "novelList"}),
       description: task?.checkpointSummary?.trim()
         || task?.currentItemLabel?.trim()
         || novel.description?.trim()
@@ -161,7 +164,7 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
       currentStage: uiI18n.t("presentation.continuousStory", {ns: "novelList"}),
       currentAction: task?.currentItemLabel?.trim() || "",
       lastHealthyStage: "",
-      running: task?.status === "queued" || task?.status === "running",
+      running: classifyNovelListStatus(novel) === "running",
     };
   }
   const description = getWorkflowDescription(task);
@@ -186,7 +189,7 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
     currentStage: presentTaskField(task,"currentStage") ?? uiI18n.t("presentation.autoDirector", {ns: "novelList"}),
     currentAction,
     lastHealthyStage: presentTaskField(task,"lastHealthyStage") ?? "",
-    running: isWorkflowRunningInBackground(task),
+    running: !task.pendingManualRecovery && isWorkflowRunningInBackground(task),
   };
 }
 
