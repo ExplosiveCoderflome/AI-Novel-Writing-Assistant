@@ -178,9 +178,19 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
     }
     const rows=[...configurations.entries()],outputTokens=Math.max(...rows.map(([,row])=>row.configuration.maxTokens!));
     const contextWindow=Math.min(...rows.map(([,row])=>row.window)),renderedInput=canonical({messages:initial,responseFormats:formats});
-    if(!checkContextBudget({input:renderedInput,contextWindow,outputTokens,safetyTokens:1024}).ok)throw new ProductionContextBudgetError();
-    for(const [,row]of rows)if(!checkContextBudget({input:canonical({messages:initial,responseFormats:formats,modelKwargs:row.configuration.modelKwargs ?? null}),
-      contextWindow:row.window,outputTokens:row.configuration.maxTokens!,safetyTokens:1024}).ok)throw new ProductionContextBudgetError();
+    for(const [,row]of rows){
+      const rowBudget=checkContextBudget({
+        input:canonical({messages:initial,responseFormats:formats,modelKwargs:row.configuration.modelKwargs ?? null}),
+        contextWindow:row.window,
+        outputTokens:row.configuration.maxTokens!,
+        safetyTokens:1024,
+      });
+      if(!rowBudget.ok){
+        throw new ProductionContextBudgetError(
+          `模型 ${row.configuration.provider}/${row.configuration.model} 上下文预算不足（窗口 ${row.window}，输出上限 ${row.configuration.maxTokens}，安全预留 1024）。`,
+        );
+      }
+    }
     const description:ArtifactPromptDescription={identity:digest({asset:request.asset.id,version:request.asset.version,
       configurations:rows.map(([key,row])=>({key,window:row.window})),fallback,renderedHash:hashProductionContent(renderedInput)}),
       promptVersion:request.asset.version,provider:primary.provider,model:primary.model,outputTokens,requestOutputTokens:primary.maxTokens!,contextWindow,renderedInput};

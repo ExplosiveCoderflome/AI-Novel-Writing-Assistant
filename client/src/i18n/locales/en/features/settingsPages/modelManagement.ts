@@ -116,10 +116,16 @@ export default {
     "missingApiKeyHint": "{{provider}} does not have an API key configured yet. Add one in Models & Providers or switch to a configured provider.",
     "missingBaseUrlHint": "{{provider}} does not have an API URL configured yet. Add one in Models & Providers.",
     "summaryLine": "Protocol {{protocol}} · Auth {{authMode}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "summaryLineWithContext": "Protocol {{protocol}} · Auth {{authMode}} · Context {{contextWindow}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
     "maxTokensDefault": "Provider default",
+    "contextWindowUnknown": "Not set",
     "fallbackOn": "Enabled ({{target}})",
     "fallbackOnGeneric": "Enabled",
     "fallbackOff": "Disabled",
+    "providerDefaultNotes": {
+      "provider_omitted_limit": "Provider default output limit is enabled. Standard, streaming, and structured OpenAI-compatible calls omit the output cap parameter; Anthropic and frozen director snapshots still reserve a numeric cap.",
+      "anthropic_requires_numeric_limit": "Provider default output limit is enabled, but Anthropic requires a numeric max_tokens value, so the effective limit above remains active."
+    },
     "protocols": {
       "auto": "Auto",
       "openai_compatible": "OpenAI-compatible",
@@ -135,9 +141,12 @@ export default {
       "explicit_request": "Explicit request",
       "saved_task_route": "Task route",
       "model_default": "Model default",
+      "provider_default": "Provider default",
+      "endpoint_cap": "Model max output cap",
       "unknown": "Unknown"
     },
     "capabilitySources": {
+      "user_override": "Custom override",
       "builtin_catalog": "Built-in catalog",
       "registered_adapter": "Registered adapter",
       "compatibility_probe": "Compatibility probe",
@@ -159,5 +168,28 @@ export default {
       "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation."
     },
     "staleHint": "Route fields changed since the last preflight. Run preflight again to refresh."
+  },
+  "capacityConfig": {
+    "title": "Per-Model Context Window & Output Limits",
+    "targetModelLabel": "Model to configure",
+    "targetModelHint": "Configure limits independently for any model under this provider without changing the default model.",
+    "contextWindowLabel": "Context window (tokens)",
+    "maxOutputTokensLabel": "Max output tokens",
+    "contextPlaceholder": "Unset (e.g. 200000 or 1000000)",
+    "outputPlaceholder": "Unset (e.g. 16384 or 128000)",
+    "recommendedHint": "Recommended: {{value, number}}",
+    "noRecommendedHint": "No built-in default; enter values from your provider docs",
+    "saveField": "Save",
+    "restoreFieldDefault": "Restore default",
+    "savedFeedback": "Saved capacity limits for {{model}}.",
+    "restoredFeedback": "Restored default value for {{model}}.",
+    "budgetIsolationNote": "Declares the model’s capability ceiling only—raising these values will not automatically increase token consumption for ordinary chapters.",
+    "invalidNumber": "Enter a positive integer token count.",
+    "sources": {
+      "user_override": "Custom",
+      "probed": "Probed",
+      "builtin_default": "Recommended",
+      "unknown": "Unknown"
+    }
   }
 } as const;

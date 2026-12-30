@@ -192,17 +192,36 @@ export function ModelRoutePreflightBadge({
           </div>
 
           <p className="text-muted-foreground">
-            {t("modelManagement.routePreflight.summaryLine", {
-              protocol: formatPreflightProtocolLabel(summary.requestProtocol),
-              authMode: formatPreflightAuthModeLabel(summary.authMode),
-              maxTokens: summary.effectiveMaxTokens != null
-                ? String(summary.effectiveMaxTokens)
-                : t("modelManagement.routePreflight.maxTokensDefault"),
-              budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
-              capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
-              fallback: fallbackText,
-            })}
+            {summary.contextWindow != null
+              ? t("modelManagement.routePreflight.summaryLineWithContext", {
+                  protocol: formatPreflightProtocolLabel(summary.requestProtocol),
+                  authMode: formatPreflightAuthModeLabel(summary.authMode),
+                  contextWindow: summary.contextWindow.toLocaleString(),
+                  maxTokens: summary.effectiveMaxTokens != null
+                    ? String(summary.effectiveMaxTokens)
+                    : t("modelManagement.routePreflight.maxTokensDefault"),
+                  budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
+                  capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
+                  fallback: fallbackText,
+                })
+              : t("modelManagement.routePreflight.summaryLine", {
+                  protocol: formatPreflightProtocolLabel(summary.requestProtocol),
+                  authMode: formatPreflightAuthModeLabel(summary.authMode),
+                  maxTokens: summary.effectiveMaxTokens != null
+                    ? String(summary.effectiveMaxTokens)
+                    : t("modelManagement.routePreflight.maxTokensDefault"),
+                  budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
+                  capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
+                  fallback: fallbackText,
+                })}
           </p>
+
+          {summary.providerDefaultLimitNote === "provider_omitted_limit"
+            || summary.providerDefaultLimitNote === "anthropic_requires_numeric_limit" ? (
+            <p className="text-muted-foreground">
+              {t(`modelManagement.routePreflight.providerDefaultNotes.${summary.providerDefaultLimitNote}`)}
+            </p>
+          ) : null}
 
           {blockingIssues.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-4 text-destructive">

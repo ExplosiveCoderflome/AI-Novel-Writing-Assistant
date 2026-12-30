@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
 import { authMiddleware } from "../middleware/auth";
 import { readCreationFlowTemplate } from "../prompting/workbench/creationFlow";
@@ -102,7 +103,7 @@ const contextRequirementSchema = z.object({
   group: z.string().trim().min(1),
   required: z.boolean().optional(),
   priority: z.number().int().min(0).max(1000),
-  maxTokens: z.number().int().min(1).max(100000).optional(),
+  maxTokens: z.number().int().min(1).max(MAX_MODEL_TOKEN_LIMIT).optional(),
   freshness: z.enum(["snapshot", "fresh", "hybrid"]).optional(),
   sourceHint: z.string().trim().max(240).optional(),
 });
@@ -139,7 +140,7 @@ const previewBodySchema = z.object({
   promptInput: z.unknown().optional(),
   executionContext: executionContextSchema,
   contextRequirements: z.array(contextRequirementSchema).max(30).optional(),
-  maxContextTokens: z.number().int().min(0).max(200000).optional(),
+  maxContextTokens: z.number().int().min(0).max(MAX_MODEL_TOKEN_LIMIT).optional(),
   contextMode: z.enum(["snapshot", "fresh", "hybrid"]).optional(),
   slotOverrides: z.record(z.string(), z.unknown()).optional(),
   templateDraft: z.object({
@@ -159,7 +160,7 @@ const promptTestRunBodySchema = previewBodySchema.and(z.object({
     provider: z.string().trim().min(1).optional(),
     model: z.string().trim().min(1).optional(),
     temperature: z.number().min(0).max(2).optional(),
-    maxTokens: z.number().int().min(256).max(32768).optional(),
+    maxTokens: z.number().int().min(256).max(MAX_MODEL_TOKEN_LIMIT).optional(),
     timeoutMs: z.number().int().min(1000).max(10 * 60 * 1000).optional(),
   }).optional(),
 }));
@@ -170,7 +171,7 @@ const materialExportBodySchema = z.object({
   taskId: z.string().trim().min(1).optional(),
   volumeId: z.string().trim().min(1).optional(),
   groups: z.array(z.string().trim().min(1)).max(40).optional(),
-  maxTokens: z.number().int().min(0).max(200000).optional(),
+  maxTokens: z.number().int().min(0).max(MAX_MODEL_TOKEN_LIMIT).optional(),
 });
 
 const slotOverrideQuerySchema = z.object({

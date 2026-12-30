@@ -112,10 +112,16 @@ export default {
     "missingApiKeyHint": "当前厂商（{{provider}}）尚未配置 API Key，请前往“模型与厂商”补充配置，或切换为已配置的厂商。",
     "missingBaseUrlHint": "当前厂商（{{provider}}）尚未配置 API 地址，请前往“模型与厂商”补充配置。",
     "summaryLine": "协议 {{protocol}} · 鉴权 {{authMode}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "summaryLineWithContext": "协议 {{protocol}} · 鉴权 {{authMode}} · 上下文 {{contextWindow}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
     "maxTokensDefault": "跟随厂商默认",
+    "contextWindowUnknown": "未配置",
     "fallbackOn": "已启用（{{target}}）",
     "fallbackOnGeneric": "已启用",
     "fallbackOff": "未启用",
+    "providerDefaultNotes": {
+      "provider_omitted_limit": "已启用“使用服务商默认上限”，普通/流式/结构化请求将省略输出上限参数，由服务商按模型默认处理；自动导演冻结快照与 Anthropic 仍会预留明确数字上限。",
+      "anthropic_requires_numeric_limit": "已启用“使用服务商默认上限”，但 Anthropic 协议必须传递数字上限，本次将继续使用上述有效上限。"
+    },
     "protocols": {
       "auto": "自动",
       "openai_compatible": "OpenAI 兼容",
@@ -131,9 +137,12 @@ export default {
       "explicit_request": "本次指定",
       "saved_task_route": "任务路由配置",
       "model_default": "模型默认能力",
+      "provider_default": "服务商默认上限",
+      "endpoint_cap": "受模型最大输出限制",
       "unknown": "未知"
     },
     "capabilitySources": {
+      "user_override": "用户自定义",
       "builtin_catalog": "内置能力表",
       "registered_adapter": "已注册适配",
       "compatibility_probe": "连通性探针",
@@ -155,5 +164,28 @@ export default {
       "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。"
     },
     "staleHint": "草稿已修改，可重新点击“能力预检”查看最新生效配置。"
+  },
+  "capacityConfig": {
+    "title": "按模型配置上下文与输出上限",
+    "targetModelLabel": "配置目标模型",
+    "targetModelHint": "可为该厂商下的任意模型单独设置上限，不会改变当前默认模型。",
+    "contextWindowLabel": "上下文长度（Token）",
+    "maxOutputTokensLabel": "最大输出长度（Token）",
+    "contextPlaceholder": "未设置（例如 200000 或 1000000）",
+    "outputPlaceholder": "未设置（例如 16384 或 128000）",
+    "recommendedHint": "推荐值：{{value, number}}",
+    "noRecommendedHint": "暂无内置推荐值，可按服务商文档自行填写",
+    "saveField": "保存",
+    "restoreFieldDefault": "恢复默认",
+    "savedFeedback": "已保存 {{model}} 的能力上限。",
+    "restoredFeedback": "已将 {{model}} 的该项配置恢复为默认值。",
+    "budgetIsolationNote": "仅声明模型的能力上限，调大后不会自动增加普通章节的 Token 消耗；单次任务的实际输出额度仍由任务配置决定。",
+    "invalidNumber": "请输入大于 0 的整数 Token 数值。",
+    "sources": {
+      "user_override": "手动设置",
+      "probed": "探测结果",
+      "builtin_default": "内置推荐",
+      "unknown": "未知"
+    }
   }
 } as const;

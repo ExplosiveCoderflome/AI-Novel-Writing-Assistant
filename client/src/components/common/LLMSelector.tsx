@@ -1,6 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -49,7 +49,7 @@ function clampTemperature(value: number): number {
 }
 
 function clampMaxTokens(value: number): number {
-  return Math.min(32768, Math.max(256, Math.floor(value)));
+  return Math.min(MAX_MODEL_TOKEN_LIMIT, Math.max(256, Math.floor(value)));
 }
 
 export default function LLMSelector({
@@ -424,7 +424,7 @@ export default function LLMSelector({
               type="number"
               step="1"
               min={256}
-              max={32768}
+              max={MAX_MODEL_TOKEN_LIMIT}
               value={resolvedMaxTokens ?? ""}
               disabled={!hasRunnableProviders}
               onChange={(event) => {

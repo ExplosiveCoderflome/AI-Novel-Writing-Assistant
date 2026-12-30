@@ -1,7 +1,7 @@
 import { AppError } from "../middleware/errorHandler";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
-import { isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
+import { invalidateCapabilityCache, isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import {
@@ -81,6 +81,8 @@ interface LLMOptions {
   routeDegradedReason?: string | null;
   primaryErrorSummary?: string | null;
   fallbackUsed?: boolean;
+  /** Force a fresh database read for provider secrets & capabilities (ignores non-pinned cache). */
+  fresh?: boolean;
 }
 
 export interface ProviderSecret {
@@ -125,11 +127,16 @@ export interface ResolvedLLMClientOptions {
   routeDegradedReason?: string | null;
   primaryErrorSummary?: string | null;
   fallbackUsed?: boolean;
+  /** Force a fresh database read for provider secrets & capabilities (ignores non-pinned cache). */
+  fresh?: boolean;
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
+const pinnedProviderSecrets = new Set<LLMProvider>();
 registerProviderProtocolChangeListener((provider) => {
-  providerSecrets.delete(provider);
+  if (!pinnedProviderSecrets.has(provider)) {
+    providerSecrets.delete(provider);
+  }
 });
 const RESOLVED_LLM_OPTIONS = Symbol("RESOLVED_LLM_OPTIONS");
 
@@ -249,9 +256,35 @@ export async function loadProviderApiKeys(): Promise<void> {
 export function setProviderSecretCache(provider: LLMProvider, secret: ProviderSecret | null): void {
   if (!secret) {
     providerSecrets.delete(provider);
+    pinnedProviderSecrets.delete(provider);
     return;
   }
   providerSecrets.set(provider, normalizeProviderSecret(secret));
+  pinnedProviderSecrets.add(provider);
+}
+
+/**
+ * Drops non-pinned in-memory provider secrets so multi-process workers observe
+ * recent database edits made by the API process without disturbing test stubs.
+ */
+export function invalidateProviderSecretCache(provider?: LLMProvider): void {
+  if (provider) {
+    if (!pinnedProviderSecrets.has(provider)) {
+      providerSecrets.delete(provider);
+    }
+    return;
+  }
+  for (const key of [...providerSecrets.keys()]) {
+    if (!pinnedProviderSecrets.has(key)) {
+      providerSecrets.delete(key);
+    }
+  }
+}
+
+export async function refreshRuntimeProviderSettings(): Promise<void> {
+  invalidateProviderSecretCache();
+  invalidateCapabilityCache();
+  await loadProviderApiKeys();
 }
 
 export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
@@ -277,9 +310,9 @@ export async function reloadProviderSecretCache(provider: LLMProvider): Promise<
   }));
 }
 
-async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSecret | undefined> {
+async function resolveProviderSecret(provider: LLMProvider, options?: { fresh?: boolean }): Promise<ProviderSecret | undefined> {
   const cached = providerSecrets.get(provider);
-  if (cached) {
+  if (cached && (!options?.fresh || pinnedProviderSecrets.has(provider))) {
     return cached;
   }
   try {
@@ -289,6 +322,9 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
       getProviderExplicitReasoningEffort(provider),
     ]);
     if (!secret || !secret.isActive) {
+      if (!pinnedProviderSecrets.has(provider)) {
+        providerSecrets.delete(provider);
+      }
       return undefined;
     }
     const value = toProviderSecret({
@@ -388,7 +424,7 @@ export async function resolveLLMClientOptions(
     }
   }
 
-  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider);
+  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
   const providerName = isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
@@ -423,7 +459,10 @@ export async function resolveLLMClientOptions(
   }
   const capabilityProvider = demo ? resolveDemoCapabilityProvider(capabilityBaseURL, resolvedProvider) : resolvedProvider;
 
-  const capability = await loadCapability({ provider: capabilityProvider, model, baseURL: capabilityBaseURL });
+  const capability = await loadCapability(
+    { provider: capabilityProvider, model, baseURL: capabilityBaseURL },
+    { fresh: options.fresh },
+  );
   const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
   const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
   const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);

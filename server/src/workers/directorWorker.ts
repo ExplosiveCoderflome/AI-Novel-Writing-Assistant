@@ -2,7 +2,9 @@ import "../platform/deployment/demo/environment";
 import {isDemoSandbox} from "../platform/deployment/demo/config";
 import { ensureRuntimeDatabaseReady } from "../db/runtimeMigrations";
 import { TimelineFinalizationStore } from "../modules/timeline";
-import { loadProviderApiKeys } from "../llm/factory";
+import { loadProviderApiKeys, refreshRuntimeProviderSettings } from "../llm/factory";
+import { getRouteFallbackSettings } from "../llm/routeFallbackSettings";
+import { getStructuredFallbackSettings } from "../llm/structuredFallbackSettings";
 import { initializeRagSettingsCompatibility } from "../services/settings/RagCompatibilityBootstrapService";
 import { qualityDebtSettingsService } from "../services/settings/QualityDebtSettingsService";
 import { DirectorCommandExecutor } from "../services/novel/director/commands/DirectorCommandExecutor";
@@ -106,6 +108,14 @@ export class DirectorWorker {
         console.log(
           `[director.worker] executing commandId=${command.id} type=${command.commandType} taskId=${command.taskId} novelId=${command.novelId} slot=${slotId}`,
         );
+
+        await Promise.all([
+          refreshRuntimeProviderSettings(),
+          getRouteFallbackSettings(true),
+          getStructuredFallbackSettings(true),
+        ]).catch((error) => {
+          console.warn("[director.worker] failed to refresh runtime LLM settings before command.", error);
+        });
 
         const outcome = await this.commandExecutor.execute(command.id);
 
