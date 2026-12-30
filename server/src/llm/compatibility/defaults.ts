@@ -67,7 +67,7 @@ export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile 
   const effectiveProtocol = normalizeCapabilityProtocol(input);
   if (effectiveProtocol === "anthropic") {
     structuredModes = ["prompt_only"];
-  } else if (effectiveProtocol === "openai_responses") {
+  } else if (effectiveProtocol === "openai_responses" && family !== "spark") {
     structuredModes = ["json_schema", "json_object", "tool_calling", "prompt_only"];
   }
   return { family, structuredModes, failedModes: [], thinkingToggle: { supported: control !== "none", control, effort },

@@ -80,6 +80,7 @@ import {
 } from "./services/bootstrap/SystemResourceBootstrapService";
 import { initializeRagSettingsCompatibility } from "./services/settings/RagCompatibilityBootstrapService";
 import { reconcileLegacyAnthropicProviderProtocols } from "./services/settings/ProviderProtocolSettingsService";
+import { migrateLegacyCapabilityProtocolKeys } from "./llm/compatibility/probing";
 import onboardingRoutes from "./modules/setup/onboarding/http/onboardingRoutes";
 import { qualityDebtSettingsService } from "./services/settings/QualityDebtSettingsService";
 import { marketRadarService } from "./modules/marketRadar/application/MarketRadarService";
@@ -553,6 +554,10 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
       || anthropicProtocolMigration.migratedRoutes.length > 0
     ) {
       console.info("[server] migrated legacy Anthropic-compatible provider protocols.", anthropicProtocolMigration);
+    }
+    const capabilityKeyMigration = await migrateLegacyCapabilityProtocolKeys();
+    if (capabilityKeyMigration.migratedKeys.length > 0) {
+      console.info("[server] migrated legacy model capability protocol keys.", capabilityKeyMigration);
     }
   }
   await qualityDebtSettingsService.warnIfAutoPromotionEnabled().catch((error) => {

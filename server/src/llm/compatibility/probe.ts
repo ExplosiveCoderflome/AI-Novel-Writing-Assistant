@@ -30,6 +30,9 @@ export async function probeStatus(input: ModelIdentity): Promise<ProbeStatus> {
   const row = await prisma.appSetting.findUnique({ where: { key: statusKey(input) } });
   return row ? JSON.parse(row.value) as ProbeStatus : { state: "idle" };
 }
+export function clearProbeStatusCache(): void {
+  statuses.clear();
+}
 
 // The probe answer is one tiny JSON object, but a thinking model spends output
 // budget on reasoning before emitting it. 512 leaves room for the answer

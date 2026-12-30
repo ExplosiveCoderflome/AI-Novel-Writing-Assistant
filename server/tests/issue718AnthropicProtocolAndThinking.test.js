@@ -1057,4 +1057,47 @@ test("connectivity diagnostics expose structured bilingual uiMessages across pla
     "settingsPages:modelManagement.routePreflight.issues.strictJsonSchemaUnsupported",
   );
   assert.equal(preflightBody.data.effectiveSummary.requestProtocol, "anthropic");
+
+  // Merge semantic check: resolveEffectiveModelRoutePreflight honors explicit /anthropic baseURL override
+  // for both requestProtocol: "auto" and omitted requestProtocol, and respects protocol-independent capacity_override.
+  const origApiKeyFindUniqueBefore = prisma.aPIKey.findUnique;
+  prisma.aPIKey.findUnique = async ({ where }) => (
+    where?.provider === "deepseek"
+      ? { baseURL: "https://api.deepseek.com/v1", authMode: "bearer", isActive: true }
+      : null
+  );
+  const compat = require("../dist/llm/compatibility");
+  await compat.saveCapacityOverride(
+    { provider: "deepseek", model: "deepseek-chat", baseURL: "https://api.deepseek.com/anthropic", requestProtocol: "anthropic" },
+    { maxContext: 300_000, maxOutputTokens: 12_000 },
+  );
+  t.after(async () => {
+    prisma.aPIKey.findUnique = origApiKeyFindUniqueBefore;
+    await compat.clearCapabilityOverride(
+      { provider: "deepseek", model: "deepseek-chat", baseURL: "https://api.deepseek.com/anthropic", requestProtocol: "anthropic" },
+      { includeCapacity: true },
+    );
+  });
+
+  for (const requestProtocol of ["auto", undefined]) {
+    const overrideRes = await fetch(`http://127.0.0.1:${port}/llm/model-routes/preflight`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        taskType: "planner",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        baseURL: "https://api.deepseek.com/anthropic",
+        ...(requestProtocol !== undefined ? { requestProtocol } : {}),
+        structuredResponseFormat: "json_schema",
+      }),
+    });
+    assert.equal(overrideRes.status, 200);
+    const overrideBody = await overrideRes.json();
+    assert.equal(overrideBody.data.effectiveSummary.requestProtocol, "anthropic");
+    assert.equal(overrideBody.data.compatibility.compatible, false);
+    assert.equal(overrideBody.data.effectiveSummary.contextWindow, 300_000);
+    assert.equal(overrideBody.data.effectiveSummary.maxOutputTokens, 12_000);
+    assert.equal(overrideBody.data.effectiveSummary.effectiveMaxTokens, 12_000);
+  }
 });
