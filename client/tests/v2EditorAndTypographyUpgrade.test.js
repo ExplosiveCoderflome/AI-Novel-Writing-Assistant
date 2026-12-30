@@ -571,7 +571,7 @@ export async function runUiRegressions() {
   Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
   Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   const restore = [];
-  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "FocusEvent", "localStorage", "sessionStorage"]) {
+  for (const name of ["window", "document", "navigator", "DocumentFragment", "HTMLElement", "HTMLFormElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "FocusEvent", "getComputedStyle", "localStorage", "sessionStorage"]) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
