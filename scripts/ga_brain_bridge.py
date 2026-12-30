@@ -268,7 +268,10 @@ def _cmd_review(args: argparse.Namespace) -> int:
     reject_tag = note if note in VALID_REJECT_TAGS else "too_broad"
 
     try:
-        with BrainLock(root):
+        with BrainLock(args.home, "review", blocking=True, timeout_sec=15.0) as lock:
+            if not lock.acquired:
+                print(json.dumps({"ok": False, "error": "brain lock busy; retry shortly"}))
+                return 1
             cards = load_pending_decision_cards(root, include_deferred=True)
             match = next(
                 (
