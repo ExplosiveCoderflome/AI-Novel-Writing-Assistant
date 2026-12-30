@@ -29,7 +29,7 @@ use std::thread;
 use std::time::Instant;
 
 const MAX_CONCURRENT_MISSIONS: usize = 2;
-const DEFAULT_MAX_TURNS: i64 = 12;
+const DEFAULT_MAX_TURNS: i64 = 20;
 const DEFAULT_TIMEOUT_SECS: i64 = 300;
 const MAX_SNAPSHOT_FILES: usize = 2_000;
 const MAX_HASH_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -44,6 +44,26 @@ fn new_mission_id() -> String {
     let mut buf = [0u8; 4];
     rand::thread_rng().fill_bytes(&mut buf);
     format!("msn-{}", hex::encode(buf))
+}
+
+fn is_stub_reply(status: &str, artifacts_empty: bool, summary_raw: &str) -> bool {
+    if status != "completed" || !artifacts_empty {
+        return false;
+    }
+    let trimmed = summary_raw.trim();
+    let stub_lc = trimmed.to_ascii_lowercase();
+    if stub_lc.contains("agy: no output produced") {
+        return true;
+    }
+    if trimmed.chars().count() > 220 {
+        return false;
+    }
+    stub_lc.contains("i am ready. please provide a task")
+        || stub_lc.contains("i am ready. how can i help")
+        || stub_lc.contains("i am ready to assist")
+        || stub_lc.contains("please provide your request")
+        || stub_lc.contains("how can i help")
+        || stub_lc.contains("what would you like to work on")
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
@@ -73,7 +93,9 @@ pub fn select_worker(requested: &str, prompt: &str) -> &'static str {
             const AGY_HINTS: &[&str] = &[
                 "code", "coding", "refactor", "bug", "compile", "cargo", "pytest",
                 "unit test", "rust", "python", "golang", "typescript", "patch",
+                "xagent", "report", "brief",
                 "代码", "重构", "修复", "报错", "编译", "单元测试", "脚本", "实现功能",
+                "笔记", "简报", "调研",
             ];
             if AGY_HINTS.iter().any(|h| lc.contains(h) || trimmed.contains(h)) {
                 "agy"
@@ -327,7 +349,6 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             mode: "custom".into(),
             alias: String::new(),
             source_root: None,
-            prompt_prefix: String::new(),
         }
     } else {
         prepare_mission_workspace(&state.data_dir, &state.repo_root, &mission_id, ws_alias_raw)
@@ -341,7 +362,29 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         String::new()
     };
     let mem_chars = memory_brief.chars().count() as i64;
-    let worker_prompt = format!("{}{}{}", prepared.prompt_prefix, memory_brief, prompt);
+    let mode_instruction = if prepared.mode == "ro" {
+        let src_disp = prepared
+            .source_root
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        format!(
+            "Read-only reference directory: {src_disp} (search/read files there, never modify or delete anything in it). Write any briefing, report, or deliverable as a Markdown file (e.g. brief.md) in the current working directory, then reply with a short summary."
+        )
+    } else if prepared.mode == "worktree" {
+        "You are working inside an isolated detached git worktree. Do not touch eval/ or delete historical data. Execute the task now, save any requested deliverable in the current working directory, and reply with a concise summary.".to_string()
+    } else {
+        "Execute this task immediately with your tools. Write any requested briefing, report, or deliverable as a file (e.g. brief.md) in the current working directory, then reply with a concise summary.".to_string()
+    };
+    let worker_prompt = if memory_brief.trim().is_empty() {
+        format!("{prompt}\n\n{mode_instruction}")
+    } else {
+        format!(
+            "{prompt}\n\n{mode_instruction}\n\nBackground context (reference only):\n{}",
+            memory_brief.trim()
+        )
+    };
+    let extra_read_dir = prepared.source_root.clone();
     let parent_id = payload.get("parent_mission_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let auto_deliver = payload.get("auto_deliver_artifacts").and_then(|v| v.as_bool()).unwrap_or(false);
     let expected_artifacts_json = payload
@@ -432,8 +475,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             Arc::clone(&st),
         );
         let outcome = match w_name.as_str() {
-            "hermes" => run_hermes_worker(&worker_prompt, &wd, max_turns, timeout_secs, &cancel_flag, &st.halted),
-            "agy" => run_agy_worker(&worker_prompt, &wd, timeout_secs, &cancel_flag, &st.halted),
+            "hermes" => run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted),
+            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
         finished_flag.store(true, Ordering::SeqCst);
@@ -455,12 +498,15 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             strip_ansi(&outcome.error).trim().to_string()
         };
         let summary = truncate_chars(&summary_raw, MAX_OUTPUT_CHARS);
+        let is_stub_failure = is_stub_reply(outcome.status, artifacts.is_empty(), &summary_raw);
         let err_msg = if !missing_expected.is_empty() {
             format!("missing expected artifacts: {}", missing_expected.join(", "))
+        } else if is_stub_failure {
+            "worker returned stub/permission-denied message without executing task".into()
         } else {
             truncate_chars(strip_ansi(&outcome.error).trim(), 400)
         };
-        let final_status = if outcome.status == "completed" && !contract_ok {
+        let final_status = if outcome.status == "completed" && (!contract_ok || is_stub_failure) {
             "failed"
         } else {
             outcome.status
@@ -473,10 +519,10 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
                 task_id: mid.clone(),
                 goal: truncate_chars(&prompt, 240),
                 constraints_json: json!([format!("worker={w_name}"), "constitution=fail_closed"]).to_string(),
-                completed_steps_json: json!([format!("status={}", outcome.status)]).to_string(),
+                completed_steps_json: json!([format!("status={final_status}")]).to_string(),
                 active_decisions_json: json!([]).to_string(),
                 refuted_hypotheses_json: json!([]).to_string(),
-                blockers_json: if outcome.status == "completed" { json!([]).to_string() } else { json!([err_msg.clone()]).to_string() },
+                blockers_json: if final_status == "completed" { json!([]).to_string() } else { json!([err_msg.clone()]).to_string() },
                 acceptance_criteria_json: json!(["exit_code=0", "artifacts_sha256_verified"]).to_string(),
                 revision: 2,
                 updated_at: Utc::now().to_rfc3339(),
@@ -487,7 +533,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             let _lg = st.ledger_lock.lock();
             if let Ok(mut lr) = FlightRecorder::open(&st.ledger_path) {
                 let _ = lr.append(&mid, "mission_finished", "mission_runner", json!({
-                    "worker": w_name, "status": outcome.status, "exit_code": outcome.exit_code,
+                    "worker": w_name, "status": final_status, "exit_code": outcome.exit_code,
                     "duration_ms": duration_ms, "artifacts_count": artifacts.len(),
                 }));
             }
@@ -603,5 +649,18 @@ mod tests {
         assert_eq!(diff[0]["size_bytes"], 11);
         assert_eq!(diff[0]["sha256"].as_str().unwrap().len(), 64);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_stub_and_permission_denied_replies() {
+        assert!(is_stub_reply("completed", true, "How can I help you today?"));
+        assert!(is_stub_reply("completed", true, "What would you like to work on?"));
+        assert!(is_stub_reply("completed", true, "I am ready. Please provide a task or question."));
+        assert!(is_stub_reply("completed", true, "I am ready to assist. Please provide your request."));
+        assert!(is_stub_reply("completed", true, "agy: no output produced — permission denied"));
+        assert!(!is_stub_reply("completed", false, "How can I help you today?"));
+        assert!(!is_stub_reply("completed", true, "已完成 RAG 评测简报，关键指标包括忠实度与召回率。"));
+        let long_summary = format!("Added stub detection (e.g., \"How can I help?\") and verified changes. {}", "x".repeat(200));
+        assert!(!is_stub_reply("completed", true, &long_summary));
     }
 }

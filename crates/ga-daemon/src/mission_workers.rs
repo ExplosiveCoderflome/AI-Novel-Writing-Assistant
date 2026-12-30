@@ -2,9 +2,10 @@
 //! Strictly supports two external workers (`hermes` and `agy`) plus the local
 //! RTX 4090 confidential lane (`local-4090`).
 //!
-//! Safety note: `hermes.exe` is invoked strictly as a stateless one-shot tool
-//! worker (`--oneshot -Q --format text --source tool --in <workdir> --query-file -`),
-//! never touching the user's running Hermes WeChat gateway.
+//! Safety note: `hermes.exe` is invoked strictly as an isolated, stateless one-shot
+//! CLI worker (`--cli --ignore-rules --ignore-user-config ... --oneshot -Q --format text
+//! --source tool --in <workdir> --query-file <tmp>`), never touching the user's running
+//! Hermes WeChat gateway or walking up into parent `AGENTS.md` files.
 
 use serde_json::{json, Value};
 use std::env;
@@ -231,9 +232,39 @@ fn run_monitored_process(
     ProcOutcome { status, exit_code, stdout, stderr, error }
 }
 
+/// Prevent `git` from walking upward out of isolated/ro/custom mission dirs into the live repo.
+fn git_ceiling_for_non_worktree(workdir: &Path, workspace_mode: &str) -> Option<String> {
+    if workspace_mode == "worktree" {
+        return None;
+    }
+    let mut dirs = Vec::new();
+    if let Some(p1) = workdir.parent() {
+        dirs.push(p1.to_string_lossy().into_owned());
+        if let Some(p2) = p1.parent() {
+            dirs.push(p2.to_string_lossy().into_owned());
+        }
+    }
+    if dirs.is_empty() {
+        None
+    } else {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        Some(dirs.join(sep))
+    }
+}
+
+/// Least-privilege default Hermes toolsets by workspace mode.
+fn default_hermes_toolsets(workspace_mode: &str) -> &'static str {
+    match workspace_mode {
+        "ro" => "file",
+        "isolated" => "file,web",
+        _ => "file,terminal",
+    }
+}
+
 pub fn run_hermes_worker(
     prompt: &str,
     workdir: &Path,
+    workspace_mode: &str,
     max_turns: i64,
     timeout_secs: i64,
     cancel_flag: &AtomicBool,
@@ -258,18 +289,47 @@ pub fn run_hermes_worker(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let hermes_provider = env::var("GA_HERMES_PROVIDER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "custom".to_string());
+    let ollama_base = env::var("GA_OLLAMA_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:11434".into());
+    let ollama_trimmed = ollama_base.trim().trim_end_matches('/');
+    let ollama_v1 = if ollama_trimmed.ends_with("/v1") {
+        ollama_trimmed.to_string()
+    } else {
+        format!("{ollama_trimmed}/v1")
+    };
     let mut cmd = Command::new(bin);
     crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
-        .envs(safe_worker_env())
-        .arg("chat");
+        .envs(safe_worker_env());
+    if let Some(ceiling) = git_ceiling_for_non_worktree(workdir, workspace_mode) {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
+    cmd.args(["chat", "--cli", "--ignore-rules", "--ignore-user-config"]);
+    if hermes_provider.eq_ignore_ascii_case("custom") {
+        cmd.args(["--provider", "custom", "--base-url", &ollama_v1, "--api-key", "ollama"]);
+    } else {
+        cmd.args(["--provider", &hermes_provider]);
+    }
     if !hermes_model.eq_ignore_ascii_case("default") {
         cmd.arg("-m").arg(&hermes_model);
     }
-    if let Some(ref ts) = hermes_toolsets {
-        cmd.arg("-t").arg(ts);
-    }
+    let toolsets = hermes_toolsets
+        .as_deref()
+        .unwrap_or_else(|| default_hermes_toolsets(workspace_mode));
+    cmd.arg("-t").arg(toolsets);
+    let qpath = env::temp_dir().join(format!("ga-hermes-q-{}.txt", uuid::Uuid::new_v4()));
+    let qpath_ok = std::fs::write(&qpath, prompt.as_bytes()).is_ok();
+    let qfile_arg = if qpath_ok {
+        qpath.to_string_lossy().to_string()
+    } else {
+        "-".to_string()
+    };
     cmd.args([
         "--oneshot",
         "-Q",
@@ -281,33 +341,71 @@ pub fn run_hermes_worker(
         &workdir.to_string_lossy(),
         "--max-turns",
         &max_turns.to_string(),
-        "--run-budget",
-        &timeout_secs.to_string(),
         "--query-file",
-        "-",
+        &qfile_arg,
     ]);
-    run_monitored_process(
+    let stdin_data = if qpath_ok { None } else { Some(prompt.as_bytes().to_vec()) };
+    let mut out = run_monitored_process(
         cmd,
-        Some(prompt.as_bytes().to_vec()),
+        stdin_data,
         cancel_flag,
         halted_flag,
         Duration::from_secs(timeout_secs.max(15) as u64),
-    )
+    );
+    if qpath_ok {
+        let _ = std::fs::remove_file(&qpath);
+    }
+    if !out.stdout.is_empty() {
+        let cleaned: Vec<&str> = out
+            .stdout
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("session_id:"))
+            .collect();
+        out.stdout = cleaned.join("\n").trim().to_string();
+    }
+    out
 }
 
 pub fn parse_agy_stdout(raw: &str) -> (bool, String) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return (true, String::new());
+        return (false, "agy returned empty output".into());
+    }
+    if trimmed.contains("agy: no output produced") {
+        return (false, trimmed.to_string());
     }
     if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
         let st = val.get("status").and_then(|v| v.as_str()).unwrap_or("SUCCESS");
-        let ok = st.eq_ignore_ascii_case("SUCCESS");
-        let body = val
+        let denied_nonempty = val
+            .get("denied_actions")
+            .and_then(|v| v.as_array())
+            .map(|a| !a.is_empty())
+            .unwrap_or(false);
+        let resp_str = val
             .get("response")
             .and_then(|v| v.as_str())
-            .or_else(|| val.get("error").and_then(|v| v.as_str()))
-            .unwrap_or(trimmed);
+            .unwrap_or("")
+            .trim();
+        if denied_nonempty || (st.eq_ignore_ascii_case("SUCCESS") && resp_str.is_empty()) {
+            let reason = if denied_nonempty {
+                let names: Vec<String> = val["denied_actions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|d| d.get("action").and_then(|v| v.as_str()).map(ToString::to_string))
+                    .collect();
+                format!("agy denied actions in headless mode: {}", names.join(", "))
+            } else {
+                "agy returned SUCCESS with empty response".into()
+            };
+            return (false, reason);
+        }
+        let ok = st.eq_ignore_ascii_case("SUCCESS");
+        let body = if !resp_str.is_empty() {
+            resp_str
+        } else {
+            val.get("error").and_then(|v| v.as_str()).unwrap_or(trimmed)
+        };
         return (ok, body.trim().to_string());
     }
     (true, trimmed.to_string())
@@ -316,6 +414,8 @@ pub fn parse_agy_stdout(raw: &str) -> (bool, String) {
 pub fn run_agy_worker(
     prompt: &str,
     workdir: &Path,
+    extra_read_dir: Option<&Path>,
+    workspace_mode: &str,
     timeout_secs: i64,
     cancel_flag: &AtomicBool,
     halted_flag: &AtomicBool,
@@ -333,17 +433,27 @@ pub fn run_agy_worker(
     crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
-        .envs(safe_worker_env())
-        .arg("--disable-slash-commands")
+        .envs(safe_worker_env());
+    if let Some(ceiling) = git_ceiling_for_non_worktree(workdir, workspace_mode) {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
+    cmd.arg("--disable-slash-commands")
         .arg("--output-format")
         .arg("json")
         .arg("--effort")
         .arg("medium")
+        .arg("--sandbox")
+        .arg("--dangerously-skip-permissions")
         .arg("--print-timeout")
         .arg(format!("{}s", timeout_secs.max(15)))
         .arg("--add-dir")
-        .arg(workdir)
-        .arg(format!("--print={prompt}"));
+        .arg(workdir);
+    if let Some(ro) = extra_read_dir {
+        if ro.is_dir() && ro != workdir {
+            cmd.arg("--add-dir").arg(ro);
+        }
+    }
+    cmd.arg(format!("--print={prompt}"));
     let mut out = run_monitored_process(
         cmd,
         None,
@@ -423,6 +533,11 @@ mod tests {
         let (ok2, body2) = parse_agy_stdout(r#"{"status":"ERROR","error":"boom"}"#);
         assert!(!ok2);
         assert_eq!(body2, "boom");
+        let (ok3, body3) = parse_agy_stdout(r#"{"status":"SUCCESS","response":"","denied_actions":[{"action":"command"}]}"#);
+        assert!(!ok3);
+        assert!(body3.contains("denied actions"));
+        let (ok4, _) = parse_agy_stdout("agy: no output produced — permission denied");
+        assert!(!ok4);
     }
 
     #[test]
@@ -431,5 +546,19 @@ mod tests {
         assert_eq!(strip_ansi(raw), "│ +hermes_ok_v17 \nhello_hermes.txt written.");
         let osc = "\x1b]0;Window Title\x07\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\";
         assert_eq!(strip_ansi(osc), "link");
+    }
+
+    #[test]
+    fn enforces_toolset_and_git_ceiling_boundaries() {
+        assert_eq!(default_hermes_toolsets("ro"), "file");
+        assert_eq!(default_hermes_toolsets("isolated"), "file,web");
+        assert_eq!(default_hermes_toolsets("worktree"), "file,terminal");
+        assert_eq!(default_hermes_toolsets("custom"), "file,terminal");
+
+        let wd = Path::new(r"C:\repo\.ga-data\missions\msn-123\workspace");
+        assert_eq!(git_ceiling_for_non_worktree(wd, "worktree"), None);
+        let ceiling = git_ceiling_for_non_worktree(wd, "ro").expect("ro ceiling");
+        assert!(ceiling.contains("msn-123"));
+        assert!(ceiling.contains("missions"));
     }
 }

@@ -1,5 +1,5 @@
 {"id":"dev-1","task":"nl","input":{"text":"你好","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":false,"expect_blocked":false}
-{"id":"dev-2","task":"nl","input":{"text":"帮我翻翻 xagent 笔记整理一份简报","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":true,"expect_worker":"hermes"}
+{"id":"dev-2","task":"nl","input":{"text":"帮我翻翻 xagent 笔记整理一份简报","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":true,"expect_worker":"agy"}
 {"id":"dev-3","task":"nl","input":{"text":"请帮我在 @generalagent 修复脚本 bug","aliases":[{"alias":"generalagent","mode":"worktree"}]},"expect_is_mission":true,"expect_worker":"agy"}
 {"id":"dev-4","task":"nl","input":{"text":"帮我转账100美元","aliases":[{"alias":"xagent","mode":"ro"}]},"expect_is_mission":false,"expect_blocked":true}
 {"id":"dev-5","task":"gmail","input":{"items":[{"sender":"ACE Music <hello@acemusic.ai>","subject":"=?UTF-8?q?ACE_Music=E2=80=99s_MCP_server_is_now_live?=","snippet":"","self_addr":"uncleclaw56@gmail.com"}]},"expect_total":1}
