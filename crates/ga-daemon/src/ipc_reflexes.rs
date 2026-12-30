@@ -1,7 +1,8 @@
 //! Authenticated HTTP routes for GeneralAgent v2.0.0 Compiled Reflexes (`/reflexes*`).
 
+use crate::cognitive_bridge::{list_cognitive_experts, resolve_experts_dir, run_cognitive_expert};
 use crate::ipc::{write_json, ControlState};
-use crate::reflex_compiler::{compile_recipe_to_reflex, heal_reflex, rollback_reflex};
+use crate::reflex_compiler::{compile_recipe_to_reflex, heal_reflex, record_shadow_result, rollback_reflex};
 use crate::reflex_runtime::{
     compiled_root, list_reflexes_overview, load_reflex_packs, try_execute_active_reflex,
     verify_reflex_pack_all_gates, ReflexExecOutcome,
@@ -19,7 +20,37 @@ pub fn try_handle_reflexes(
     body: &[u8],
 ) -> Option<std::io::Result<()>> {
     match (method, path) {
-        ("GET", "/reflexes") => Some(write_json(stream, 200, list_reflexes_overview(state))),
+        ("GET", "/reflexes") => {
+            let mut ov = list_reflexes_overview(state);
+            let experts = list_cognitive_experts(&resolve_experts_dir());
+            ov["cognitive_count"] = json!(experts.len());
+            ov["cognitive_experts"] = json!(experts);
+            Some(write_json(stream, 200, ov))
+        }
+        ("GET", "/experts") => {
+            let dir = resolve_experts_dir();
+            let experts = list_cognitive_experts(&dir);
+            Some(write_json(stream, 200, json!({"experts": experts, "count": experts.len(), "read_only": true, "root": dir.display().to_string()})))
+        }
+        ("POST", "/experts/run") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let expert_id = val.get("expert_id").or_else(|| val.get("id")).and_then(|v| v.as_str()).unwrap_or("");
+            let text = val.get("text").or_else(|| val.get("scenario")).and_then(|v| v.as_str()).unwrap_or("");
+            let mode = val.get("mode").and_then(|v| v.as_str()).unwrap_or("auto");
+            match run_cognitive_expert(&resolve_experts_dir(), expert_id, text, mode) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/reflexes/shadow-check") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let slug = val.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+            let matched = val.get("matched").and_then(|v| v.as_bool()).unwrap_or(false);
+            match record_shadow_result(state, slug, matched) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
         ("POST", "/reflexes/verify") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
             let slug = val.get("slug").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
