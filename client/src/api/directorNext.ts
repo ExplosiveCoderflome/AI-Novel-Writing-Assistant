@@ -259,6 +259,11 @@ export interface DashboardView {
   unknownClaims?: import("@ai-novel/shared/types/director/unknownClaims").DirectorUnknownClaimsView;
   replanTarget?: {chapterId: string; chapterOrder: number; planId: string | null; routeSaved: boolean};
   experimentalTelemetry?: import("@ai-novel/shared/types/director/experimentalOptions").DirectorExperimentalTelemetryView;
+  activeModel?: {
+    provider: string;
+    model: string;
+    source: "director_snapshot";
+  };
   workspaceActivity?: import("@ai-novel/shared/types/director/generation").DirectorWorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {
@@ -320,9 +325,9 @@ export type DirectorCommand =
 
 export async function getDirectorSummary(novelId: string): Promise<ApiResponse<DashboardView | null>> {
   try {
-    const { data } = await apiClient.get<ApiResponse<DashboardView>>(
+    const { data } = await apiClient.get<ApiResponse<DashboardView | null>>(
       `/director-next/novels/${encodeURIComponent(novelId)}/current`,
-      { silentErrorStatuses: [404], errorPresentation: "inline" },
+      { params: { optional: "1" }, silentErrorStatuses: [404], errorPresentation: "inline" },
     );
     return data;
   } catch (error) {

@@ -360,7 +360,9 @@ test("C06 rebuild failure preserves existing chapters/manual summary, deduplicat
     budgetTokens: 5000,
     usedTokens: 0,
   });
-  promptRunner.runStructuredPrompt = async () => {
+  let scopedOptions = null;
+  promptRunner.runStructuredPrompt = async (call) => {
+    scopedOptions = call.options ?? null;
     const trackedLlm = attachLLMUsageTracking({
       invoke: async () => ({
         content: "chapters",
@@ -392,8 +394,28 @@ test("C06 rebuild failure preserves existing chapters/manual summary, deduplicat
       meta: { tokenUsage: { promptTokens: 150, completionTokens: 50, totalTokens: 200 } },
     };
   };
-  const scopedResult = await service.rebuildChaptersForVersion(analysisVersion.id, undefined, { analysisId: analysis.id });
+  const idleEnvKeys = [
+    "DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS",
+    "BOOK_ANALYSIS_HELPER_IDLE_TIMEOUT_MS",
+    "BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS",
+    "LLM_STREAM_IDLE_TIMEOUT_MS",
+  ];
+  const originalIdleEnv = new Map(idleEnvKeys.map((key) => [key, process.env[key]]));
+  for (const key of idleEnvKeys) delete process.env[key];
+  let scopedResult;
+  try {
+    scopedResult = await service.rebuildChaptersForVersion(analysisVersion.id, undefined, { analysisId: analysis.id });
+  } finally {
+    for (const [key, value] of originalIdleEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
   assert.equal(scopedResult.splitter, "llm");
+  assert.equal(scopedOptions?.stage, "book_analysis.helper.chapter_split");
+  assert.equal(scopedOptions?.provider, undefined);
+  assert.equal(scopedOptions?.timeoutMs, 120_000);
+  assert.equal(scopedOptions?.idleTimeoutMs, 120_000);
   const updatedAnalysis = await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } });
   assert.equal(updatedAnalysis.usedTokens, 200);
   assert.equal(updatedAnalysis.reservedTokens, 0);

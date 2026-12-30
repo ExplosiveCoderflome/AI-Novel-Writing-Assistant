@@ -32,7 +32,7 @@ test("isolated HTTP producers preserve author data, recovery state and public di
     DIRECTOR_NEXT_ENABLED: "true",
     DEEPSEEK_BASE_URL: providerUrl, SILICONFLOW_BASE_URL: providerUrl, KIMI_BASE_URL: providerUrl,
     DEEPSEEK_API_KEY: "fixture-provider-key", SILICONFLOW_API_KEY: "fixture-provider-key", KIMI_API_KEY: "fixture-provider-key",
-    DATABASE_URL: initializeTemporarySqliteDatabase(root, "fixture.sqlite"),
+    DATABASE_URL: initializeTemporarySqliteDatabase(root, "fixture.sqlite", { autoCleanup: true }),
   };
   const prior = Object.fromEntries(Object.keys(fixture).map(key => [key, process.env[key]]));
   Object.assign(process.env, fixture);

@@ -196,12 +196,14 @@ function buildSectionMarkdownRequirements(
   return buildGenericSectionMarkdownRequirements(sectionTitle, promptFocus);
 }
 
+const conciseNoteRule = "每个数组字段按以下上限提炼高度凝练的中文要点（常规最多 5 条、properNouns 最多 6 条，以下更低上限优先，证据不足可少列或留空）。严禁重复枚举同一事件或逐段抄写大段原文，保持总输出精简紧凑。";
+
 export const bookAnalysisSourceNotePrompt: PromptAsset<
   BookAnalysisSourceNotePromptInput,
   z.infer<typeof bookAnalysisSourceNoteOutputSchema>
 > = {
   id: "bookAnalysis.source.note",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -216,6 +218,7 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
   render: (input) => [
     new SystemMessage([
       "你是中文网文拆书助手。",
+      conciseNoteRule,
       "你的任务不是写书评，也不是做文学赏析，而是把“单个原文片段”整理成可供后续章节分析复用的结构化笔记。",
       "",
       "你只可基于当前片段中明确出现的信息进行提取，允许做低风险、贴近原文的归纳，但禁止补写原文没有直接体现的人物深层动机、隐藏因果、作者意图、整书级结论或过强市场判断。",
@@ -255,7 +258,7 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       "8. marketHighlights：提取当前片段中能直接看出来、对阅读吸引力有帮助的卖点，例如开场冲突强、人物标签鲜明、卧底悬念明确、战斗画面强、情绪刺激足。",
       "9. readerSignals：提取当前片段透露出的阅读满足点或受众偏好信号，例如智斗、热血、群像协作、暧昧拉扯、地域风物、价值感明确。不要直接上升成确定的目标读者标签。",
       "10. weaknessSignals：只记录当前片段已显露、且风险较低的创作短板或争议点信号，例如人物脸谱化、说明过多、口号化对白、冲突重复、推进依赖巧合、情感线偏弱、时代语体较强。没有就留空。",
-      "11. properNouns：提取片段中有辨识度的专有名称（最多 8 项），包括主要人名、独特地名、宗门/组织名、独特功法/器物/系统名；排除皇帝、宗门、系统、客栈、灵气等通用词。",
+      "11. properNouns：提取片段中有辨识度的专有名称（最多 6 项），包括主要人名、独特地名、宗门/组织名、独特功法/器物/系统名；排除皇帝、宗门、系统、客栈、灵气等通用词。",
       "12. openingHooks：仅当片段处于故事开篇/前几章时，提取开场切入法、首个钩子或早期爽点结构（最多 4 项）；非开篇片段返回空数组。",
       "13. endingStates：提取本片段结束时关键人物的去向/状态以及仍未解决的悬念或威胁（最多 4 项），方便续写承接；无明显延续状态时返回空数组。",
       "14. tensionScore / emotionTone / payoffType：评估本片段的戏剧张力强度（1=平稳铺垫，3=常规冲突推进，5=重大高潮或反转）、主导情绪基调（4-10字短语）以及是否包含明确读者回报/爽点类型（没有则留空）。",
@@ -265,7 +268,7 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       "硬规则：",
       "1. 所有值必须使用简体中文。",
       "2. 只提取片段里明确存在或可做低风险归纳的信息，不要脑补。",
-      "3. 常规数组最多 5 项，properNouns 最多 8 项，openingHooks 与 endingStates 最多 4 项，evidence 最多 3 项。",
+      "3. 常规数组最多 5 项，properNouns 最多 6 项，openingHooks 与 endingStates 最多 4 项，evidence 最多 3 项。",
       "4. 若某一类信息不明显，返回空数组，不要硬编。",
       "5. evidence.excerpt 必须是短摘录，不能写成分析说明。",
       "6. 不要把同一信息换说法重复塞进多个数组。",
@@ -286,7 +289,7 @@ export const bookAnalysisSourceNoteMergePrompt: PromptAsset<
   z.infer<typeof bookAnalysisSourceNoteOutputSchema>
 > = {
   id: "bookAnalysis.source.merge",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -325,9 +328,10 @@ export const bookAnalysisSourceNoteMergePrompt: PromptAsset<
       "}",
       "",
       "归并硬规则：",
+      conciseNoteRule,
       "1. 只能基于给定的子笔记归并提炼，禁止脑补任何子笔记未出现的事实、人名、因果或台词。",
       "2. 按叙事先后顺序保留本阶段最核心的剧情转折、时间线推进、主要人物关系与境界/身份变化。",
-      "3. 严格遵守输出数组长度上限：plotPoints、timelineEvents、characters、worldbuilding、themes、styleTechniques、marketHighlights、readerSignals、weaknessSignals 均最多 5 项；properNouns 去重合并最有辨识度的原作专名（最多 8 项）；openingHooks 与 endingStates 均最多 4 项（endingStates 重点保留本阶段最末尾一条笔记的状态收束）；foreshadowingPlanted 与 foreshadowingResolved 均最多 3 项。",
+      "3. 严格遵守输出数组长度上限：plotPoints、timelineEvents、characters、worldbuilding、themes、styleTechniques、marketHighlights、readerSignals、weaknessSignals 均最多 5 项；properNouns 去重合并最有辨识度的原作专名（最多 6 项）；openingHooks 与 endingStates 均最多 4 项（endingStates 重点保留本阶段最末尾一条笔记的状态收束）；foreshadowingPlanted 与 foreshadowingResolved 均最多 3 项。",
       "4. tensionScore 取本阶段冲突强度的代表分（1-5 整数），emotionTone 与 payoffType 概括本阶段主导情绪与核心爽点/回报。",
       "5. evidence 必须直接沿用子笔记里最具代表性的 2-3 条原有摘录（最多 3 项），不要改写成长分析。",
       "6. 所有值使用简体中文，数组去重并保持简洁具体。",

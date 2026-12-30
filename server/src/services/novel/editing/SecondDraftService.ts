@@ -20,18 +20,24 @@ import { secondDraftPlanPrompt } from "../../../prompting/prompts/novel/editing/
 import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 import {
   analyzeThreeLayerChapterImpact,
-  clearDerivedArtifactInvalidationForSourceChapters,
   collectCreativeIntentForbiddenRules,
+  computeExactProseHash,
   computeProseHash,
   novelContextReader,
 } from "../context";
-import { verifyExactQuoteInProse } from "../reader";
+import { loadPersistedReaderMemories, verifyExactQuoteInProse } from "../reader";
 import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
+  markSecondDraftChapterProposalsModifiedUnverified,
   persistSecondDraftPendingSession,
   readSecondDraftPendingSession,
   recordSecondDraftApplyOnSession,
 } from "./SecondDraftSessionService";
+import {
+  reconcileSecondDraftUndoInvalidation,
+  type ChapterUndoInvalidationOutcome,
+  type ChapterUndoInvalidationRefreshTarget,
+} from "./secondDraftUndoInvalidation";
 
 const CORE_SECOND_DRAFT_PASSES: SecondDraftPassType[] = ["continuity", "structure", "language"];
 const MAX_SECOND_DRAFT_PLAN_CHAPTERS = 20;
@@ -240,7 +246,8 @@ export async function generateSecondDraftPlan(input: {
   }
 
   const chapterOrders = readableChapters.map((c) => c.order);
-  const [intentRes, authorPreferences] = await Promise.all([
+  const chapterOrderSet = new Set(chapterOrders);
+  const [intentRes, authorPreferences, savedReaderMemories] = await Promise.all([
     novelContextReader.readCreativeIntent(
       chapterOrders.length === 1
         ? { novelId: input.novelId, chapterOrder: chapterOrders[0] }
@@ -250,7 +257,28 @@ export async function generateSecondDraftPlan(input: {
       novelId: input.novelId,
       chapters: readableChapters,
     }),
+    loadPersistedReaderMemories({ novelId: input.novelId, persona: "target_reader" }).catch((error) => {
+      console.warn(
+        "[secondDraft] failed to load independent reader memories; continuing without them",
+        {
+          novelId: input.novelId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+      return [] as Awaited<ReturnType<typeof loadPersistedReaderMemories>>;
+    }),
   ]);
+
+  const readerFeedbackHighlights = savedReaderMemories
+    .filter((mem) => !mem.stale && chapterOrderSet.has(mem.chapterOrder))
+    .map((mem) => ({
+      chapterOrder: mem.chapterOrder,
+      interestScore: mem.continueReadingInterest,
+      fatigueLevel: mem.fatigueLevel,
+      emotionalShift: mem.emotionalShift,
+      openQuestions: mem.openQuestions,
+      speculations: mem.speculationsAndMisunderstandings,
+    }));
 
   const chapterByOrder = new Map(readableChapters.map((c) => [c.order, c]));
   const result = await runStructuredPrompt({
@@ -260,6 +288,7 @@ export async function generateSecondDraftPlan(input: {
       passes: requestedPasses,
       hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       authorPreferences,
+      readerFeedbackHighlights,
       chapters: readableChapters.map((c) => ({
         order: c.order,
         title: c.title,
@@ -305,6 +334,7 @@ export async function generateSecondDraftPlan(input: {
       chapterOrder: ch.order,
       chapterTitle: ch.title,
       sourceContentHash: computeProseHash(ch.content),
+      sourceExactContentHash: computeExactProseHash(ch.content),
       isWholeChapterRewrite: false,
       targetQuote: raw.targetQuote,
       replacementText: raw.replacementText,
@@ -314,8 +344,18 @@ export async function generateSecondDraftPlan(input: {
       impactWarning: raw.impactWarning ?? null,
       dependsOnChapterOrders: raw.dependsOnChapterOrders ?? [],
       status: "pending",
+      source: "second_draft_scan",
     });
   }
+
+  const priorSession = await readSecondDraftPendingSession(input.novelId);
+  // Preserve still-open author-enqueued handoff issues (e.g. from Independent Reader) across plan refreshes.
+  const preservedHandoffProposals = (priorSession?.plan.proposals ?? []).filter((item) => {
+    const isExternalSource = Boolean(item.source && item.source !== "second_draft_scan");
+    const status = priorSession?.proposalStatuses[item.proposalId] ?? item.status;
+    return isExternalSource && (status === "pending" || status === "handed_off" || status === "modified_unverified");
+  });
+  const combinedProposals = [...preservedHandoffProposals, ...proposals];
 
   const plan: SecondDraftPlan = {
     planId: `sd-plan-${randomUUID().slice(0, 8)}`,
@@ -323,15 +363,19 @@ export async function generateSecondDraftPlan(input: {
     summary: result.output.summary,
     passesExecuted: requestedPasses,
     skippedPasses: Array.from(skipped),
-    proposals,
+    proposals: combinedProposals,
     rejectedUnverifiedCount,
     createdAt: new Date().toISOString(),
   };
-  const priorSession = await readSecondDraftPendingSession(input.novelId);
+  const preservedStatuses: Record<string, SecondDraftProposalItem["status"]> = {};
+  for (const item of preservedHandoffProposals) {
+    preservedStatuses[item.proposalId] = priorSession?.proposalStatuses[item.proposalId] ?? item.status;
+  }
   await persistSecondDraftPendingSession({
     novelId: input.novelId,
     plan,
     excludedProposalIds: [],
+    proposalStatuses: preservedStatuses,
     fromChapterOrder: input.fromChapterOrder
       ?? (readableChapters[0]?.order ?? null),
     toChapterOrder: input.toChapterOrder
@@ -397,6 +441,7 @@ export async function prepareSafeChapterRewriteCandidate(input: {
   }
 
   const sourceContentHash = computeProseHash(previousContent);
+  const sourceExactContentHash = computeExactProseHash(previousContent);
   const candidateId = `sd-rewrite-${randomUUID().slice(0, 8)}`;
   const candidate: SafeChapterRewriteCandidate = {
     candidateId,
@@ -405,6 +450,7 @@ export async function prepareSafeChapterRewriteCandidate(input: {
     chapterOrder: chapter.order,
     chapterTitle: chapter.title,
     sourceContentHash,
+    sourceExactContentHash,
     previousContent,
     candidateContent: input.candidateContent,
     reason: input.reason,
@@ -418,6 +464,7 @@ export async function prepareSafeChapterRewriteCandidate(input: {
     chapterOrder: chapter.order,
     chapterTitle: chapter.title,
     sourceContentHash,
+    sourceExactContentHash,
     isWholeChapterRewrite: true,
     targetQuote: previousContent,
     replacementText: input.candidateContent,
@@ -447,6 +494,9 @@ export async function applySecondDraftProposals(input: {
   proposals: SecondDraftProposalItem[];
   excludeProposalIds?: string[];
   label?: string;
+  expectedSessionId?: string;
+  expectedPlanId?: string;
+  expectedUpdatedAt?: string;
 }): Promise<SecondDraftBatchApplyResult> {
   const excluded = new Set(input.excludeProposalIds ?? []);
   const skippedIds: string[] = Array.from(excluded);
@@ -470,6 +520,7 @@ export async function applySecondDraftProposals(input: {
     failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string; uiMessage?: UiMessage }>;
     undoEntries: SecondDraftUndoEntry[];
     changedChapterOrders: Map<number, { chapterId: string; prev: string; next: string }>;
+    wholeChapterRewriteChapterIds: Set<string>;
     receiptId: string;
     appliedAtIso: string;
   };
@@ -503,9 +554,11 @@ export async function applySecondDraftProposals(input: {
 
         const workingContent = new Map<string, string>();
         const baselineVerifiedHash = new Map<string, string>();
+        const baselineExactHash = new Map<string, string>();
         for (const ch of currentChapters) {
           workingContent.set(ch.id, ch.content ?? "");
           baselineVerifiedHash.set(ch.id, computeProseHash(ch.content));
+          baselineExactHash.set(ch.id, computeExactProseHash(ch.content));
         }
 
         const readyToApply: Array<{ proposal: SecondDraftProposalItem; before: string; after: string }> = [];
@@ -530,16 +583,31 @@ export async function applySecondDraftProposals(input: {
             continue;
           }
           const initialHash = baselineVerifiedHash.get(ch.id) ?? "";
-          if (initialHash !== proposal.sourceContentHash) {
+          const initialExactHash = baselineExactHash.get(ch.id) ?? "";
+          const exactHashMismatch = Boolean(
+            proposal.sourceExactContentHash && initialExactHash !== proposal.sourceExactContentHash,
+          );
+          const wholeChapterExactMismatch = Boolean(
+            proposal.isWholeChapterRewrite
+            && !proposal.sourceExactContentHash
+            && typeof proposal.targetQuote === "string"
+            && proposal.targetQuote.length > 0
+            && (ch.content ?? "") !== proposal.targetQuote,
+          );
+          if (initialHash !== proposal.sourceContentHash || exactHashMismatch || wholeChapterExactMismatch) {
+            const expectedDisplay = exactHashMismatch
+              ? proposal.sourceExactContentHash!
+              : proposal.sourceContentHash;
+            const currentDisplay = exactHashMismatch ? initialExactHash : initialHash;
             failedItems.push({
               proposalId: proposal.proposalId,
               chapterOrder: proposal.chapterOrder,
-              reason: `章节基线已过期（提案基于 ${proposal.sourceContentHash}，当前为 ${initialHash}），拒绝强写`,
+              reason: `章节基线已过期（提案基于 ${expectedDisplay}，当前为 ${currentDisplay}），拒绝强写`,
               uiMessage: {
                 key: "serviceErrors:secondDraftApplyBaselineStale",
                 params: {
-                  expectedHash: proposal.sourceContentHash,
-                  currentHash: initialHash,
+                  expectedHash: expectedDisplay,
+                  currentHash: currentDisplay,
                 },
               },
             });
@@ -582,6 +650,7 @@ export async function applySecondDraftProposals(input: {
             failedItems,
             undoEntries,
             changedChapterOrders,
+            wholeChapterRewriteChapterIds: new Set<string>(),
             receiptId,
             appliedAtIso,
           };
@@ -602,6 +671,8 @@ export async function applySecondDraftProposals(input: {
             afterContent: item.after,
             beforeContentHash: computeProseHash(item.before),
             afterContentHash: computeProseHash(item.after),
+            beforeExactContentHash: computeExactProseHash(item.before),
+            afterExactContentHash: computeExactProseHash(item.after),
           };
           undoEntries.push(baseEntry);
           persistedUndoEntries.push({
@@ -679,12 +750,19 @@ export async function applySecondDraftProposals(input: {
           },
         });
 
+        const wholeChapterRewriteChapterIds = new Set(
+          readyToApply
+            .filter((item) => item.proposal.isWholeChapterRewrite)
+            .map((item) => item.proposal.chapterId),
+        );
+
         return {
           snapshotId: createdSnapshot.id,
           appliedIds,
           failedItems,
           undoEntries,
           changedChapterOrders,
+          wholeChapterRewriteChapterIds,
           receiptId,
           appliedAtIso,
         };
@@ -772,7 +850,20 @@ export async function applySecondDraftProposals(input: {
       plan: null,
       appliedIds: txResult.appliedIds,
       skippedIds,
+      expectedSessionId: input.expectedSessionId,
+      expectedPlanId: input.expectedPlanId,
+      expectedUpdatedAt: input.expectedUpdatedAt,
     });
+    for (const meta of txResult.changedChapterOrders.values()) {
+      const isWholeChapter = txResult.wholeChapterRewriteChapterIds.has(meta.chapterId);
+      await markSecondDraftChapterProposalsModifiedUnverified({
+        novelId: input.novelId,
+        chapterId: meta.chapterId,
+        newContent: meta.next,
+        excludeProposalIds: txResult.appliedIds,
+        externalOnly: !isWholeChapter,
+      });
+    }
   } catch (error) {
     console.warn(
       `[secondDraft.session] failed to update pending session after apply novelId=${input.novelId} error=${error instanceof Error ? error.message : String(error)}`,
@@ -825,8 +916,13 @@ export async function undoSecondDraftReceipt(input: {
     return { restoredProposalIds: [], blockedItems };
   }
 
+  let undoTxResult: {
+    restoredProposalIds: string[];
+    blockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }>;
+    chaptersNeedingUndoInvalidation?: ChapterUndoInvalidationRefreshTarget[];
+  };
   try {
-    return await withSqliteRetry(
+    undoTxResult = await withSqliteRetry(
       () => prisma.$transaction(async (tx) => {
         const restoredProposalIds: string[] = [];
         const blockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }> = [];
@@ -899,6 +995,9 @@ export async function undoSecondDraftReceipt(input: {
           activeTargetsByChapter.set(entry.chapterId, list);
         }
 
+        const chapterUndoOutcomes: ChapterUndoInvalidationOutcome[] = [];
+        let chaptersNeedingUndoInvalidation: ChapterUndoInvalidationRefreshTarget[] = [];
+
         for (const [chapterId, chapterTargets] of activeTargetsByChapter.entries()) {
           const ch = await tx.chapter.findFirst({
             where: { id: chapterId, novelId: expectedNovelId },
@@ -939,7 +1038,7 @@ export async function undoSecondDraftReceipt(input: {
             const expectedCurrentHash = expectedCurrent.ok ? computeProseHash(expectedCurrent.content) : null;
             const currentHash = computeProseHash(ch.content);
 
-            if (!expectedCurrent.ok || currentHash !== expectedCurrentHash) {
+            if (!expectedCurrent.ok || currentHash !== expectedCurrentHash || (ch.content ?? "") !== expectedCurrent.content) {
               const fallbackExpectedHash = expectedCurrentHash ?? chapterTargets[0].afterContentHash;
               for (const entry of chapterTargets) {
                 blockedItems.push({
@@ -1003,12 +1102,25 @@ export async function undoSecondDraftReceipt(input: {
               restoredProposalIds.push(entry.proposalId);
               undoneSet.add(entry.proposalId);
             }
+            chapterUndoOutcomes.push({
+              chapterId,
+              chapterOrder: ch.order,
+              beforeUndoContent: ch.content ?? "",
+              afterUndoContent: reconstructedNext.content,
+              fullyRestoredToBatchBaseline: allEntriesUndoneForChapter,
+              baselineContent,
+              batchAppliedHashes: allChapterEntries.map((e) => e.afterContentHash),
+            });
           } else {
             let latestCh = ch;
+            let lastRestoredContent: string | null = null;
             for (let idx = 0; idx < chapterTargets.length; idx += 1) {
               const entry = chapterTargets[idx];
               const currentHash = computeProseHash(latestCh.content);
-              if (currentHash !== entry.afterContentHash) {
+              const exactMismatch = entry.afterExactContentHash
+                ? computeExactProseHash(latestCh.content) !== entry.afterExactContentHash
+                : (latestCh.content ?? "") !== entry.afterContent;
+              if (currentHash !== entry.afterContentHash || exactMismatch) {
                 blockedItems.push({
                   proposalId: entry.proposalId,
                   reason: `章节在应用后又发生了新修改（当前哈希 ${currentHash} != 应用后哈希 ${entry.afterContentHash}），拒绝盲目覆盖`,
@@ -1047,6 +1159,7 @@ export async function undoSecondDraftReceipt(input: {
               }
               restoredProposalIds.push(entry.proposalId);
               undoneSet.add(entry.proposalId);
+              lastRestoredContent = entry.beforeContent;
 
               if (idx + 1 < chapterTargets.length) {
                 const reloaded = await tx.chapter.findFirst({
@@ -1058,6 +1171,18 @@ export async function undoSecondDraftReceipt(input: {
                 }
                 latestCh = reloaded;
               }
+            }
+            if (lastRestoredContent !== null) {
+              const allEntriesUndoneForChapter = allChapterEntries.every((e) => undoneSet.has(e.proposalId));
+              chapterUndoOutcomes.push({
+                chapterId,
+                chapterOrder: ch.order,
+                beforeUndoContent: ch.content ?? "",
+                afterUndoContent: lastRestoredContent,
+                fullyRestoredToBatchBaseline: allEntriesUndoneForChapter,
+                baselineContent: allChapterEntries[0]?.beforeContent ?? lastRestoredContent,
+                batchAppliedHashes: allChapterEntries.map((e) => e.afterContentHash),
+              });
             }
           }
         }
@@ -1079,19 +1204,15 @@ export async function undoSecondDraftReceipt(input: {
               "snapshot",
             );
           }
-          const restoredChapterIds = Array.from(new Set(
-            input.receipt.entries
-              .filter((entry) => restoredProposalIds.includes(entry.proposalId))
-              .map((entry) => entry.chapterId)
-              .filter((id): id is string => typeof id === "string" && id.trim().length > 0),
-          ));
-          await clearDerivedArtifactInvalidationForSourceChapters({
+
+          chaptersNeedingUndoInvalidation = await reconcileSecondDraftUndoInvalidation({
             novelId: expectedNovelId,
-            sourceChapterIds: restoredChapterIds,
+            currentSnapshotId: snapshotRow.id,
+            chapterUndoOutcomes,
           }, tx);
         }
 
-        return { restoredProposalIds, blockedItems };
+        return { restoredProposalIds, blockedItems, chaptersNeedingUndoInvalidation };
       }),
       { label: "secondDraft.undoReceipt" },
     );
@@ -1118,4 +1239,30 @@ export async function undoSecondDraftReceipt(input: {
     }
     throw error;
   }
+
+  if (undoTxResult.chaptersNeedingUndoInvalidation && undoTxResult.chaptersNeedingUndoInvalidation.length > 0) {
+    const analyzer = resolveSecondDraftImpactAnalyzer();
+    for (const outcome of undoTxResult.chaptersNeedingUndoInvalidation) {
+      try {
+        await analyzer({
+          novelId: expectedNovelId,
+          sourceChapterId: outcome.chapterId,
+          sourceChapterOrder: outcome.chapterOrder,
+          previousContent: outcome.beforeUndoContent,
+          nextContent: outcome.afterUndoContent,
+          changeKind: "undo",
+          persistInvalidation: true,
+        });
+      } catch (error) {
+        console.warn(
+          `[secondDraft.undoInvalidation] degraded novelId=${expectedNovelId} chapterOrder=${outcome.chapterOrder} error=${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+
+  return {
+    restoredProposalIds: undoTxResult.restoredProposalIds,
+    blockedItems: undoTxResult.blockedItems,
+  };
 }

@@ -10,6 +10,7 @@ export interface QuickSetupProviderOption {
   kind: "builtin" | "custom";
   name: string;
   requiresApiKey: boolean;
+  hasApiKey?: boolean;
   configured: boolean;
   active: boolean;
   currentModel: string;
@@ -49,6 +50,12 @@ export interface CompleteQuickSetupResult {
   status: QuickSetupStatus;
   provider: LLMProvider;
   model: string;
+  activeSelection?: {
+    provider: LLMProvider;
+    model: string;
+    temperature: number;
+    maxTokens?: number;
+  };
   plainConnectionReady: boolean;
   structuredConnectionReady: boolean;
 }

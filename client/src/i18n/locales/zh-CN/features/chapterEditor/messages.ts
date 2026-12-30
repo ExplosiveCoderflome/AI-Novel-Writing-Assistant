@@ -313,5 +313,8 @@ export default {
     "handoffBranchingAction": "去推演后续分支",
     "ignoreAction": "忽略"
   },
+  "panelModeTabsLabel": "AI 修改方式",
+  "panelTabPolish": "精修与续写",
+  "panelTabSafeRewrite": "整章安全重写",
 
 } as const;

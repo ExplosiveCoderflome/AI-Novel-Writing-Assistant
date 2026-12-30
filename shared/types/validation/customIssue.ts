@@ -14,6 +14,7 @@ const messages = {
   "validation:chapterPlan.duplicateChapter": "每章只能提交一次修改。",
   "validation:chapterPlan.noChanges": "请选择要保存的章节修改。",
   "validation:chapterPlan.sceneTotal": "场景字数有修改，请核对各场景字数之和与章节目标字数。",
+  "validation:manuscript.importSourceExclusive": "请选择 TXT 或 Markdown 原稿或粘贴全文，不能同时提交。",
 } as const;
 
 export function customValidationMessage(key: keyof typeof messages) {

@@ -58,6 +58,12 @@ export function explainModelError(error: unknown): ModelErrorExplanation | null 
   collectEvidence(error, evidence, new Set());
   // Chapter budgets and workflow decisions have their own recovery contracts.
   if (evidence.names.some(name => name.startsWith("ProductionBudget"))) return null;
+  const hasTimeoutName = evidence.names.some(name =>
+    name === "TimeoutError" || name === "APITimeoutError" || name === "APIConnectionTimeoutError");
+  if (evidence.codes.includes("cancelled")
+    || (!hasTimeoutName && (evidence.names.includes("AbortError") || evidence.names.includes("APIUserAbortError") || evidence.codes.includes("abort_err")))) {
+    return null;
+  }
   const message = evidence.messages.join("\n");
   const signal = [message, ...evidence.codes, ...evidence.names].join("\n");
   const hasCode = (...codes: string[]) => codes.some(code => evidence.codes.includes(code));
@@ -111,13 +117,13 @@ export function explainModelError(error: unknown): ModelErrorExplanation | null 
     return explanation("model_rate_limited", "模型服务请求过于频繁或并发已满",
       "请稍等后重试，或减少同时运行的生成任务。持续出现时，请检查提供商的请求频率和并发限制。");
   }
-  if ([408, 504].includes(httpStatus ?? 0) || hasCode("timeout", "etimedout", "esockettimedout", "und_err_connect_timeout", "und_err_headers_timeout")
-    || /timed?\s*out|\btimeout\b|\b(?:ETIMEDOUT|ESOCKETTIMEDOUT)\b|APITimeoutError|APIConnectionTimeoutError/i.test(signal)) {
+  if ([408, 504].includes(httpStatus ?? 0) || hasCode("timeout", "etimedout", "esockettimedout", "und_err_connect_timeout", "und_err_headers_timeout", "und_err_body_timeout")
+    || /timed?\s*out|\btimeout\b|\b(?:ETIMEDOUT|ESOCKETTIMEDOUT)\b|APITimeoutError|APIConnectionTimeoutError|流响应超时|请求总超时/i.test(signal)) {
     return explanation("model_request_timeout", "等待模型服务响应超时",
       "请检查网络后重试。若任务持续超时，可缩小本次处理范围，或在“模型与厂商”中检查请求超时设置并切换可用渠道。");
   }
   if (hasCode("econnreset", "econnrefused", "enotfound", "eai_again", "network")
-    || /fetch failed|connection error|connection reset|socket hang up|\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|tls)\b|APIConnectionError/i.test(signal)) {
+    || /fetch failed|connection error|connection reset|socket hang up|\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|tls)\b|APIConnectionError|连接模型服务时发生网络错误/i.test(signal)) {
     return explanation("model_connection_failed", "无法连接模型服务",
       "请检查网络、代理和 API 地址。本地模型请确认服务已启动，再到“模型与厂商”测试连接。");
   }

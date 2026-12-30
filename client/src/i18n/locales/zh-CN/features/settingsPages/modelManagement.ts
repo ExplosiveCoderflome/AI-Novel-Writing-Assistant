@@ -42,6 +42,15 @@ export default {
   "structuredThinkingOff": "已强制关闭 thinking",
   "structuredFailed": "结构化失败",
   "structuredCategory": "错误类别 {{category}}",
+  "testProtocolMismatch": "注意：当前配置的「{{configured}}」协议测试失败，实际是通过「{{detected}}」协议连通的。若不切换并保存协议，对话开书和写作请求仍可能报 404。",
+  "switchProtocolAction": "切换为 {{protocol}}",
+  "switchAndSaveProtocolAction": "切换为 {{protocol}} 并保存",
+  "protocolSwitched": "{{provider}} 的请求协议已切换为 {{protocol}}。",
+  "protocolSwitchedOpenaiCompatible": "{{provider}} 的请求协议已切换为 OpenAI 兼容。",
+  "protocolSwitchedOpenaiResponses": "{{provider}} 的请求协议已切换为 OpenAI Responses。",
+  "protocolSwitchedAnthropic": "{{provider}} 的请求协议已切换为 Anthropic。",
+  "anthropicUrlProtocolHint": "当前 API 地址看起来是 Anthropic 兼容路径，建议将请求协议切换为 Anthropic 兼容（/v1/messages），以免请求报 404。",
+  "protocolSwitchFailed": "切换请求协议失败。",
   "balanceLoading": "正在查询余额…",
   "balanceAmount": "余额 {{amount}}",
   "imageNotSet": "未设置",
@@ -58,6 +67,7 @@ export default {
   "providerUsedByFallback": "结构化备用模型仍指向这个厂商，请先在模型路由管理中切换备用模型。",
   "providerUsedByRetrieval": "知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。",
   "apiKeyRequired": "请先填写 API Key。",
+  "baseUrlChangeRequiresKey": "修改接口地址（baseURL）时必须重新输入 API Key，不能沿用旧密钥。",
   "defaultModelRequired": "请先为自定义厂商选择或填写默认模型。",
   "apiUrlRequired": "请先填写自定义厂商的 API URL。",
   "authKeyRequired": "x-api-key 鉴权需要填写 API Key。",
@@ -111,10 +121,17 @@ export default {
     "missingApiKeyHint": "当前厂商（{{provider}}）尚未配置 API Key，请前往“模型与厂商”补充配置，或切换为已配置的厂商。",
     "missingBaseUrlHint": "当前厂商（{{provider}}）尚未配置 API 地址，请前往“模型与厂商”补充配置。",
     "summaryLine": "协议 {{protocol}} · 鉴权 {{authMode}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "summaryLineWithContext": "协议 {{protocol}} · 鉴权 {{authMode}} · 上下文 {{contextWindow}} · 模型最大输出 {{modelMaxOutput}} · 本次输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "modelMaxOutputUnknown": "未配置",
     "maxTokensDefault": "跟随厂商默认",
+    "contextWindowUnknown": "未配置",
     "fallbackOn": "已启用（{{target}}）",
     "fallbackOnGeneric": "已启用",
     "fallbackOff": "未启用",
+    "providerDefaultNotes": {
+      "provider_omitted_limit": "已启用“使用服务商默认上限”，普通/流式/结构化请求将省略输出上限参数，由服务商按模型默认处理；自动导演冻结快照与 Anthropic 仍会预留明确数字上限。",
+      "anthropic_requires_numeric_limit": "已启用“使用服务商默认上限”，但 Anthropic 协议必须传递数字上限，本次将继续使用上述有效上限。"
+    },
     "protocols": {
       "auto": "自动",
       "openai_compatible": "OpenAI 兼容",
@@ -129,10 +146,14 @@ export default {
     "budgetSources": {
       "explicit_request": "本次指定",
       "saved_task_route": "任务路由配置",
+      "task_default": "任务默认额度",
       "model_default": "模型默认能力",
+      "provider_default": "服务商默认上限",
+      "endpoint_cap": "受模型最大输出限制",
       "unknown": "未知"
     },
     "capabilitySources": {
+      "user_override": "用户自定义",
       "builtin_catalog": "内置能力表",
       "registered_adapter": "已注册适配",
       "compatibility_probe": "连通性探针",
@@ -151,8 +172,46 @@ export default {
       "toolCallingUnknown": "当前模型工具调用能力未知。",
       "contextWindowUnknown": "上下文窗口长度未知，无法保证满足 {{required, number}} tokens 需求。",
       "maxOutputTokensUnknown": "最大输出额度未知，无法保证满足 {{required, number}} tokens 需求。",
-      "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。"
+      "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。",
+      "effectiveOutputExceedsBuiltinReference": "当前生效输出上限（{{effective, number}}）高于内置参考上限（{{reference, number}}）；内置参考值不会自动截断请求，如模型实际支持更高输出可忽略，否则可在「模型与厂商」为该模型设置硬上限。"
     },
     "staleHint": "草稿已修改，可重新点击“能力预检”查看最新生效配置。"
+  },
+  "capacityConfig": {
+    "title": "按模型配置上下文与输出上限",
+    "targetModelLabel": "配置目标模型",
+    "targetModelHint": "可为该厂商下的任意模型单独设置上限，不会改变当前默认模型。",
+    "contextWindowLabel": "上下文长度（Token）",
+    "maxOutputTokensLabel": "最大输出长度（Token）",
+    "contextPlaceholder": "未设置（例如 200000 或 1000000）",
+    "outputPlaceholder": "未设置（例如 16384 或 128000）",
+    "recommendedHint": "推荐值：{{value, number}}",
+    "noRecommendedHint": "暂无内置推荐值，可按服务商文档自行填写",
+    "saveField": "保存",
+    "restoreFieldDefault": "恢复默认",
+    "savedFeedback": "已保存 {{model}} 的能力上限。",
+    "restoredFeedback": "已将 {{model}} 的该项配置恢复为默认值。",
+    "budgetIsolationNote": "仅声明模型的能力上限，调大后不会自动增加普通章节的 Token 消耗；单次任务的实际输出额度仍由任务配置决定。",
+    "invalidNumber": "请输入大于 0 的整数 Token 数值。",
+    "sources": {
+      "user_override": "手动设置",
+      "probed": "探测结果",
+      "builtin_default": "内置推荐",
+      "unknown": "未知"
+    }
+  },
+  "routeSetupMode": {
+    "unifiedTab": "统一单模型（推荐）",
+    "advancedTab": "按任务精细分配（{{count, number}} 项）",
+    "unifiedTitle": "统一使用一个默认模型",
+    "unifiedDescription": "适合大多数创作者：所有新建任务（大纲、正文、审核、精修等）默认使用下方选定的模型；已启动的自动导演会保持原有模型快照不受影响。",
+    "currentSummarySingle": "当前所有任务统一使用：{{provider}} / {{model}}",
+    "currentSummaryMixed": "当前已为不同任务配置了 {{count, number}} 组模型；保留各自配置可直接切换到“按任务精细分配”。",
+    "providerLabel": "模型厂商",
+    "modelLabel": "默认模型",
+    "applyToAllButton": "应用到全部新建任务",
+    "applyingButton": "正在应用…",
+    "expandAdvancedButton": "按任务精细分配",
+    "preserveNotice": "切换视图模式不会删除或覆盖任何已保存的任务路由。"
   }
 } as const;

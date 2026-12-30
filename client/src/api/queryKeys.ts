@@ -165,6 +165,7 @@ export const queryKeys = {
     styleEngineRuntime: ["settings", "style-engine-runtime"] as const,
     worldGenerationTimeout: ["settings", "world-generation-timeout"] as const,
     modelRoutes: ["settings", "model-routes"] as const,
+    modelRoutePresets: ["settings", "model-route-presets"] as const,
     modelRouteConnectivity: ["settings", "model-route-connectivity"] as const,
     routeFallback: ["settings", "route-fallback"] as const,
     structuredFallback: ["settings", "structured-fallback"] as const,

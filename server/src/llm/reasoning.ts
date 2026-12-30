@@ -2,10 +2,10 @@ import type { BaseMessageChunk } from "@langchain/core/messages";
 import {
   REASONING_EFFORTS,
   type LLMProvider,
-  type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
-import { isOfficialDeepSeekThinkingModel, resolveCapability, thinkingControlKwargs } from "./compatibility";
+import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
+import { isOfficialDeepSeekThinkingModel, normalizeCapabilityProtocol, resolveCapability, thinkingControlKwargs } from "./compatibility";
 
 const THINK_OPEN_TAG = "<think>";
 const THINK_CLOSE_TAG = "</think>";
@@ -37,15 +37,16 @@ export function supportsProviderReasoningEffort(
   provider: LLMProvider,
   baseURL?: string,
   model?: string,
-  requestProtocol?: ProviderRequestProtocol,
+  requestProtocol?: ModelRouteRequestProtocol,
 ): boolean {
-  if (requestProtocol === "anthropic" || provider === "anthropic") {
+  const effectiveProtocol = normalizeCapabilityProtocol({ provider, baseURL, requestProtocol });
+  if (effectiveProtocol === "anthropic") {
     return false;
   }
-  if (requestProtocol === "openai_responses") {
+  if (effectiveProtocol === "openai_responses") {
     return true;
   }
-  const profile = resolveCapability({ provider, baseURL, model });
+  const profile = resolveCapability({ provider, baseURL, model, requestProtocol: effectiveProtocol });
   if (profile.family === "ollama") {
     return false;
   }
@@ -103,14 +104,24 @@ function uniqueJoinedText(parts: string[]): string {
   return Array.from(new Set(parts.map((item) => item.trim()).filter(Boolean))).join("");
 }
 
-export function isMiniMaxCompatibleProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
-  return resolveCapability({ provider, baseURL, model }).family === "minimax";
+export function isMiniMaxCompatibleProvider(
+  provider: LLMProvider,
+  baseURL?: string,
+  model?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
+): boolean {
+  return resolveCapability({ provider, baseURL, model, requestProtocol }).family === "minimax";
 }
 export function isDeepSeekThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
   return isOfficialDeepSeekThinkingModel({ provider, baseURL, model });
 }
-export function isGlmThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
-  const profile = resolveCapability({ provider, baseURL, model });
+export function isGlmThinkingModeProvider(
+  provider: LLMProvider,
+  baseURL?: string,
+  model?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
+): boolean {
+  const profile = resolveCapability({ provider, baseURL, model, requestProtocol });
   return profile.family === "glm" && profile.thinkingToggle.supported;
 }
 export function resolveProviderReasoningBehavior(input: {
@@ -120,13 +131,13 @@ export function resolveProviderReasoningBehavior(input: {
   reasoningEnabled: boolean;
   reasoningEffort?: ReasoningEffort | null;
   minimizeRequiredThinking?: boolean;
-  requestProtocol?: ProviderRequestProtocol;
+  requestProtocol?: ModelRouteRequestProtocol;
 }): ProviderReasoningBehavior {
   const profile = resolveCapability(input);
   const toggle = profile.thinkingToggle;
   const enabled = input.reasoningEnabled;
   const explicitEffort = normalizeOptionalReasoningEffort(input.reasoningEffort);
-  const protocol = input.requestProtocol ?? "openai_compatible";
+  const protocol = normalizeCapabilityProtocol(input);
   const isDeepSeek = profile.family === "deepseek" && toggle.supported;
   // Preserve DeepSeek default ("high") and limit DeepSeek to its documented low/high/max tiers.
   // For generic OpenAI-compatible/Responses providers, only send effort when explicitly configured.

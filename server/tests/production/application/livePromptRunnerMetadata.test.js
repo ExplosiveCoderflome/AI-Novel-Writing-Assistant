@@ -4,6 +4,21 @@ const { loadRuntimeSource } = require("../../novelProduction/sourceHarness.cjs")
 
 const { sumTokenUsage } = require("../../../dist/platform/llm/usage/domain/mergeUsage");
 
+// Stubs that return opened.rawStream must dispose the real timeout guard; otherwise
+// each streaming case leaks the default 90s idle setTimeout and the process hangs.
+function streamWithTimeoutGuardDispose(opened) {
+  const rawStream = opened.rawStream;
+  return {
+    async *[Symbol.asyncIterator]() {
+      try {
+        yield* rawStream;
+      } finally {
+        opened.timeoutGuard?.dispose();
+      }
+    },
+  };
+}
+
 function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{}" } = {}) {
   const sessions = [];
   const resolved = {
@@ -38,11 +53,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       },
       getResolvedLLMClientOptionsFromInstance: () => resolved,
     },
-    "../../llm/invokeTimeout": {
-      resolveDefaultStreamIdleTimeoutMs: () => undefined,
-      runWithEnforcedTimeout: async ({ run }) => run(undefined, () => {}),
-      createStreamTimeoutController: () => ({ signal: undefined, touchActivity() {}, dispose() {}, raceWithTimeout: value => value }),
-    },
+    "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
     "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
     "../../llm/structuredInvoke": {
       invokeStructuredLlmDetailed: async () => ({ data: {}, tokenUsage: retryUsage, repairUsed: false, repairAttempts: 0, diagnostics: {} }),
@@ -107,7 +118,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
         });
         const meta = { resolvedProvider: resolved.provider, resolvedModel: resolved.model, fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
         return {
-          stream: opened.rawStream,
+          stream: streamWithTimeoutGuardDispose(opened),
           getMeta: () => meta,
           getResolved: () => opened.resolved ?? resolved,
           getState: () => opened.state,
@@ -148,6 +159,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
     },
     "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+      "node:crypto": require("node:crypto"),
       "../../services/novel/novelP0Utils": { toText: value => value || "" },
       "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
       "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
@@ -284,11 +296,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
           structuredProfile: { supportsReasoningToggle: true },
         }),
       },
-      "../../llm/invokeTimeout": {
-        resolveDefaultStreamIdleTimeoutMs: () => undefined,
-        runWithEnforcedTimeout: async ({ run }) => run(undefined, () => {}),
-        createStreamTimeoutController: () => ({ signal: undefined, touchActivity() {}, dispose() {}, raceWithTimeout: value => value }),
-      },
+      "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
       "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
       "../../llm/structuredInvoke": {
         invokeStructuredLlmDetailed: async ({ label }) => {
@@ -334,7 +342,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
           const opened = await input.openAttempt(llm, undefined, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
           const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
           return {
-            stream: opened.rawStream,
+            stream: streamWithTimeoutGuardDispose(opened),
             getMeta: () => meta,
             getResolved: () => opened.resolved,
             getState: () => opened.state,
@@ -375,6 +383,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
       },
       "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+        "node:crypto": require("node:crypto"),
         "../../services/novel/novelP0Utils": { toText: value => value || "" },
         "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
         "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },

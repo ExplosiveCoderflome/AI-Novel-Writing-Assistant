@@ -22,8 +22,10 @@ import type {
 import {
   cancelNovelReviewTask,
   createNovelReviewTask,
+  enqueueNovelSecondDraftIssue,
   generateNovelReviewCandidatePreview,
   getNovelReviewTask,
+  isManuscriptReviewRestartPaused,
   listNovelReviewTasks,
   pauseNovelReviewTask,
   planNovelFocusedReview,
@@ -255,6 +257,50 @@ export function ManuscriptReviewPanel({
     onSuccess: syncTaskInCache,
   });
 
+  const enqueueToSecondDraftMutation = useMutation({
+    mutationFn: async (input: {
+      taskId: string;
+      itemKey: string;
+      chapterOrder: number;
+      reason: string;
+      targetQuote?: string | null;
+      readerFeedback?: string | null;
+      affectedChapterOrders?: number[];
+      priority?: "p0" | "p1" | "p2";
+      impactWarning?: string | null;
+    }) => {
+      const response = await enqueueNovelSecondDraftIssue(novelId, {
+        chapterOrder: input.chapterOrder,
+        source: "focused_review",
+        pass: "structure",
+        priority: input.priority ?? "p1",
+        reason: input.reason,
+        targetQuote: input.targetQuote ?? null,
+        readerFeedback: input.readerFeedback ?? null,
+        affectedChapterOrders: input.affectedChapterOrders,
+        impactWarning: input.impactWarning ?? null,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.manuscriptReview.runError"));
+      }
+      void updateNovelReviewDisposition(novelId, input.taskId, { itemKey: input.itemKey, status: "handed_off" })
+        .then(() => syncTaskInCache(null))
+        .catch(() => null);
+      return response.data;
+    },
+    onSuccess: (data) => {
+      toast.success(
+        data.deduplicated
+          ? t("readerStudio.handoff.alreadyInPlanToast")
+          : t("readerStudio.handoff.addedToPlanToast"),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.manuscriptReview.runError"));
+    },
+  });
+
   const handleGenerateCandidate = async (taskId: string, item: FullBookCheckupPriorityItem) => {
     const firstVerified = item.evidences.find((ev) => ev.verified) ?? item.evidences[0];
     if (!firstVerified) return;
@@ -307,61 +353,66 @@ export function ManuscriptReviewPanel({
   };
 
   return (
-    <div className="space-y-6">
-      <p className="rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-        {t("readerStudio.manuscriptReview.intro")}
-      </p>
-
+    <div className="space-y-5">
       {!preview ? (
-        <section className="space-y-3 rounded-lg bg-muted/30 p-4">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-            <span>{t("readerStudio.manuscriptReview.requestLabel")}</span>
-            <textarea
-              rows={2}
-              value={userRequest}
-              onChange={(e) => setUserRequest(e.target.value)}
-              placeholder={t("readerStudio.manuscriptReview.requestPlaceholder")}
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </label>
-
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              t("readerStudio.manuscriptReview.quickPromptVoice"),
-              t("readerStudio.manuscriptReview.quickPromptRepeat"),
-              t("readerStudio.manuscriptReview.quickPromptRomance"),
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => setUserRequest(sample)}
-                className="rounded-md bg-background/80 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                {sample}
-              </button>
-            ))}
+        <section className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
+          <div className="space-y-1">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+              <span>{t("readerStudio.manuscriptReview.requestLabel")}</span>
+              <textarea
+                rows={2}
+                value={userRequest}
+                onChange={(e) => setUserRequest(e.target.value)}
+                placeholder={t("readerStudio.manuscriptReview.requestPlaceholder")}
+                className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+            </label>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t("readerStudio.manuscriptReview.intro")}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="button"
-              size="sm"
-              disabled={!userRequest.trim() || planMutation.isPending}
-              onClick={() => planMutation.mutate(false)}
-            >
-              {planMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Sparkles className="mr-1.5 size-3.5" />}
-              <span>{planMutation.isPending ? t("readerStudio.manuscriptReview.planning") : t("readerStudio.manuscriptReview.planAction")}</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={startCheckupMutation.isPending}
-              onClick={() => startCheckupMutation.mutate()}
-            >
-              {startCheckupMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 size-3.5" />}
-              <span>{startCheckupMutation.isPending ? t("readerStudio.manuscriptReview.startingCheckup") : t("readerStudio.manuscriptReview.startCheckupAction")}</span>
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                t("readerStudio.manuscriptReview.quickPromptVoice"),
+                t("readerStudio.manuscriptReview.quickPromptRepeat"),
+                t("readerStudio.manuscriptReview.quickPromptRomance"),
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setUserRequest(sample)}
+                  className="rounded-full bg-muted/45 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={startCheckupMutation.isPending}
+                onClick={() => startCheckupMutation.mutate()}
+              >
+                {startCheckupMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 size-3.5" />}
+                <span>{startCheckupMutation.isPending ? t("readerStudio.manuscriptReview.startingCheckup") : t("readerStudio.manuscriptReview.startCheckupAction")}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs"
+                disabled={!userRequest.trim() || planMutation.isPending}
+                onClick={() => planMutation.mutate(false)}
+              >
+                {planMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Sparkles className="mr-1.5 size-3.5" />}
+                <span>{planMutation.isPending ? t("readerStudio.manuscriptReview.planning") : t("readerStudio.manuscriptReview.planAction")}</span>
+              </Button>
+            </div>
           </div>
 
           {draftPlan ? (
@@ -461,7 +512,7 @@ export function ManuscriptReviewPanel({
 
           {activeTask ? (
             <div className="space-y-4 rounded-lg bg-muted/25 p-4 text-xs leading-5">
-              {activeTask.pendingManualRecovery && activeTask.pauseReason === "server_restarted" ? (
+              {isManuscriptReviewRestartPaused(activeTask) ? (
                 <div className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-foreground">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
                   <span>{t("readerStudio.manuscriptReview.restartRecoveryNotice")}</span>
@@ -629,6 +680,30 @@ export function ManuscriptReviewPanel({
                                   {t("readerStudio.manuscriptReview.actionDiscuss")}
                                 </Button>
                               ) : null}
+                              {!preview && group.chapterOrders[0] ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={enqueueToSecondDraftMutation.isPending}
+                                  onClick={() => {
+                                    const firstVerified = group.evidences.find((ev) => ev.verified) ?? group.evidences[0];
+                                    enqueueToSecondDraftMutation.mutate({
+                                      taskId: activeTask.id,
+                                      itemKey: group.groupId,
+                                      chapterOrder: firstVerified?.chapterOrder ?? group.chapterOrders[0],
+                                      reason: `${group.title}${t("readerStudio.punctuation.colon")}${group.summary}`,
+                                      targetQuote: firstVerified?.quote ?? null,
+                                      readerFeedback: group.recommendedAction || null,
+                                      affectedChapterOrders: group.chapterOrders,
+                                      impactWarning: group.impact || null,
+                                    });
+                                  }}
+                                >
+                                  {t("readerStudio.handoff.addToRevisionPlan")}
+                                </Button>
+                              ) : null}
                               {onHandoffToBookEdit ? (
                                 <Button
                                   type="button"
@@ -738,6 +813,31 @@ export function ManuscriptReviewPanel({
                                   }}
                                 >
                                   {t("readerStudio.manuscriptReview.actionDiscuss")}
+                                </Button>
+                              ) : null}
+                              {!preview && item.chapterOrders[0] ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={enqueueToSecondDraftMutation.isPending}
+                                  onClick={() => {
+                                    const firstVerified = item.evidences.find((ev) => ev.verified) ?? item.evidences[0];
+                                    enqueueToSecondDraftMutation.mutate({
+                                      taskId: activeTask.id,
+                                      itemKey: item.priorityId,
+                                      chapterOrder: firstVerified?.chapterOrder ?? item.chapterOrders[0],
+                                      priority: item.rank <= 2 ? "p0" : "p1",
+                                      reason: `${item.title}${t("readerStudio.punctuation.colon")}${item.suggestedDirection || item.impact}`,
+                                      targetQuote: firstVerified?.quote ?? null,
+                                      readerFeedback: item.impact || null,
+                                      affectedChapterOrders: item.chapterOrders,
+                                      impactWarning: item.editScope || null,
+                                    });
+                                  }}
+                                >
+                                  {t("readerStudio.handoff.addToRevisionPlan")}
                                 </Button>
                               ) : null}
                               {onHandoffToBookEdit ? (

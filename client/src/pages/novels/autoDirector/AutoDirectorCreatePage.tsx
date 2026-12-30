@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
-import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { createUiMessageError, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   Component,
   useCallback,
@@ -26,6 +26,7 @@ import { getMarketCreativeBrief, retryMarketCreativeBriefFoundation } from "@/ap
 import { createStyleProfileFromBookAnalysis, getStyleProfiles } from "@/api/styleEngine";
 import { generateCreativeCarryoverContract } from "@/api/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
+import { useOneShotSearchParamFlag } from "@/lib/oneShotUrlParams";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { AppDialogContent, Dialog, DialogClose, DialogTrigger } from "@/components/ui/dialog";
@@ -110,6 +111,27 @@ function buildAutoDirectorCreateLink(taskId?: string, marketBriefId?: string): s
     : `/novels/auto-director?${searchParams.toString()}`;
 }
 
+export function buildManualCreateHref(input: {
+  bookAnalysisId?: string;
+  sourceDocumentId?: string;
+  referenceMode?: string;
+  referenceTitle?: string;
+}): string {
+  const searchParams = new URLSearchParams();
+  if (input.bookAnalysisId) searchParams.set("bookAnalysisId", input.bookAnalysisId);
+  if (input.sourceDocumentId) searchParams.set("sourceDocumentId", input.sourceDocumentId);
+  if (input.referenceMode) searchParams.set("referenceMode", input.referenceMode);
+  if (input.referenceTitle) searchParams.set("referenceTitle", input.referenceTitle);
+  const query = searchParams.toString();
+  return query ? `/novels/create?${query}` : "/novels/create";
+}
+
+export function buildMarketRadarHref(marketBriefId?: string): string {
+  return marketBriefId
+    ? `/market-radar?marketBriefId=${encodeURIComponent(marketBriefId)}`
+    : "/market-radar";
+}
+
 function completedThrough(stage: AutoDirectorCreateStageKey): Set<AutoDirectorCreateStageKey> {
   const index = STAGE_ORDER.indexOf(stage);
   return new Set(STAGE_ORDER.slice(0, Math.max(0, index + 1)));
@@ -137,6 +159,7 @@ function AutoDirectorCreatePage() {
   const legacyTaskIdFromQuery = searchParams.get("workflowTaskId")?.trim() ?? "";
   const normalizedTaskId = taskIdFromQuery || legacyTaskIdFromQuery;
   const marketBriefId = searchParams.get("marketBriefId")?.trim() ?? "";
+  const marketRadarHref = buildMarketRadarHref(marketBriefId);
   const referenceMode = searchParams.get("referenceMode") === "continuation" ? "continuation"
     : searchParams.get("referenceMode") === "adaptation" ? "adaptation"
       : "";
@@ -168,7 +191,7 @@ function AutoDirectorCreatePage() {
     createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : normalizeWritingLanguage(getLocale())),
     initialDraft?.basicForm ?? {},
   ));
-  const [referenceStartOpen, setReferenceStartOpen] = useState(searchParams.get("start") === "reference");
+  const [referenceStartOpen, setReferenceStartOpen] = useOneShotSearchParamFlag(searchParams, "start", "reference", { enabled: supportsReference });
   const [carryoverDialogOpen, setCarryoverDialogOpen] = useState(false);
   const [restoredWorkflowTask, setRestoredWorkflowTask] = useState<UnifiedTaskDetail | null>(null);
   const [activeStage, setActiveStage] = useState<AutoDirectorCreateStageKey>(
@@ -191,6 +214,8 @@ function AutoDirectorCreatePage() {
   const carryoverRequestedRef = useRef<string | null>(null);
   const carryoverSelectionRef = useRef<string | null>(null);
   const carryoverGenerationIdRef = useRef(0);
+  const carryoverAbortControllerRef = useRef<AbortController | null>(null);
+  const carryoverMountedRef = useRef(false);
   const pendingGenerateAfterAdoptRef = useRef(false);
   const [carryoverGeneratingKey, setCarryoverGeneratingKey] = useState<string | null>(null);
   const [isCarryoverAdopting, setIsCarryoverAdopting] = useState(false);
@@ -564,6 +589,23 @@ function AutoDirectorCreatePage() {
     setCompletedStages((prev) => new Set([...prev, stage]));
   };
 
+  // Abort in-flight carryover generation on true unmount without aborting StrictMode's replay.
+  useEffect(() => {
+    carryoverMountedRef.current = true;
+    return () => {
+      carryoverMountedRef.current = false;
+      const controller = carryoverAbortControllerRef.current;
+      if (!controller) return;
+      queueMicrotask(() => {
+        if (carryoverMountedRef.current) return;
+        controller.abort();
+        if (carryoverAbortControllerRef.current === controller) {
+          carryoverAbortControllerRef.current = null;
+        }
+      });
+    };
+  }, []);
+
   // Effect-started mutations can lose their observer during StrictMode's subscription replay.
   // Keep this request's lifecycle with its result so completion always unlocks adoption.
   const generateCarryoverContract = useCallback(async (
@@ -575,6 +617,9 @@ function AutoDirectorCreatePage() {
       key: string;
     },
   ) => {
+    carryoverAbortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    carryoverAbortControllerRef.current = abortController;
     const requestId = ++carryoverGenerationIdRef.current;
     const isCurrentRequest = () => carryoverSelectionRef.current === selection.key
       && carryoverGenerationIdRef.current === requestId;
@@ -587,18 +632,23 @@ function AutoDirectorCreatePage() {
         : { kind: "loading" }
     ));
     try {
-      const response = await generateCreativeCarryoverContract({
-        writingLanguage: basicForm.writingLanguage,
-        mode: selection.mode,
-        closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
-        bookAnalysisId: selection.bookAnalysisId,
-        userIdea: selection.userIdea?.trim() || undefined,
-        provider: llm.provider || undefined,
-        model: llm.model || undefined,
-        temperature: llm.temperature,
-      });
+      const response = await generateCreativeCarryoverContract(
+        {
+          writingLanguage: basicForm.writingLanguage,
+          mode: selection.mode,
+          closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
+          bookAnalysisId: selection.bookAnalysisId,
+          userIdea: selection.userIdea?.trim() || undefined,
+          provider: llm.provider || undefined,
+          model: llm.model || undefined,
+          temperature: llm.temperature,
+        },
+        { signal: abortController.signal },
+      );
       if (!response.data) {
-        throw new Error(response.error || uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"}));
+        throw response.error
+          ? new Error(response.error)
+          : createUiMessageError({ key: "novelSetup:presentation.couldNotGenerateTheCreativeCarryoverPlan" });
       }
       if (!isCurrentRequest()) return;
       const result = response.data;
@@ -614,20 +664,31 @@ function AutoDirectorCreatePage() {
         return;
       }
       if (!matchesCreativeCarryoverSource(result.contract, selection.mode, selection.bookAnalysisId)) {
-        setCarryoverPanelState({ kind: "error", message: uiI18n.t("presentation.theCarryoverPlanDoesNotMatchTheSelectedReference", {ns: "novelSetup"}), hasPrevious: Boolean(activeCarryoverContract) });
+        setCarryoverPanelState({
+          kind: "error",
+          error: createUiMessageError({ key: "novelSetup:presentation.theCarryoverPlanDoesNotMatchTheSelectedReference" }),
+          hasPrevious: Boolean(activeCarryoverContract),
+        });
         return;
       }
       setCarryoverContract(result.contract);
       setCarryoverPanelState({ kind: "ready", contract: result.contract, coverageWarning: result.coverageWarning });
     } catch (error) {
-      if (!isCurrentRequest()) return;
-      const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"});
+      const isCanceled = abortController.signal.aborted
+        || (error instanceof Error && (error.name === "AbortError" || error.name === "CanceledError"))
+        || Boolean(error && typeof error === "object" && (error as { code?: unknown }).code === "ERR_CANCELED");
+      if (isCanceled || !isCurrentRequest()) return;
       setCarryoverPanelState({
         kind: "error",
-        message,
+        error: error instanceof Error
+          ? error
+          : createUiMessageError({ key: "novelSetup:presentation.couldNotGenerateTheCreativeCarryoverPlan" }),
         hasPrevious: Boolean(activeCarryoverContract),
       });
     } finally {
+      if (carryoverAbortControllerRef.current === abortController) {
+        carryoverAbortControllerRef.current = null;
+      }
       if (isCurrentRequest()) setCarryoverGeneratingKey(null);
     }
   }, [activeCarryoverContract, basicForm.writingLanguage, llm.model, llm.provider, llm.temperature]);
@@ -635,6 +696,8 @@ function AutoDirectorCreatePage() {
   useEffect(() => {
     if (!showCarryoverPanel || !resolvedCarryoverMode || !resolvedCarryoverAnalysisId) {
       carryoverSelectionRef.current = null;
+      carryoverAbortControllerRef.current?.abort();
+      carryoverAbortControllerRef.current = null;
       return;
     }
     const closenessKey = resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default";
@@ -646,6 +709,8 @@ function AutoDirectorCreatePage() {
     const contractMatchesCloseness = resolvedCarryoverMode !== "adaptation"
       || (activeCarryoverContract?.closenessMode ?? "same_genre_skeleton") === adaptationCloseness;
     if (activeCarryoverContract && contractMatchesCloseness) {
+      carryoverAbortControllerRef.current?.abort();
+      carryoverAbortControllerRef.current = null;
       carryoverRequestedRef.current = requestKey;
       setCarryoverPanelState({ kind: "ready", contract: activeCarryoverContract });
       return;
@@ -791,6 +856,31 @@ function AutoDirectorCreatePage() {
     </div>
   ) : null;
 
+  const buildOpeningChatHref = (options?: { inspire?: boolean }) => {
+    const params = new URLSearchParams();
+    params.set("writingLanguage", basicForm.writingLanguage);
+    if (options?.inspire) {
+      params.set("inspire", "1");
+    }
+    if (selectedGenre?.path) {
+      params.set("genreLabel", selectedGenre.path);
+    }
+    if (selectedStoryMode?.path) {
+      params.set("storyModeLabel", selectedStoryMode.path);
+    }
+    if (marketBriefId) {
+      params.set("marketBriefId", marketBriefId);
+    }
+    if (resolvedCarryoverAnalysisId) {
+      params.set("referenceBookAnalysisId", resolvedCarryoverAnalysisId);
+    }
+    const trimmedIdea = controller.idea.trim();
+    if (options?.inspire && trimmedIdea) {
+      params.set("currentIdea", trimmedIdea.slice(0, 300));
+    }
+    return `/novels/opening-chat?${params.toString()}`;
+  };
+
   const renderStage = () => {
     if (activeStage === "idea") {
       return (
@@ -803,9 +893,8 @@ function AutoDirectorCreatePage() {
           }}
           idea={controller.idea}
           onIdeaChange={controller.setIdea}
-          ideaInspirations={controller.ideaInspirations}
-          isGeneratingIdeaInspirations={controller.isGeneratingIdeaInspirations}
-          onGenerateIdeaInspirations={controller.generateIdeaInspirations}
+          openingChatHref={buildOpeningChatHref()}
+          onOpenIdeaInspirations={() => navigate(buildOpeningChatHref({ inspire: true }))}
           ideaConstellationOptions={controller.ideaConstellationOptions}
           isGeneratingIdeaConstellationOptions={controller.isGeneratingIdeaConstellationOptions}
           isComposingIdeaConstellation={controller.isComposingIdeaConstellation}
@@ -924,8 +1013,18 @@ function AutoDirectorCreatePage() {
     && controller.batches.length > 0
     && !(isProductionExperienceChoicePending(controller.directorTask) && controller.directorTask?.resumeTarget?.novelId);
 
+  const isIdeaFlexLayout = activeStage === "idea" && !showCandidateWorkspace;
+
   const creationContent = (
-    <div className={`mx-auto space-y-4 px-3 py-4 sm:px-4 ${showCandidateWorkspace ? "w-full lg:pl-0" : "max-w-6xl lg:px-0"}`}>
+    <div
+      className={`mx-auto w-full px-3 sm:px-4 ${
+        showCandidateWorkspace
+          ? "space-y-4 py-4 lg:pl-0"
+          : isIdeaFlexLayout
+            ? "flex max-w-6xl flex-1 flex-col gap-4 py-0 lg:px-0"
+            : "max-w-6xl space-y-4 py-4 lg:px-0"
+      }`}
+    >
       {supportsReference && <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />}
       {showCarryoverPanel ? (
         <AppDialogContent
@@ -1009,7 +1108,12 @@ function AutoDirectorCreatePage() {
               </div>
             ) : null}
             <Button type="button" size="sm" variant="ghost" asChild>
-              <Link to="/novels/create">{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
+              <Link to={buildManualCreateHref({
+                bookAnalysisId: resolvedCarryoverAnalysisId,
+                sourceDocumentId: referenceDocumentId || basicForm.sourceKnowledgeDocumentId,
+                referenceMode: resolvedCarryoverMode,
+                referenceTitle: referenceTitle || activeCarryoverContract?.documentTitle || "",
+              })}>{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
         </div>
@@ -1059,7 +1163,7 @@ function AutoDirectorCreatePage() {
               </p>
             </div>
             <Button type="button" variant="ghost" size="sm" className="shrink-0" asChild>
-              <Link to="/market-radar">{uiI18n.t("adjustRadarSignals", {ns: "novelSetup"})}</Link>
+              <Link to={marketRadarHref}>{uiI18n.t("adjustRadarSignals", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
 
@@ -1140,11 +1244,11 @@ function AutoDirectorCreatePage() {
           ) : null}
         </section>
       ) : supportsReference && activeStage === "idea" && !showCarryoverPanel ? (
-        <div className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 rounded-xl border border-border/60 bg-card/75 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-muted-foreground">{uiI18n.t("startFromReferenceHint", {ns: "novelSetup"})}</span>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => setReferenceStartOpen(true)}>{uiI18n.t("writeFromBook", {ns: "novelSetup"})}</Button>
-            <Button type="button" variant="outline" size="sm" asChild><Link to="/market-radar">{uiI18n.t("referenceTrendingGenres", {ns: "novelSetup"})}</Link></Button>
+            <Button type="button" variant="outline" size="sm" asChild><Link to={marketRadarHref}>{uiI18n.t("referenceTrendingGenres", {ns: "novelSetup"})}</Link></Button>
           </div>
         </div>
       ) : null}
@@ -1152,6 +1256,7 @@ function AutoDirectorCreatePage() {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeStage}
+          className={isIdeaFlexLayout ? "flex flex-1 flex-col" : undefined}
           initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}

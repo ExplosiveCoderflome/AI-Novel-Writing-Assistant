@@ -1,7 +1,8 @@
 import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
-import { Navigate, useRoutes } from "react-router-dom";
+import { Navigate, useLocation, useRoutes } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
+import { SettingsLayout } from "@/pages/settings/components/SettingsShell";
 import { featureFlags } from "@/config/featureFlags";
 
 const Home = lazy(() => import("@/pages/Home"));
@@ -53,6 +54,46 @@ const OutlineListPage = lazy(() => import("@/pages/outlines/OutlineListPage"));
 const OutlineWorkspacePage = lazy(() => import("@/pages/outlines/OutlineWorkspacePage"));
 const OutlineOpenBookPage = lazy(() => import("@/pages/outlines/openBook/OutlineOpenBookPage"));
 
+export function buildPreservedRedirectTarget(
+  to: string,
+  location: { search?: string; hash?: string },
+): string {
+  const hashIndex = to.indexOf("#");
+  const rawIncomingHash = location.hash ?? "";
+  const incomingHash = rawIncomingHash
+    ? (rawIncomingHash.startsWith("#") ? rawIncomingHash : `#${rawIncomingHash}`)
+    : "";
+  const hash = hashIndex >= 0 ? to.slice(hashIndex) : incomingHash;
+  const withoutHash = hashIndex >= 0 ? to.slice(0, hashIndex) : to;
+  const queryIndex = withoutHash.indexOf("?");
+  const pathname = queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+  const targetSearch = queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : "";
+  const incomingSearch = (location.search ?? "").replace(/^\?/, "");
+  let search = "";
+  if (targetSearch && incomingSearch) {
+    const merged = new URLSearchParams(targetSearch);
+    for (const [key, value] of new URLSearchParams(incomingSearch)) merged.append(key, value);
+    const serialized = merged.toString();
+    search = serialized ? `?${serialized}` : "";
+  } else if (targetSearch) {
+    search = `?${targetSearch}`;
+  } else if (incomingSearch) {
+    search = `?${incomingSearch}`;
+  }
+  return `${pathname}${search}${hash}`;
+}
+
+function PreserveSearchRedirect({ to }: { to: string }) {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={buildPreservedRedirectTarget(to, location)}
+      replace
+      {...(location.state != null ? { state: location.state } : {})}
+    />
+  );
+}
+
 const routes: RouteObject[] = [
   {
     path: "/",
@@ -84,26 +125,32 @@ const routes: RouteObject[] = [
       { path: "comic/projects/:id", element: <ComicProjectPage /> },
       { path: "creative-hub", element: <CreativeHubPage /> },
       { path: "chat-legacy", element: <ChatPage /> },
-      { path: "chat", element: <Navigate to="/novels/opening-chat" replace /> },
+      { path: "chat", element: <PreserveSearchRedirect to="/novels/opening-chat" /> },
       { path: "book-analysis", element: <BookAnalysisPage /> },
       { path: "market-radar", element: <MarketRadarPage /> },
       { path: "tasks", element: <TaskCenterPage /> },
       { path: "auto-director/follow-ups", element: <AutoDirectorFollowUpCenterPage /> },
-      { path: "auto-director/follow-up-center", element: <Navigate to="/auto-director/follow-ups" replace /> },
-      { path: "auto-director/followup-center", element: <Navigate to="/auto-director/follow-ups" replace /> },
+      { path: "auto-director/follow-up-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
+      { path: "auto-director/followup-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "genres", element: <GenreManagementPage /> },
       { path: "story-modes", element: <StoryModeManagementPage /> },
       { path: "titles", element: <TitleStudioPage /> },
       { path: "prompt-workbench", element: <PromptWorkbenchPage /> },
       { path: "anti-ai-rules", element: <AntiAiRulesPage /> },
-      { path: "settings/model-routes", element: <ModelRoutesSettingsPage /> },
-      { path: "settings/models", element: <ModelsSettingsPage /> },
-      { path: "settings/director", element: <DirectorSettingsPage /> },
-      { path: "settings/knowledge", element: <KnowledgeSettingsPage /> },
-      { path: "settings/maintenance", element: <MaintenanceSettingsPage /> },
-      { path: "settings/appearance", element: <AppearanceSettingsPage /> },
-      { path: "settings", element: <SettingsOverviewPage /> },
+      {
+        path: "settings",
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <SettingsOverviewPage /> },
+          { path: "model-routes", element: <ModelRoutesSettingsPage /> },
+          { path: "models", element: <ModelsSettingsPage /> },
+          { path: "director", element: <DirectorSettingsPage /> },
+          { path: "knowledge", element: <KnowledgeSettingsPage /> },
+          { path: "maintenance", element: <MaintenanceSettingsPage /> },
+          { path: "appearance", element: <AppearanceSettingsPage /> },
+        ],
+      },
       { path: "worlds", element: <WorldList /> },
       {
         path: "worlds/generator",
@@ -114,7 +161,7 @@ const routes: RouteObject[] = [
         element: featureFlags.worldWizardEnabled ? <WorldWorkspace /> : <Navigate to="/worlds" replace />,
       },
       { path: "style-engine", element: <WritingFormulaPage /> },
-      { path: "writing-formula", element: <Navigate to="/style-engine" replace /> },
+      { path: "writing-formula", element: <PreserveSearchRedirect to="/style-engine" /> },
       { path: "base-characters", element: <CharacterLibrary /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],

@@ -48,6 +48,7 @@ const {
   styleGenerationPrompt,
   styleProfileExtractionPrompt,
   styleProfileFromBookAnalysisPrompt,
+  styleProfileFromBriefPrompt,
 } = require("../dist/prompting/prompts/style/style.prompts.js");
 const {
   chapterWriterPrompt,
@@ -173,7 +174,7 @@ test("prompt registry exposes versioned planning assets", () => {
     "novel.volume.skeleton@v6",
     "title.generation@v3",
     "audit.chapter.full@v3",
-    "bookAnalysis.source.note@v1",
+    "bookAnalysis.source.note@v2",
     "character.base.skeleton@v1",
     "novel.continuation.rewrite_similarity@v1",
     "novel.draft_optimize.selection@v1",
@@ -193,6 +194,7 @@ test("prompt registry exposes versioned planning assets", () => {
     promptKey(styleRewritePrompt),
     promptKey(styleProfileExtractionPrompt),
     promptKey(styleProfileFromBookAnalysisPrompt),
+    promptKey(styleProfileFromBriefPrompt),
     "style.recommendation@v1",
     "novel.review.chapter@v3",
     promptKey(chapterWriterPrompt),
@@ -457,6 +459,7 @@ test("prompt registry resolves style prompts by their declared asset versions", 
     styleRewritePrompt,
     styleProfileExtractionPrompt,
     styleProfileFromBookAnalysisPrompt,
+    styleProfileFromBriefPrompt,
   ]) {
     assert.equal(getRegisteredPromptAsset(asset.id, asset.version), asset);
   }

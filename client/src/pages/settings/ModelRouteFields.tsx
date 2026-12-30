@@ -11,6 +11,7 @@ import {
   getProviderConfig,
   getProviderDisplayName,
   getStructuredResponseFormatOptions,
+  resolveEffectiveRouteProtocol,
   type RouteDraft,
 } from "./modelRoutes.utils";
 import type {
@@ -53,7 +54,13 @@ export default function ModelRouteFields({
 }: ModelRouteFieldsProps) {
   useUiTranslation("settingsPages");
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
-  const supportsRouteReasoningEffort = draft.requestProtocol !== "anthropic"
+  const providerConfig = getProviderConfig(providerConfigs, draft.provider);
+  const effectiveProtocol = resolveEffectiveRouteProtocol(draft.requestProtocol, providerConfig, draft.provider);
+  const structuredFormatOptions = getStructuredResponseFormatOptions(effectiveProtocol);
+  const displayedStructuredResponseFormat = structuredFormatOptions.includes(draft.structuredResponseFormat)
+    ? draft.structuredResponseFormat
+    : structuredFormatOptions[0];
+  const supportsRouteReasoningEffort = effectiveProtocol !== "anthropic"
     && draft.provider !== "anthropic"
     && draft.provider !== "ollama";
 
@@ -65,11 +72,24 @@ export default function ModelRouteFields({
           value={draft.provider}
           disabled={disabled}
           onValueChange={(value) => {
-            const nextModel = getPreferredModel(getProviderConfig(providerConfigs, value));
+            const nextProviderConfig = getProviderConfig(providerConfigs, value);
+            const nextModel = getPreferredModel(nextProviderConfig);
+            const nextEffectiveProtocol = resolveEffectiveRouteProtocol(
+              draft.requestProtocol,
+              nextProviderConfig,
+              value,
+            );
             onPatch({
               provider: value,
               model: nextModel || draft.model,
-              ...(value === "deepseek" && draft.reasoningEffort === "medium" ? { reasoningEffort: "high" } : {}),
+              ...(nextEffectiveProtocol === "anthropic"
+                ? {
+                  structuredResponseFormat: "prompt_json" as ModelRouteStructuredResponseFormat,
+                  reasoningEffort: "",
+                }
+                : value === "deepseek" && draft.reasoningEffort === "medium"
+                  ? { reasoningEffort: "high" }
+                  : {}),
             });
           }}
         >
@@ -136,7 +156,7 @@ export default function ModelRouteFields({
         <p className="text-xs text-muted-foreground">
           {maxTokensHelpText
             ? maxTokensHelpText
-            : useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
+            : useProviderDefaultOutputLimit && effectiveProtocol !== "anthropic"
               ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
               : <UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{ value1: formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS) }} />}
         </p>
@@ -150,9 +170,14 @@ export default function ModelRouteFields({
             disabled={disabled}
             onValueChange={(value) => {
               const nextProtocol = value as ModelRouteRequestProtocol;
+              const nextEffectiveProtocol = resolveEffectiveRouteProtocol(
+                nextProtocol,
+                providerConfig,
+                draft.provider,
+              );
               onPatch({
                 requestProtocol: nextProtocol,
-                ...(nextProtocol === "anthropic"
+                ...(nextEffectiveProtocol === "anthropic"
                   ? {
                     structuredResponseFormat: "prompt_json" as ModelRouteStructuredResponseFormat,
                     reasoningEffort: "",
@@ -178,7 +203,7 @@ export default function ModelRouteFields({
         <div className="space-y-1">
           <div className="text-xs text-muted-foreground">{uiI18n.t("structuredFormat", {ns: "settingsPages"})}</div>
           <Select
-            value={draft.structuredResponseFormat}
+            value={displayedStructuredResponseFormat}
             disabled={disabled}
             onValueChange={(value) => onPatch({
               structuredResponseFormat: value as ModelRouteStructuredResponseFormat,
@@ -188,7 +213,7 @@ export default function ModelRouteFields({
               <SelectValue placeholder={uiI18n.t("automatic", {ns: "settingsPages"})} />
             </SelectTrigger>
             <SelectContent>
-              {getStructuredResponseFormatOptions(draft.requestProtocol).map((format) => (
+              {structuredFormatOptions.map((format) => (
                 <SelectItem key={format} value={format}>
                   {format === "auto" ? uiI18n.t("automatic", {ns: "settingsPages"}) : format === "tool_calling" ? uiI18n.t("toolCalling", {ns: "settingsPages"}) : format}
                 </SelectItem>

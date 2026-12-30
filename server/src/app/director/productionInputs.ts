@@ -7,7 +7,7 @@ import {
   type RunContract,
 } from "../../modules/director";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
-import { readNovelManualFoundationBrief } from "../../services/novel/director/foundationBrief";
+import { readNovelManualFoundationBrief } from "../../services/novel/director/state/foundationBrief";
 import type { DirectorBookContractPromptInput } from "../../prompting/prompts/novel/directorPlanning.prompts";
 import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";

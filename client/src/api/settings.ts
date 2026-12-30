@@ -23,6 +23,8 @@ import type {
   EffectiveModelRoute,
   ModelRouteCompatibilityCheckResult,
   ModelRouteConfig,
+  ModelRoutePreset,
+  ModelRoutePresetStructuredFallback,
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
   ModelRouteTaskType,
@@ -100,6 +102,7 @@ export interface APIKeyStatus {
   defaultImageModel: string | null;
   defaultBaseURL: string;
   requiresApiKey: boolean;
+  hasApiKey?: boolean;
   isConfigured: boolean;
   isActive: boolean;
   reasoningEnabled: boolean;
@@ -233,17 +236,23 @@ export interface ModelRouteConnectivityStatus {
   ok: boolean;
   latency: number | null;
   error: string | null;
+  errorUiMessage?: UiMessage | null;
   requestProtocol: ModelRouteRequestProtocol | null;
+  recommendedProtocol?: ProviderRequestProtocol | null;
+  protocolMismatch?: boolean;
+  configuredProtocolError?: string | null;
   plain: {
     ok: boolean;
     latency: number | null;
     error: string | null;
+    errorUiMessage?: UiMessage | null;
     requestProtocol: ModelRouteRequestProtocol | null;
   } | null;
   structured: {
     ok: boolean;
     latency: number | null;
     error: string | null;
+    errorUiMessage?: UiMessage | null;
     requestProtocol: ModelRouteRequestProtocol | null;
     strategy: string | null;
     reasoningForcedOff: boolean;
@@ -551,9 +560,11 @@ export async function previewCustomProviderModels(payload: {
   key?: string;
   baseURL: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
 }) {
   const { data } = await apiClient.post<
     ApiResponse<{
+      resolvedBaseURL?: string;
       models: string[];
       defaultModel: string;
     }>
@@ -570,6 +581,7 @@ export async function refreshProviderModelList(provider: LLMProvider) {
   const { data } = await apiClient.post<
     ApiResponse<{
       provider: string;
+      resolvedBaseURL?: string;
       models: string[];
       currentModel: string;
     }>
@@ -631,6 +643,40 @@ export async function saveModelRoute(payload: Omit<ModelRouteConfig, "temperatur
 
 export async function saveModelRoutes(payload: { routes: Array<Omit<ModelRouteConfig, "temperature"> & { temperature?: number }> }) {
   const { data } = await apiClient.put<ApiResponse<null>>("/llm/model-routes/batch", payload);
+  return data;
+}
+
+export interface SaveModelRoutePresetPayload {
+  id?: string;
+  name: string;
+  description?: string;
+  routes: Array<Omit<ModelRouteConfig, "temperature"> & { temperature?: number }>;
+  structuredFallback?: ModelRoutePresetStructuredFallback | null;
+  useProviderDefaultOutputLimit?: boolean;
+}
+
+export async function getModelRoutePresets() {
+  const { data } = await apiClient.get<ApiResponse<ModelRoutePreset[]>>("/llm/model-routes/presets");
+  return data;
+}
+
+export async function saveModelRoutePreset(payload: SaveModelRoutePresetPayload) {
+  const { data } = await apiClient.post<ApiResponse<ModelRoutePreset>>("/llm/model-routes/presets", payload);
+  return data;
+}
+
+export async function applyModelRoutePreset(id: string, payload?: { includeStructuredFallback?: boolean }) {
+  const { data } = await apiClient.post<ApiResponse<{ preset: ModelRoutePreset; appliedCount: number }>>(
+    `/llm/model-routes/presets/${encodeURIComponent(id)}/apply`,
+    payload ?? {},
+  );
+  return data;
+}
+
+export async function deleteModelRoutePreset(id: string) {
+  const { data } = await apiClient.delete<ApiResponse<{ deleted: boolean }>>(
+    `/llm/model-routes/presets/${encodeURIComponent(id)}`,
+  );
   return data;
 }
 
@@ -730,15 +776,24 @@ export async function testLLMConnection(payload: {
       success: boolean;
       model: string;
       latency: number | null;
+      requestProtocol?: ModelRouteRequestProtocol | null;
+      testedProtocol?: ModelRouteRequestProtocol | null;
+      recommendedProtocol?: ProviderRequestProtocol | null;
+      protocolMismatch?: boolean;
+      configuredProtocolError?: string | null;
       plain: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        errorUiMessage?: UiMessage | null;
+        requestProtocol?: ModelRouteRequestProtocol | null;
       } | null;
       structured: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        errorUiMessage?: UiMessage | null;
+        requestProtocol?: ModelRouteRequestProtocol | null;
         strategy: string | null;
         reasoningForcedOff: boolean;
         fallbackAvailable: boolean;

@@ -16,6 +16,7 @@ import {
   saveAssistantRetentionPolicy,
   updateAssistantSession,
 } from "@/api/assistantSessions";
+import SelectControl from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -246,15 +247,15 @@ export function AssistantSessionBar({
   return (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
-        <select
+        <SelectControl
           aria-label={uiI18n.t("sessionSwitcherAria", { ns: "agentConversation" })}
           value={hasActiveInList ? activeSessionId : activeSessionId}
           onChange={(event) => {
             if (event.target.value) onSelectSession(event.target.value);
           }}
           className={compact
-            ? "h-7 max-w-[160px] rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
-            : "h-8 max-w-[200px] rounded-md border border-input bg-background px-2.5 text-xs text-foreground"}
+            ? "h-7 w-[156px] rounded-md border border-input bg-background px-2 text-[11px] text-foreground"
+            : "h-8 w-[188px] rounded-md border border-input bg-background px-2.5 text-xs text-foreground"}
         >
           {!hasActiveInList ? (
             <option value={activeSessionId}>
@@ -268,7 +269,7 @@ export function AssistantSessionBar({
               {resolveSessionDisplayTitle(item)} ({uiI18n.t("sessionTurnCount", { ns: "agentConversation", count: item.turnCount })})
             </option>
           ))}
-        </select>
+        </SelectControl>
 
         <Button
           type="button"

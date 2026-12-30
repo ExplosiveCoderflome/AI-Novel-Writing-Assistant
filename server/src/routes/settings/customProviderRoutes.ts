@@ -2,6 +2,7 @@ import { deleteProviderCapabilities, probeIfEnabled, setAutoProbe } from "../../
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
+  isLikelyAnthropicBaseUrl,
   PROVIDER_AUTH_MODES,
   PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
@@ -14,7 +15,7 @@ import { reloadProviderSecretCache } from "../../llm/factory";
 import { deleteEmbeddingConnection } from "../../services/settings/RagEmbeddingConnection";
 import { assertProviderUnused } from "../../services/settings/ProviderReferences";
 import { evictSharedLimiters } from "../../llm/requestLimiter";
-import { refreshProviderModels, serializeModelList } from "../../llm/modelCatalog";
+import { ModelFetchError, refreshProviderModels, serializeModelList } from "../../llm/modelCatalog";
 import {
   isDeepSeekThinkingModeProvider,
   normalizeOptionalReasoningEffort,
@@ -32,6 +33,7 @@ import {
 import {
   deleteProviderExplicitReasoningEffort,
   deleteProviderRequestProtocol,
+  resolveDefaultProviderProtocol,
   saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../../services/settings/ProviderProtocolSettingsService";
@@ -64,6 +66,7 @@ const customProviderModelsSchema = z.object({
   key: z.string().trim().optional(),
   baseURL: z.string().trim().url("API URL 格式不正确。"),
   authMode: z.enum(PROVIDER_AUTH_MODES).optional(),
+  requestProtocol: z.enum(PROVIDER_REQUEST_PROTOCOLS).optional(),
 });
 
 type APIKeyRecordLike = {
@@ -101,10 +104,6 @@ function getFallbackModels(currentModel?: string): string[] {
   return Array.from(new Set([currentModel ?? ""].filter(Boolean)));
 }
 
-function isModelFetchError(error: Error): boolean {
-  return /failed|empty|失败|为空/i.test(error.message);
-}
-
 export function registerCustomProviderRoutes(router: Router): void {
   router.post(
     "/custom-providers/models",
@@ -115,27 +114,32 @@ export function registerCustomProviderRoutes(router: Router): void {
         if (body.authMode === "x-api-key" && !normalizeOptionalText(body.key)) {
           throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
         }
-        const models = await refreshProviderModels(
+        const { models, resolvedBaseURL } = await refreshProviderModels(
           "custom_preview",
           normalizeOptionalText(body.key),
           body.baseURL.trim(),
           body.authMode,
+          body.requestProtocol ?? (isLikelyAnthropicBaseUrl(body.baseURL) ? "anthropic" : undefined),
         );
         res.status(200).json({
           success: true,
           data: {
             models,
+            resolvedBaseURL,
             defaultModel: models[0] ?? "",
           },
           message: `已获取 ${models.length} 个模型。`,
           uiMessage: { key: "settingsPages:modelManagement.previewModels", params: { count: models.length } },
         } satisfies ApiResponse<{
           models: string[];
+          resolvedBaseURL: string;
           defaultModel: string;
         }>);
       } catch (error) {
-        if (error instanceof Error && isModelFetchError(error)) {
-          next(new AppError(error.message, 400));
+        if (error instanceof ModelFetchError) {
+          next(new AppError(error.message, 400, {
+            uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
+          }));
           return;
         }
         next(error);
@@ -151,7 +155,7 @@ export function registerCustomProviderRoutes(router: Router): void {
         const body = req.body as z.infer<typeof createCustomProviderSchema>;
         const provider = await ensureUniqueCustomProviderId(body.name);
         const apiKey = normalizeOptionalText(body.key);
-        const baseURL = body.baseURL.trim();
+        let baseURL = body.baseURL.trim();
         const authMode = body.authMode ?? "bearer";
         if (authMode === "x-api-key" && !apiKey) {
           throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
@@ -162,22 +166,28 @@ export function registerCustomProviderRoutes(router: Router): void {
         let messageKey = "settingsPages:modelManagement.created";
 
         try {
-          models = await refreshProviderModels(provider, apiKey, baseURL, authMode);
+          const catalog = await refreshProviderModels(
+            provider,
+            apiKey,
+            baseURL,
+            authMode,
+            body.requestProtocol ?? (isLikelyAnthropicBaseUrl(baseURL) ? "anthropic" : undefined),
+          );
+          models = catalog.models;
+          baseURL = catalog.resolvedBaseURL;
           model = model ?? models[0];
         } catch (error) {
+          if (!(error instanceof ModelFetchError)) throw error;
           if (!model) {
-            const detail = error instanceof Error ? `：${error.message}` : "。";
-            throw new AppError(`未能获取模型列表，请检查 API URL，或手动填写一个默认模型${detail}`, 400, {
-              uiMessage: error instanceof Error
-                ? { key: "settingsPages:modelManagement.modelFetchDetail", params: { error: error.message } }
-                : { key: "settingsPages:modelManagement.modelFetchHint" },
+            throw new AppError("未能获取模型列表，请检查 API URL，或手动填写一个默认模型。", 400, {
+              uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
             });
           }
           message = "自定义厂商已创建，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";
           messageKey = "settingsPages:modelManagement.createdWithoutModels";
         }
 
-        const requestProtocol: ProviderRequestProtocol = body.requestProtocol ?? "openai_compatible";
+        const requestProtocol: ProviderRequestProtocol = body.requestProtocol ?? resolveDefaultProviderProtocol(provider, baseURL);
         const initialReasoningEffort = normalizeOptionalReasoningEffort(body.reasoningEffort);
         const data = await secretStore.createProvider(provider, {
           displayName: body.name.trim(),

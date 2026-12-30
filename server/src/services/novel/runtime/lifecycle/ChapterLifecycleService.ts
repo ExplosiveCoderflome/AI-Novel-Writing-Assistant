@@ -84,6 +84,8 @@ export interface MarkChapterStatusOptions {
   expectedCurrentStatus?: OperationalChapterStatus | OperationalChapterStatus[];
   /** Only allow updating when the chapter's current DB content hash still matches. */
   expectedContentHash?: string | null;
+  /** For recovery only, derive either pending state from the same row as the conditional update. */
+  recoverFromCurrentContent?: boolean;
   /**
    * When true and transitioning to `pending_generation` (e.g. abort/failure recovery),
    * re-checks current DB prose inside the transaction and upgrades to `pending_review`
@@ -219,6 +221,7 @@ export class ChapterLifecycleService {
     );
     const hasCondition = options?.expectedCurrentStatus !== undefined
       || (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
+      || Boolean(options?.recoverFromCurrentContent)
       || Boolean(options?.preserveUsableContentAsReview);
     const allowedStatuses = options?.expectedCurrentStatus === undefined
       ? null
@@ -265,13 +268,15 @@ export class ChapterLifecycleService {
             }
           }
           await options?.assertExecutionOwnership?.();
-          const effectiveStatus: OperationalChapterStatus = (
-            options?.preserveUsableContentAsReview
-            && chapterStatus === "pending_generation"
-            && Boolean(current.content?.trim())
-          )
-            ? "pending_review"
-            : chapterStatus;
+          const effectiveStatus: OperationalChapterStatus = options?.recoverFromCurrentContent
+            ? (current.content?.trim() ? "pending_review" : "pending_generation")
+            : (
+                options?.preserveUsableContentAsReview
+                && chapterStatus === "pending_generation"
+                && Boolean(current.content?.trim())
+              )
+              ? "pending_review"
+              : chapterStatus;
           const updated = await tx.chapter.updateMany({
             where: {
               id: chapterId,
@@ -302,22 +307,26 @@ export class ChapterLifecycleService {
     options?: {
       expectedContentHash?: string | null;
       assertExecutionOwnership?: () => Promise<void>;
+      runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
     },
   ): Promise<void> {
+    const runAttempt = <T>(operation: () => Promise<T>): Promise<T> => (
+      options?.runSerializedWrite ? options.runSerializedWrite(operation) : operation()
+    );
     const hasFence = (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
       || Boolean(options?.assertExecutionOwnership);
     if (!hasFence) {
       await withSqliteRetry(
-        () => prisma.chapter.update({
+        () => runAttempt(() => prisma.chapter.update({
           where: { id: chapterId },
           data: mergeChapterPatchForGenerationStateBump({}, generationState),
-        }),
+        })),
         { label: "chapterLifecycle.markGenerationState" },
       );
       return;
     }
     await withSqliteRetry(
-      () => prisma.$transaction(async (tx) => {
+      () => runAttempt(() => prisma.$transaction(async (tx) => {
         await options?.assertExecutionOwnership?.();
         const current = await tx.chapter.findUnique({
           where: { id: chapterId },
@@ -349,7 +358,7 @@ export class ChapterLifecycleService {
             "章节并发更新冲突，已放弃推进章节状态。",
           );
         }
-      }),
+      })),
       { label: "chapterLifecycle.markGenerationState" },
     );
   }

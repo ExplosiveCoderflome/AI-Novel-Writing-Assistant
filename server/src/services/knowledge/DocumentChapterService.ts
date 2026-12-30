@@ -28,6 +28,7 @@ import {
 import {
   BOOK_ANALYSIS_ENTRYPOINTS,
   BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
   estimateBookAnalysisCallReservationTokens,
   isBookAnalysisRequestAborted,
   runBookAnalysisTrackedScope,
@@ -585,18 +586,32 @@ export class DocumentChapterService {
       promptInput: {
         content: normalizedContent,
       },
-      options: {
-        ...(options.provider ? { provider: options.provider } : {}),
-        ...(options.model ? { model: options.model } : {}),
-        temperature: 0.1,
-        maxTokens: 1600,
-        timeoutMs,
-        signal: options.signal,
-        stage: isBookAnalysisScoped ? BOOK_ANALYSIS_STAGES.helperChapterSplit : KNOWLEDGE_CHAPTER_SPLIT_STAGE,
-        entrypoint: isBookAnalysisScoped ? BOOK_ANALYSIS_ENTRYPOINTS.chapterSplit : KNOWLEDGE_CHAPTER_SPLIT_ENTRYPOINT,
-        taskId: isBookAnalysisScoped ? options.analysisId! : options.documentVersionId,
-        itemKey: options.documentVersionId,
-      },
+      options: isBookAnalysisScoped
+        ? buildBookAnalysisPromptOptions({
+          ...(options.provider ? { provider: options.provider } : {}),
+          ...(options.model ? { model: options.model } : {}),
+          temperature: 0.1,
+          maxTokens: 1600,
+          timeoutKind: "helper",
+          timeoutMs,
+          signal: options.signal,
+          stage: BOOK_ANALYSIS_STAGES.helperChapterSplit,
+          entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.chapterSplit,
+          taskId: options.analysisId!,
+          itemKey: options.documentVersionId,
+        })
+        : {
+          ...(options.provider ? { provider: options.provider } : {}),
+          ...(options.model ? { model: options.model } : {}),
+          temperature: 0.1,
+          maxTokens: 1600,
+          timeoutMs,
+          signal: options.signal,
+          stage: KNOWLEDGE_CHAPTER_SPLIT_STAGE,
+          entrypoint: KNOWLEDGE_CHAPTER_SPLIT_ENTRYPOINT,
+          taskId: options.documentVersionId,
+          itemKey: options.documentVersionId,
+        },
     });
 
     try {

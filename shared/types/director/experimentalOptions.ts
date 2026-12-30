@@ -31,6 +31,8 @@ export interface DirectorAdaptiveWindowDecisionSnapshot {
   replayFingerprint: string;
   rationale: string;
   rationaleCode?: "standard_fallback";
+  actualBehaviorNote?: string;
+  deferredWork?: string[];
 }
 
 export interface DirectorAdaptiveWindowSnapshot {

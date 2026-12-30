@@ -7,6 +7,7 @@ import {
   AUTHOR_PREFERENCE_SCOPES,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import {
+  REVISION_ISSUE_SOURCES,
   SECOND_DRAFT_PASS_TYPES,
   SECOND_DRAFT_PROPOSAL_STATUSES,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
@@ -24,12 +25,14 @@ import {
 } from "../../../../services/novel/personalization";
 import {
   applySecondDraftProposals,
+  enqueueRevisionIssueIntoSecondDraftSession,
   generateAiSafeChapterRewrite,
   generateSecondDraftPlan,
   getSecondDraftSessionView,
   previewSafeChapterRewriteWithImpact,
   undoSecondDraftReceipt,
   updateSecondDraftPendingSession,
+  verifySecondDraftIssueSemantically,
 } from "../../../../services/novel/editing";
 import {
   exploreIsolatedStoryBranches,
@@ -49,6 +52,17 @@ const chapterTargetParamsSchema = z.object({
   chapterId: z.string().trim().min(1),
 });
 
+const issueTargetParamsSchema = z.object({
+  id: z.string().trim().min(1),
+  proposalId: z.string().trim().min(1),
+});
+
+const verifyIssueBodySchema = z.object({
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+  forceRefresh: z.boolean().optional(),
+});
+
 const readerColdReadBodySchema = z.object({
   fromChapterOrder: z.number().int().min(1).optional(),
   toChapterOrder: z.number().int().min(1),
@@ -65,6 +79,9 @@ const readerColdReadBodySchema = z.object({
 }).refine(
   (v) => v.fromChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
   { message: "结束章节号不能小于起始章节号" },
+).refine(
+  (v) => !(v.revisionId && v.branchId && v.branchId !== "main"),
+  { message: "不支持同时指定主线历史快照与实验分支" },
 );
 
 // Batch3-D1
@@ -136,6 +153,7 @@ const secondDraftProposalItemSchema = z.object({
   chapterOrder: z.number().int().min(1),
   chapterTitle: z.string(),
   sourceContentHash: z.string().trim().min(1),
+  sourceExactContentHash: z.string().trim().min(1).optional(),
   isWholeChapterRewrite: z.boolean(),
   targetQuote: z.string().min(1),
   replacementText: z.string(),
@@ -145,6 +163,31 @@ const secondDraftProposalItemSchema = z.object({
   impactWarning: z.string().nullable().optional(),
   dependsOnChapterOrders: z.array(z.number().int().min(1)).default([]),
   status: z.enum(SECOND_DRAFT_PROPOSAL_STATUSES),
+  source: z.enum(REVISION_ISSUE_SOURCES).optional(),
+  handoff: z.object({
+    source: z.enum(REVISION_ISSUE_SOURCES),
+    sourceLabel: z.string().optional(),
+    readerFeedback: z.string().nullable().optional(),
+    keepFacts: z.array(z.string()).optional(),
+    affectedChapterOrders: z.array(z.number().int().min(1)).optional(),
+    authorNote: z.string().nullable().optional(),
+    modifiedContentHash: z.string().nullable().optional(),
+  }).nullable().optional(),
+});
+
+const secondDraftEnqueueIssueBodySchema = z.object({
+  chapterId: z.string().trim().min(1).optional(),
+  chapterOrder: z.number().int().min(1),
+  pass: z.enum(SECOND_DRAFT_PASS_TYPES).optional(),
+  priority: z.enum(["p0", "p1", "p2"]).optional(),
+  source: z.enum(REVISION_ISSUE_SOURCES),
+  reason: z.string().trim().min(2).max(1200),
+  targetQuote: z.string().trim().max(1200).nullable().optional(),
+  replacementText: z.string().trim().max(4000).nullable().optional(),
+  readerFeedback: z.string().trim().max(1200).nullable().optional(),
+  keepFacts: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
+  affectedChapterOrders: z.array(z.number().int().min(1)).max(20).optional(),
+  impactWarning: z.string().trim().max(600).nullable().optional(),
 });
 
 const secondDraftUndoEntrySchema = z.object({
@@ -155,6 +198,8 @@ const secondDraftUndoEntrySchema = z.object({
   afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
+  beforeExactContentHash: z.string().trim().min(1).optional(),
+  afterExactContentHash: z.string().trim().min(1).optional(),
 });
 
 const secondDraftUndoReceiptSchema = z.object({
@@ -169,6 +214,9 @@ const secondDraftApplyBodySchema = z.object({
   proposals: z.array(secondDraftProposalItemSchema).min(1).max(50),
   excludeProposalIds: z.array(z.string().trim().min(1)).optional(),
   label: z.string().trim().max(160).optional(),
+  expectedSessionId: z.string().trim().min(1).optional(),
+  expectedPlanId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 const secondDraftUndoBodySchema = z.object({
@@ -191,6 +239,9 @@ const secondDraftSessionUpdateBodySchema = z.object({
   excludedProposalIds: z.array(z.string().trim().min(1)).max(50).optional(),
   proposalStatuses: z.record(z.string().trim().min(1), z.enum(SECOND_DRAFT_PROPOSAL_STATUSES)).optional(),
   clearSession: z.boolean().optional(),
+  expectedSessionId: z.string().trim().min(1).optional(),
+  expectedPlanId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 const branchingExploreBodySchema = z.object({
@@ -412,6 +463,43 @@ export function registerNovelV1StudioRoutes(deps: {
         const data = await updateSecondDraftPendingSession({
           novelId: paramStr(req.params.id),
           ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Stage A (A3): Enqueue a revision issue (from Independent Reader, Focused Review, etc.) into the active session
+  router.post(
+    "/:id/v1/second-draft/session/issues",
+    validate({ params: idParamsSchema, body: secondDraftEnqueueIssueBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await enqueueRevisionIssueIntoSecondDraftSession({
+          novelId: paramStr(req.params.id),
+          issue: req.body,
+        });
+        res.status(201).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Stage A (A9): Explicit on-demand AI semantic verification for a complex revision issue (cached by prose hash)
+  router.post(
+    "/:id/v1/second-draft/session/issues/:proposalId/verify",
+    validate({ params: issueTargetParamsSchema, body: verifyIssueBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await verifySecondDraftIssueSemantically({
+          novelId: paramStr(req.params.id),
+          proposalId: paramStr(req.params.proposalId),
+          provider: req.body.provider,
+          model: req.body.model,
+          forceRefresh: req.body.forceRefresh,
         });
         res.json({ success: true, data });
       } catch (error) {

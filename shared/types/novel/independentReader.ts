@@ -161,6 +161,8 @@ export interface IndependentReaderRunResult {
   inheritedMemoryChapterOrder?: number;
   /** Set for historical snapshot reads, which never write reading memory. */
   revisionId?: string;
+  /** Server-persisted pre-edit baseline memories (same persona & mode) for chapters whose prose changed. */
+  baselineChapterMemories?: IndependentReaderChapterMemory[];
 }
 
 export interface IndependentReaderSavedMemories {
@@ -169,5 +171,7 @@ export interface IndependentReaderSavedMemories {
   disclaimer: string;
   disclaimerUiMessage?: UiMessage;
   memories: IndependentReaderChapterMemory[];
+  /** Server-persisted pre-edit baseline memories for cross-device before/after comparison. */
+  baselineMemories?: IndependentReaderChapterMemory[];
   staleChapterOrders: number[];
 }

@@ -50,6 +50,7 @@ export { preparePromptExecution, resolvePromptOverlaysForAsset } from "../execut
 import {
   buildPromptRunResult,
   estimateRenderedPromptChars,
+  hashRenderedPromptMessages,
   logPromptEvent,
   markPromptQualityFailure,
   recordPromptFailure,
@@ -91,6 +92,45 @@ function buildPromptCallOptions(options?: PromptExecutionOptions): Record<string
     callOptions.signal = options.signal;
   }
   return callOptions;
+}
+
+function createPromptAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error(
+    typeof reason === "string" && reason.trim().length > 0
+      ? reason.trim()
+      : "The operation was aborted.",
+  );
+  error.name = "AbortError";
+  if (reason !== undefined) {
+    (error as Error & { cause?: unknown }).cause = reason;
+  }
+  return error;
+}
+
+function isPromptAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const named = error as { name?: unknown; cause?: unknown };
+  if (named.name === "AbortError" || named.name === "BookAnalysisRequestAbortedError") {
+    return true;
+  }
+  if (named.cause && named.cause !== error) {
+    return isPromptAbortError(named.cause);
+  }
+  return false;
+}
+
+function throwIfPromptAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createPromptAbortError(signal.reason);
+  }
 }
 
 function buildDefaultSemanticRetryMessages<I, R>(input: {
@@ -175,6 +215,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
   const sharedCorrectionBudget = requestBudget ? undefined : asset.semanticRetryPolicy?.sharedCorrectionBudget;
 
   while (true) {
+    throwIfPromptAborted(input.options?.signal);
     try {
       const output = applyPromptPostValidate({
         asset: input.asset,
@@ -200,6 +241,9 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
         },
       };
     } catch (error) {
+      if (isPromptAbortError(error, input.options?.signal)) {
+        throw input.options?.signal?.aborted ? createPromptAbortError(input.options.signal.reason) : error;
+      }
       await recordStructuredBusinessFailure(currentResult.diagnostics?.attemptId);
       if (semanticRetryAttempts >= maxSemanticRetryAttempts
         || requestBudget?.remaining() === 0
@@ -302,6 +346,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
         validationError: stringifyPromptError(error),
         attempt: semanticRetryAttempts,
       });
+      throwIfPromptAborted(input.options?.signal);
       try {
         currentResult = await runWithLlmLiveAttemptKind("semantic-retry", () => promptRunnerStructuredInvoker<R>({
           label: `${input.asset.id}@${input.asset.version}#semantic-retry-${semanticRetryAttempts}`,
@@ -415,6 +460,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a structured prompt.`);
   }
+  throwIfPromptAborted(input.options?.signal);
 
   const outputSchema = input.asset.outputSchema;
   const prepared = input.frozenMessages
@@ -453,7 +499,9 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
   });
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   const execute = async () => {
+    throwIfPromptAborted(input.options?.signal);
     const result = await promptRunnerStructuredInvoker<R>({
       label: `${input.asset.id}@${input.asset.version}`,
       provider: input.options?.provider,
@@ -538,6 +586,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
       latencyMs: Date.now() - startedAt,
       invocation: resolved.invocation,
       renderedPromptChars,
+      renderedPromptHash,
       tokenUsage: resolved.finalResult.tokenUsage ?? result.tokenUsage,
       postValidateFailureRecovered: resolved.postValidateFailureRecovered,
     });
@@ -574,6 +623,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -603,6 +653,7 @@ async function runTextPromptInScope<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   try {
     const promptText = formatLivePrompt(messages);
@@ -706,6 +757,7 @@ async function runTextPromptInScope<I>(input: {
         input.options,
       ),
       renderedPromptChars,
+      renderedPromptHash,
       tokenUsage,
     });
   } catch (error) {
@@ -723,6 +775,7 @@ async function runTextPromptInScope<I>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -752,6 +805,7 @@ async function streamTextPromptInScope<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   let execution: Awaited<ReturnType<typeof executeStreamWithRouteFallback<BaseMessageChunk, undefined>>>;
@@ -804,7 +858,9 @@ async function streamTextPromptInScope<I>(input: {
           };
           liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
           await claimModelRequest({ configuration: nextResolvedLLM, input: messages, options: callOptions });
-          const runStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => llm.stream(messages, callOptions)));
+          const runStream = () => timeoutGuard.raceWithTimeout(
+            timeoutGuard.runWithQueuePause(() => liveSession.observe(() => llm.stream(messages, callOptions))),
+          );
           const rawStream = await (factoryObserve
             ? runWithActiveLlmLiveSession(liveSession, runStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
             : runStream());
@@ -841,6 +897,7 @@ async function streamTextPromptInScope<I>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -880,6 +937,7 @@ async function streamTextPromptInScope<I>(input: {
           input.options,
         ),
         renderedPromptChars,
+        renderedPromptHash,
         tokenUsage,
       });
       if (!factoryObserve) {
@@ -897,6 +955,7 @@ async function streamTextPromptInScope<I>(input: {
         model: input.options?.model,
         latencyMs: Date.now() - startedAt,
         renderedPromptChars,
+        renderedPromptHash,
         error,
       });
       throw error;
@@ -950,6 +1009,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
   const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(prepared.messages);
+  const renderedPromptHash = hashRenderedPromptMessages(prepared.messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   type StructuredStreamState = {
@@ -1029,7 +1089,9 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
             invokeOptions.signal = input.options.signal;
           }
           liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
-          const startRawStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions))));
+          const startRawStream = () => timeoutGuard.raceWithTimeout(
+            timeoutGuard.runWithQueuePause(() => liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions)))),
+          );
           const rawStream = await (factoryObserveStructured
             ? runWithActiveLlmLiveSession(liveSession, startRawStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
             : startRawStream());
@@ -1067,6 +1129,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -1164,6 +1227,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
           latencyMs: Date.now() - startedAt,
           invocation: resolved.invocation,
           renderedPromptChars,
+          renderedPromptHash,
           tokenUsage,
           postValidateFailureRecovered: resolved.postValidateFailureRecovered,
         });
@@ -1187,6 +1251,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
         model: input.options?.model,
         latencyMs: Date.now() - startedAt,
         renderedPromptChars,
+        renderedPromptHash,
         error,
       });
       throw error;

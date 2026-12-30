@@ -10,6 +10,7 @@ import { useLlmLiveFeed } from "@/hooks/useLlmLiveFeed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useOptionalSharedLiveExecution } from "./LiveExecutionSharedContext";
 import { SessionAttemptsList } from "./SessionAttemptsList";
 
 function phaseLabel(phase: string): string {
@@ -121,7 +122,11 @@ interface LiveExecutionDialogProps {
 
 export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
   useUiTranslation("liveExecution");
-  const [open, setOpen] = useState(false);
+  const shared = useOptionalSharedLiveExecution();
+  const useShared = Boolean(shared && !props.taskId);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = useShared ? shared!.open : localOpen;
+  const setOpen = useShared ? shared!.setOpen : setLocalOpen;
   const [briefMode, setBriefMode] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -135,10 +140,13 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
   const followLatestRef = useRef(true);
   const latestSessionIdRef = useRef<string | null>(null);
   const autoOpenedSessionIdsRef = useRef(new Set<string>());
-  const { cacheEnabled, clearSessions, connected, connectionState, sessions, setCacheEnabled } = useLlmLiveFeed({
-    enabled: true,
+  const localFeed = useLlmLiveFeed({
+    enabled: !useShared,
     taskId: props.taskId,
   });
+  const { cacheEnabled, clearSessions, connected, connectionState, sessions, setCacheEnabled } = useShared
+    ? shared!.feed
+    : localFeed;
   const orderedSessions = useMemo(
     () => [...sessions],
     [sessions],

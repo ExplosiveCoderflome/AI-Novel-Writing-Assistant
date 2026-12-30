@@ -1,9 +1,9 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import { analysisSignal } from "../generation/lifecycle";
+import { analysisSignal, isAnalysisAborted } from "../generation/lifecycle";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { isBuiltInProvider, PROVIDERS } from "../../../llm/providers";
-import type { LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
+import { sumTokenUsage, type LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
@@ -11,12 +11,21 @@ import {
   bookAnalysisSourceNotePrompt,
 } from "../../../prompting/prompts/bookAnalysis/bookAnalysis.prompts";
 import { BookAnalysisBudgetGuard, type BookAnalysisBudgetRunScope } from "./bookAnalysis.budget";
+import {
+  MAX_NOTE_SPLIT_DEPTH,
+  isOutputTruncated,
+  mergeSplitSourceNotes,
+  splitNoteSource,
+  type NoteSource,
+} from "./bookAnalysis.noteRecovery";
 import { getBookAnalysisCacheSegmentVersion, getBookAnalysisNotesConcurrency } from "../shared/bookAnalysis.config";
 import {
   BOOK_ANALYSIS_ENTRYPOINTS,
   BOOK_ANALYSIS_STAGES,
   buildBookAnalysisPromptOptions,
   estimateBookAnalysisCallReservationTokens,
+  extractBookAnalysisErrorTokenUsage,
+  isBookAnalysisRequestAborted,
   runBookAnalysisTrackedScope,
   throwIfBookAnalysisAborted,
 } from "../shared/bookAnalysis.invocation";
@@ -59,6 +68,52 @@ interface GetOrBuildSourceNotesInput {
   signal?: AbortSignal;
   ensureNotCancelled?: () => Promise<void>;
   onProgress?: (update: BookAnalysisProgressUpdate) => Promise<void>;
+}
+
+interface NoteRequest {
+  analysisId?: string;
+  provider: LLMProvider;
+  model?: string;
+  temperature: number;
+  maxTokens?: number;
+  itemKey?: string;
+  signal?: AbortSignal;
+  reportFailureUsage?: BookAnalysisBudgetRunScope["reportUsage"];
+  syncInFlightUsage?: BookAnalysisBudgetRunScope["syncInFlightUsage"];
+}
+
+function attachFailureTokenUsage(
+  error: unknown,
+  tokenUsage: LlmTokenUsageSnapshot | null,
+  signal?: AbortSignal,
+): void {
+  if (!tokenUsage || !error || typeof error !== "object") {
+    return;
+  }
+  // Never mutate shared AbortSignal.reason or abort errors; concurrent workers share the same instance.
+  if (
+    (signal !== undefined && error === signal.reason)
+    || isBookAnalysisRequestAborted(error, signal)
+    || isAnalysisAborted(error)
+  ) {
+    return;
+  }
+  const record = error as {
+    tokenUsage?: LlmTokenUsageSnapshot | null;
+    diagnostics?: { tokenUsage?: LlmTokenUsageSnapshot | null };
+  };
+  try {
+    if (record.diagnostics && typeof record.diagnostics === "object") {
+      record.diagnostics.tokenUsage = tokenUsage;
+    }
+  } catch {
+    // Frozen provider diagnostics keep their original shape; the failure report still carries the total.
+  }
+  try {
+    record.tokenUsage = tokenUsage;
+  } catch {
+    // Read-only error objects keep their original shape; the failure report still carries the total.
+  }
 }
 
 export class BookAnalysisSourceCacheService {
@@ -160,6 +215,8 @@ export class BookAnalysisSourceCacheService {
           input.analysisId,
           BOOK_ANALYSIS_STAGES.notes,
           () => this.buildSingleSourceNote({
+            reportFailureUsage: scope?.reportUsage,
+            syncInFlightUsage: scope?.syncInFlightUsage,
             analysisId: input.analysisId,
             provider: input.provider,
             model: input.model,
@@ -336,6 +393,8 @@ export class BookAnalysisSourceCacheService {
           input.analysisId,
           BOOK_ANALYSIS_STAGES.notesMerge,
           () => this.buildMergedStageNote({
+            reportFailureUsage: scope?.reportUsage,
+            syncInFlightUsage: scope?.syncInFlightUsage,
             analysisId: input.analysisId,
             provider: input.provider,
             model: input.model,
@@ -496,78 +555,94 @@ export class BookAnalysisSourceCacheService {
     };
   }
 
-  private async buildSingleSourceNote(input: {
-    analysisId?: string;
-    provider: LLMProvider;
-    model?: string;
-    temperature: number;
-    maxTokens?: number;
-    segment: { label: string; content: string };
-    itemKey?: string;
-    signal?: AbortSignal;
-  }): Promise<{ note: SourceNote | null; tokenUsage?: LlmTokenUsageSnapshot | null }> {
-    const result = await runStructuredPrompt({
-      asset: bookAnalysisSourceNotePrompt,
-      promptInput: {
-        segmentLabel: input.segment.label,
-        segmentContent: input.segment.content,
-      },
-      options: buildBookAnalysisPromptOptions({
-        signal: input.signal ?? analysisSignal(),
-        provider: input.provider,
-        model: input.model,
-        temperature: input.temperature,
-        maxTokens: input.maxTokens,
-        timeoutKind: "notes",
-        stage: BOOK_ANALYSIS_STAGES.notes,
-        entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.notesSegment,
-        taskId: input.analysisId,
-        itemKey: input.itemKey,
-      }),
-    });
-    const tokenUsage = result.meta?.tokenUsage;
-    const note = this.parseStructuredNoteOutput(
-      result.output as Record<string, unknown>,
-      input.segment.label,
-    );
-    return { note, tokenUsage };
+  private buildSingleSourceNote(input: NoteRequest & { segment: { label: string; content: string } }) {
+    return this.buildNoteWithRecovery(input, input.segment.label, input.segment.content);
   }
 
-  private async buildMergedStageNote(input: {
-    analysisId?: string;
-    provider: LLMProvider;
-    model?: string;
-    temperature: number;
-    maxTokens?: number;
-    stageLabel: string;
-    notes: SourceNote[];
-    itemKey?: string;
-    signal?: AbortSignal;
-  }): Promise<{ note: SourceNote | null; tokenUsage?: LlmTokenUsageSnapshot | null }> {
-    const result = await runStructuredPrompt({
-      asset: bookAnalysisSourceNoteMergePrompt,
-      promptInput: {
-        stageLabel: input.stageLabel,
-        notesText: renderNotesForPrompt(input.notes),
-      },
-      options: buildBookAnalysisPromptOptions({
-        signal: input.signal ?? analysisSignal(),
+  private buildMergedStageNote(input: NoteRequest & { stageLabel: string; notes: SourceNote[] }) {
+    return this.buildNoteWithRecovery(input, input.stageLabel, input.notes);
+  }
+
+  private async buildNoteWithRecovery(input: NoteRequest, label: string, source: NoteSource) {
+    const signal = input.signal ?? analysisSignal();
+    let tokenUsage: LlmTokenUsageSnapshot | null = null;
+
+    const invoke = async (part: NoteSource, temperature: number) => {
+      throwIfBookAnalysisAborted(signal);
+      const single = typeof part === "string";
+      const options = buildBookAnalysisPromptOptions({
+        signal,
         provider: input.provider,
         model: input.model,
-        temperature: input.temperature,
+        temperature,
         maxTokens: input.maxTokens,
         timeoutKind: "notes",
-        stage: BOOK_ANALYSIS_STAGES.notesMerge,
-        entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.notesMerge,
+        stage: single ? BOOK_ANALYSIS_STAGES.notes : BOOK_ANALYSIS_STAGES.notesMerge,
+        entrypoint: single ? BOOK_ANALYSIS_ENTRYPOINTS.notesSegment : BOOK_ANALYSIS_ENTRYPOINTS.notesMerge,
         taskId: input.analysisId,
         itemKey: input.itemKey,
-      }),
-    });
-    const tokenUsage = result.meta?.tokenUsage;
-    const note = this.parseStructuredNoteOutput(
-      result.output as Record<string, unknown>,
-      input.stageLabel,
-    );
-    return { note, tokenUsage };
+      });
+      try {
+        const result = single
+          ? await runStructuredPrompt({
+            asset: bookAnalysisSourceNotePrompt,
+            promptInput: { segmentLabel: label, segmentContent: part },
+            options,
+          })
+          : await runStructuredPrompt({
+            asset: bookAnalysisSourceNoteMergePrompt,
+            promptInput: { stageLabel: label, notesText: renderNotesForPrompt(part) },
+            options,
+          });
+        tokenUsage = sumTokenUsage(tokenUsage, result.meta?.tokenUsage);
+        return this.parseStructuredNoteOutput(result.output as Record<string, unknown>, label);
+      } catch (error) {
+        tokenUsage = sumTokenUsage(tokenUsage, extractBookAnalysisErrorTokenUsage(error));
+        throw error;
+      }
+    };
+
+    const visit = async (part: NoteSource, temperature: number, depth: number): Promise<SourceNote | null> => {
+      try {
+        return await invoke(part, temperature);
+      } catch (error) {
+        throwIfBookAnalysisAborted(signal);
+        if (!isOutputTruncated(error)) {
+          throw error;
+        }
+        await input.syncInFlightUsage?.(tokenUsage);
+        const halves = depth < MAX_NOTE_SPLIT_DEPTH ? splitNoteSource(part) : null;
+        if (!halves) {
+          try {
+            return await invoke(part, Math.min(temperature, 0.15));
+          } catch (retryError) {
+            throwIfBookAnalysisAborted(signal);
+            throw isOutputTruncated(retryError) ? error : retryError;
+          }
+        }
+        const notes: SourceNote[] = [];
+        for (const half of halves) {
+          throwIfBookAnalysisAborted(signal);
+          const note = await visit(half, Math.min(temperature, 0.2), depth + 1);
+          await input.syncInFlightUsage?.(tokenUsage);
+          if (!note) {
+            return null;
+          }
+          notes.push(note);
+        }
+        return mergeSplitSourceNotes(notes, label);
+      }
+    };
+
+    try {
+      const note = await visit(source, input.temperature, 0);
+      throwIfBookAnalysisAborted(signal);
+      return { note, tokenUsage };
+    } catch (error) {
+      // A failed second half must not hide the cost of the first half or earlier truncations.
+      attachFailureTokenUsage(error, tokenUsage, signal);
+      input.reportFailureUsage?.(tokenUsage);
+      throw error;
+    }
   }
 }

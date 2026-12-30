@@ -37,6 +37,8 @@ import { queryKeys } from "@/api/queryKeys";
 import { useLLMStore } from "@/store/llmStore";
 import { BookEditComposer } from "./BookEditComposer";
 import { BookEditPlanCard } from "./BookEditPlanCard";
+import { BookAssistantContextActions, type AssistantStudioQuickTab } from "./BookAssistantContextActions";
+import type { WorkspaceFocusContext } from "../workspaceFocus";
 import {
   DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
   clampBookEditDrawerWidth,
@@ -167,6 +169,10 @@ export function BookEditAgentDrawer({
   onClose,
   suppressEscapeClose = false,
   onInspectChapter,
+  onInspectChapterSelection,
+  onOpenChapterReader,
+  onOpenStudioTab,
+  onClearSelection,
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
@@ -176,7 +182,7 @@ export function BookEditAgentDrawer({
 }: {
   novelId: string;
   novelTitle?: string;
-  focusContext?: { label: string; context: string } | null;
+  focusContext?: WorkspaceFocusContext | null;
   replanPlanId?: string;
   restrictToReplan?: boolean;
   prefillRequest?: { text: string; nonce: number } | null;
@@ -185,6 +191,10 @@ export function BookEditAgentDrawer({
   /** Suppress Escape closing when a modal overlay (e.g. fullscreen chapter editor) sits above this drawer. */
   suppressEscapeClose?: boolean;
   onInspectChapter?: (chapterId: string) => void;
+  onInspectChapterSelection?: (chapterId: string, selectedText: string, occurrenceIndex?: number) => void;
+  onOpenChapterReader?: (chapterId: string) => void;
+  onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
+  onClearSelection?: () => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
@@ -463,6 +473,7 @@ export function BookEditAgentDrawer({
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorWorkspaceLedgers", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-production-flow", novelId] }),
@@ -704,9 +715,9 @@ export function BookEditAgentDrawer({
 
   const handleInspectChapter = useCallback((chapterId: string) => {
     if (!onInspectChapter) return;
-    onClose();
+    // Host closes this drawer only after the workspace leave guard allows the jump.
     onInspectChapter(chapterId);
-  }, [onClose, onInspectChapter]);
+  }, [onInspectChapter]);
 
   const handleStartProseReview = useCallback((impacts: BookEditWrittenChapterImpact[]) => {
     proseReviewMutation.mutate(impacts);
@@ -749,6 +760,7 @@ export function BookEditAgentDrawer({
   return createPortal(
     <aside
       ref={asideRef}
+      data-ai-assistant-surface="drawer"
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
       style={{ width: `min(100vw, ${initialWidth}px)` }}
@@ -799,6 +811,17 @@ export function BookEditAgentDrawer({
             compact
           />
         </div>
+
+        <BookAssistantContextActions
+          focusContext={focusContext}
+          disabled={busy}
+          onPrefillPrompt={(text) => setStarterPrefill({ text, nonce: Date.now() })}
+          onInspectChapter={onInspectChapter ? handleInspectChapter : undefined}
+          onInspectChapterSelection={onInspectChapterSelection}
+          onOpenChapterReader={onOpenChapterReader}
+          onOpenStudioTab={onOpenStudioTab}
+          onClearSelection={onClearSelection}
+        />
 
         {/* Persistent steering directives bar */}
         <section className="shrink-0 border-b border-border/50 bg-muted/25 px-5 py-2.5 text-xs">

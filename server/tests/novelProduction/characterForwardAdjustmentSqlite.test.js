@@ -7,7 +7,7 @@ const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tem
 
 test("forward adjustment preserves earlier chapter input and validates the current save boundary", async () => {
   process.env.DATABASE_URL = initializeTemporarySqliteDatabase(
-    mkdtempSync(path.join(tmpdir(), "character-forward-")), "fixture.db",
+    mkdtempSync(path.join(tmpdir(), "character-forward-")), "fixture.db", { autoCleanup: true },
   );
   process.env.RAG_ENABLED = "false";
   const { prisma } = require("../../dist/db/prisma");

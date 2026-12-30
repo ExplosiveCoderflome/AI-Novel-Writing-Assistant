@@ -14,7 +14,19 @@ before(async () => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   dom = new JSDOM("<main></main>", { url: "http://localhost/" });
   for (const [key, value] of Object.entries({
-    window: dom.window, FormData: dom.window.FormData, sessionStorage: dom.window.sessionStorage, requestAnimationFrame: callback => setTimeout(callback,0), document: dom.window.document, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true,
+    window: dom.window,
+    DocumentFragment: dom.window.DocumentFragment,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    FormData: dom.window.FormData,
+    sessionStorage: dom.window.sessionStorage,
+    requestAnimationFrame: callback => setTimeout(callback, 0),
+    document: dom.window.document,
+    localStorage: dom.window.localStorage,
+    IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, value });

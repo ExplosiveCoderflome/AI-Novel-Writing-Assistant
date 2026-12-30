@@ -22,6 +22,7 @@ import {configureManualChapterProfile, readManualChapterRequest} from "../manual
 import {
   applyAdaptiveDecisionToProfile,
   buildAdaptiveDistantProseQueriesMap,
+  mergeDistantProseQueriesMaps,
   buildAdaptiveModelCallCapMap,
   resolveAdaptiveWindowForBatch,
   resolveCharacterAgencyTriggerPoint,
@@ -33,6 +34,8 @@ export interface NativeKernelRuntimeOptions {
   /** Optional post-generation style review port. Default off: runtime composition installs
    *  none, so the book switch alone never triggers a review until a real adapter exists. */
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
+  /** Optional per-chapter distant prose lookup queries (used by isolated prose-first evaluation). */
+  extraDistantProseQueriesByOrder?: ReadonlyMap<number, string[]>;
 }
 
 const CORE_MODEL_CALL_STAGES = new Set(["draft", "accept", "repair", "verify"]);
@@ -60,7 +63,9 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
   const budget = createKernelChapterBudget(db, context), lifecycle = new ProductionChapterLifecycleService();
   let adaptiveResolution: Awaited<ReturnType<typeof resolveAdaptiveWindowForBatch>> = null;
   let adaptiveResolved = false;
-  let extraDistantProseQueriesByOrder: ReturnType<typeof buildAdaptiveDistantProseQueriesMap>;
+  let extraDistantProseQueriesByOrder: Map<number, string[]> | undefined = options.extraDistantProseQueriesByOrder
+    ? new Map(options.extraDistantProseQueriesByOrder)
+    : undefined;
   let maxModelCallsByOrder: ReturnType<typeof buildAdaptiveModelCallCapMap>;
   let agencyTrigger = experimental?.characterAgencyDraft && contract.chapterRange
     ? resolveCharacterAgencyTriggerPoint({
@@ -151,7 +156,10 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
               },
             }, () => withLlmExecutionPolicy(frozenFallbackPolicy, fn)),
           });
-          extraDistantProseQueriesByOrder = buildAdaptiveDistantProseQueriesMap(adaptiveResolution);
+          extraDistantProseQueriesByOrder = mergeDistantProseQueriesMaps(
+            extraDistantProseQueriesByOrder,
+            buildAdaptiveDistantProseQueriesMap(adaptiveResolution),
+          );
           maxModelCallsByOrder = buildAdaptiveModelCallCapMap(adaptiveResolution);
           if (experimental.characterAgencyDraft && contract.chapterRange) {
             agencyTrigger = resolveCharacterAgencyTriggerPoint({

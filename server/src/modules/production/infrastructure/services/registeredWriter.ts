@@ -2,10 +2,10 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { PromptContextBlock } from "../../../../prompting/core/promptTypes";
 import { chapterWriterPrompt, type ChapterWriterPromptInput } from "../../../../prompting/prompts/novel/chapterWriter.prompts";
 import { resolveTargetWordRange } from "../../../../prompting/prompts/novel/chapterLayeredContext";
-import { canonicalProductionJson, checkContextBudget, cloneProductionData, type ProductionJson } from "../../common";
+import { canonicalProductionJson, cloneProductionData, type ProductionJson } from "../../common";
 import { hashProductionContent, InvalidProductionRequestError, ProductionSnapshotConflictError, type UnitRun } from "../../application";
 import type { PreparedChapter, PreparedStageCall } from "../stages";
-import type { ArtifactPromptDescription } from "../storyState/extraction";
+import { checkArtifactPromptContextBudget, type ArtifactPromptDescription } from "../storyState/extraction";
 
 interface WriterRequest {
   promptInput: ChapterWriterPromptInput;
@@ -43,8 +43,7 @@ export function createRegisteredChapterWriter(deps: RegisteredChapterWriterDepen
       }));
       const description = await deps.describePrompt({ ...request, asset: chapterWriterPrompt });
       if (description.provider !== run.snapshots.model.provider || description.model !== run.snapshots.model.model) throw new ProductionSnapshotConflictError();
-      const budget = checkContextBudget({ input: description.renderedInput, contextWindow: description.contextWindow,
-        outputTokens: description.outputTokens, safetyTokens: 1024 });
+      const budget = checkArtifactPromptContextBudget(description, 1024);
       if (!budget.ok || description.outputTokens > (run.snapshots.profile.outputBudgets.draft ?? 0)) {
         throw new InvalidProductionRequestError("完整章节上下文超出有效模型预算，请选择上下文更大的模型。");
       }

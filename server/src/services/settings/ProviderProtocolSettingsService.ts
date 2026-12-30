@@ -1,4 +1,5 @@
 import {
+  isLikelyAnthropicBaseUrl,
   PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
   type LLMProvider,
@@ -7,10 +8,12 @@ import {
 } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { isPrismaMissingTableError } from "../../db/prismaErrors";
+import { getProviderEnvBaseUrl, isBuiltInProvider } from "../../llm/providers";
 
 const PROVIDER_PROTOCOL_PREFIX = "provider.requestProtocol.";
 const PROVIDER_REASONING_EFFORT_PREFIX = "provider.reasoningEffort.";
 const ROUTE_REASONING_EFFORT_PREFIX = "modelRoute.reasoningEffort.";
+const LEGACY_ANTHROPIC_URL_MIGRATION_KEY = "migration.providerProtocol.anthropicUrlV1";
 
 type ProviderProtocolChangeListener = (provider: LLMProvider) => void;
 const providerProtocolChangeListeners = new Set<ProviderProtocolChangeListener>();
@@ -22,7 +25,7 @@ export function registerProviderProtocolChangeListener(
   return () => providerProtocolChangeListeners.delete(listener);
 }
 
-function notifyProviderProtocolChanged(provider: LLMProvider): void {
+export function notifyProviderProtocolChanged(provider: LLMProvider): void {
   for (const listener of providerProtocolChangeListeners) {
     listener(provider);
   }
@@ -35,16 +38,22 @@ export function normalizeProviderRequestProtocol(value: unknown): ProviderReques
   return "openai_compatible";
 }
 
-export function resolveDefaultProviderProtocol(provider: LLMProvider): ProviderRequestProtocol {
-  return provider === "anthropic" ? "anthropic" : "openai_compatible";
+export function resolveDefaultProviderProtocol(
+  provider: LLMProvider,
+  baseURL?: string | null,
+): ProviderRequestProtocol {
+  return provider === "anthropic" || isLikelyAnthropicBaseUrl(baseURL)
+    ? "anthropic"
+    : "openai_compatible";
 }
 
 export function resolveEffectiveProviderProtocol(
   provider: LLMProvider,
   savedValue: unknown,
+  baseURL?: string | null,
 ): ProviderRequestProtocol {
   return savedValue == null
-    ? resolveDefaultProviderProtocol(provider)
+    ? resolveDefaultProviderProtocol(provider, baseURL)
     : normalizeProviderRequestProtocol(savedValue);
 }
 
@@ -55,14 +64,17 @@ export function normalizeOptionalReasoningEffortSetting(value: unknown): Reasoni
   return null;
 }
 
-export async function getProviderRequestProtocol(provider: LLMProvider): Promise<ProviderRequestProtocol> {
+export async function getProviderRequestProtocol(
+  provider: LLMProvider,
+  baseURL?: string | null,
+): Promise<ProviderRequestProtocol> {
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
   try {
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
-    return resolveEffectiveProviderProtocol(provider, row?.value);
+    return resolveEffectiveProviderProtocol(provider, row?.value, baseURL);
   } catch (error) {
     if (isPrismaMissingTableError(error)) {
-      return resolveDefaultProviderProtocol(provider);
+      return resolveDefaultProviderProtocol(provider, baseURL);
     }
     throw error;
   }
@@ -120,6 +132,77 @@ export async function deleteProviderRequestProtocol(provider: LLMProvider): Prom
     }
   }
   notifyProviderProtocolChanged(provider);
+}
+
+export async function reconcileLegacyAnthropicProviderProtocols(): Promise<{
+  migratedProviders: string[];
+  migratedRoutes: string[];
+  skipped: boolean;
+}> {
+  try {
+    const marker = await prisma.appSetting.findUnique({
+      where: { key: LEGACY_ANTHROPIC_URL_MIGRATION_KEY },
+      select: { value: true },
+    });
+    if (marker?.value === "done") {
+      return { migratedProviders: [], migratedRoutes: [], skipped: true };
+    }
+
+    const [apiKeys, savedProtocols, routes] = await Promise.all([
+      prisma.aPIKey.findMany({ select: { provider: true, baseURL: true } }),
+      listProviderRequestProtocols(),
+      prisma.modelRouteConfig.findMany({
+        select: { taskType: true, provider: true, requestProtocol: true },
+      }),
+    ]);
+
+    const anthropicProviders = new Set<string>();
+    const migratedProviders: string[] = [];
+    for (const record of apiKeys) {
+      if (record.provider === "anthropic") {
+        continue;
+      }
+      const effectiveBaseURL = record.baseURL?.trim()
+        || (isBuiltInProvider(record.provider) ? getProviderEnvBaseUrl(record.provider) : undefined);
+      if (!isLikelyAnthropicBaseUrl(effectiveBaseURL)) {
+        continue;
+      }
+      anthropicProviders.add(record.provider);
+      const saved = savedProtocols.get(record.provider);
+      if (saved == null || saved === "openai_compatible") {
+        await saveProviderRequestProtocol(record.provider as LLMProvider, "anthropic");
+        migratedProviders.push(record.provider);
+      }
+    }
+
+    const migratedRoutes: string[] = [];
+    for (const route of routes) {
+      const normalizedProvider = route.provider.trim() || "deepseek";
+      if (anthropicProviders.has(normalizedProvider) && route.requestProtocol === "openai_compatible") {
+        await prisma.modelRouteConfig.update({
+          where: { taskType: route.taskType },
+          data: {
+            requestProtocol: "anthropic",
+            structuredResponseFormat: "prompt_json",
+          },
+        });
+        migratedRoutes.push(route.taskType);
+      }
+    }
+
+    await prisma.appSetting.upsert({
+      where: { key: LEGACY_ANTHROPIC_URL_MIGRATION_KEY },
+      create: { key: LEGACY_ANTHROPIC_URL_MIGRATION_KEY, value: "done" },
+      update: { value: "done" },
+    });
+
+    return { migratedProviders, migratedRoutes, skipped: false };
+  } catch (error) {
+    if (isPrismaMissingTableError(error)) {
+      return { migratedProviders: [], migratedRoutes: [], skipped: true };
+    }
+    throw error;
+  }
 }
 
 export async function getProviderExplicitReasoningEffort(provider: LLMProvider): Promise<ReasoningEffort | null> {

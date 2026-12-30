@@ -72,6 +72,86 @@
   --ring: 166 70% 34%;
 }
 
+:root[data-theme="bamboo"] {
+  --background: 140 28% 96%;
+  --foreground: 147 30% 13%;
+  --card: 140 34% 99%;
+  --card-foreground: 147 30% 13%;
+  --popover: 140 34% 99%;
+  --popover-foreground: 147 30% 13%;
+  --primary: 152 46% 24%;
+  --primary-foreground: 140 40% 98%;
+  --secondary: 138 22% 90%;
+  --secondary-foreground: 147 30% 18%;
+  --muted: 138 20% 92%;
+  --muted-foreground: 144 16% 38%;
+  --accent: 142 32% 86%;
+  --accent-foreground: 150 42% 18%;
+  --border: 138 18% 83%;
+  --input: 138 18% 83%;
+  --ring: 152 46% 24%;
+}
+
+:root[data-theme="amber"] {
+  --background: 37 45% 96%;
+  --foreground: 25 40% 13%;
+  --card: 38 56% 99%;
+  --card-foreground: 25 40% 13%;
+  --popover: 38 56% 99%;
+  --popover-foreground: 25 40% 13%;
+  --primary: 24 74% 38%;
+  --primary-foreground: 38 60% 98%;
+  --secondary: 35 34% 90%;
+  --secondary-foreground: 25 38% 20%;
+  --muted: 35 28% 92%;
+  --muted-foreground: 27 22% 38%;
+  --accent: 36 52% 86%;
+  --accent-foreground: 24 58% 22%;
+  --border: 33 28% 82%;
+  --input: 33 28% 82%;
+  --ring: 24 74% 38%;
+}
+
+:root[data-theme="rosewood"] {
+  --background: 350 30% 97%;
+  --foreground: 346 29% 15%;
+  --card: 350 40% 99%;
+  --card-foreground: 346 29% 15%;
+  --popover: 350 40% 99%;
+  --popover-foreground: 346 29% 15%;
+  --primary: 347 53% 34%;
+  --primary-foreground: 350 40% 98%;
+  --secondary: 349 22% 91%;
+  --secondary-foreground: 346 28% 22%;
+  --muted: 349 18% 93%;
+  --muted-foreground: 346 14% 41%;
+  --accent: 348 34% 88%;
+  --accent-foreground: 347 46% 24%;
+  --border: 348 18% 84%;
+  --input: 348 18% 84%;
+  --ring: 347 53% 34%;
+}
+
+:root[data-theme="nord"] {
+  --background: 210 38% 96%;
+  --foreground: 216 32% 15%;
+  --card: 210 50% 99%;
+  --card-foreground: 216 32% 15%;
+  --popover: 210 50% 99%;
+  --popover-foreground: 216 32% 15%;
+  --primary: 213 55% 36%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 210 30% 90%;
+  --secondary-foreground: 216 30% 22%;
+  --muted: 210 26% 92%;
+  --muted-foreground: 214 19% 42%;
+  --accent: 212 46% 88%;
+  --accent-foreground: 214 52% 24%;
+  --border: 211 26% 84%;
+  --input: 211 26% 84%;
+  --ring: 213 55% 36%;
+}
+
 :root.dark[data-theme="paper"] {
   --background: 28 23% 10%;
   --foreground: 40 30% 94%;
@@ -263,6 +343,86 @@
   --info: 190 80% 58%;
 }
 
+:root.dark[data-theme="bamboo"] {
+  --background: 152 24% 9%;
+  --foreground: 138 24% 93%;
+  --card: 152 22% 13%;
+  --card-foreground: 138 24% 93%;
+  --popover: 152 22% 13%;
+  --popover-foreground: 138 24% 93%;
+  --primary: 150 47% 57%;
+  --primary-foreground: 152 28% 9%;
+  --secondary: 152 19% 20%;
+  --secondary-foreground: 138 24% 93%;
+  --muted: 152 18% 17%;
+  --muted-foreground: 142 15% 68%;
+  --accent: 152 27% 22%;
+  --accent-foreground: 144 38% 90%;
+  --border: 152 17% 26%;
+  --input: 152 17% 26%;
+  --ring: 150 47% 57%;
+}
+
+:root.dark[data-theme="amber"] {
+  --background: 24 22% 9%;
+  --foreground: 35 34% 93%;
+  --card: 24 20% 13%;
+  --card-foreground: 35 34% 93%;
+  --popover: 24 20% 13%;
+  --popover-foreground: 35 34% 93%;
+  --primary: 34 83% 62%;
+  --primary-foreground: 24 28% 10%;
+  --secondary: 24 19% 20%;
+  --secondary-foreground: 35 34% 93%;
+  --muted: 24 18% 17%;
+  --muted-foreground: 30 18% 68%;
+  --accent: 27 32% 23%;
+  --accent-foreground: 36 48% 90%;
+  --border: 25 16% 27%;
+  --input: 25 16% 27%;
+  --ring: 34 83% 62%;
+}
+
+:root.dark[data-theme="rosewood"] {
+  --background: 346 22% 10%;
+  --foreground: 348 25% 94%;
+  --card: 346 20% 14%;
+  --card-foreground: 348 25% 94%;
+  --popover: 346 20% 14%;
+  --popover-foreground: 348 25% 94%;
+  --primary: 347 61% 72%;
+  --primary-foreground: 346 28% 10%;
+  --secondary: 346 18% 21%;
+  --secondary-foreground: 348 25% 94%;
+  --muted: 346 17% 18%;
+  --muted-foreground: 346 14% 70%;
+  --accent: 346 27% 25%;
+  --accent-foreground: 348 36% 91%;
+  --border: 346 15% 28%;
+  --input: 346 15% 28%;
+  --ring: 347 61% 72%;
+}
+
+:root.dark[data-theme="nord"] {
+  --background: 217 22% 11%;
+  --foreground: 213 28% 94%;
+  --card: 217 21% 15%;
+  --card-foreground: 213 28% 94%;
+  --popover: 217 21% 15%;
+  --popover-foreground: 213 28% 94%;
+  --primary: 204 71% 67%;
+  --primary-foreground: 217 28% 10%;
+  --secondary: 217 20% 22%;
+  --secondary-foreground: 213 28% 94%;
+  --muted: 217 19% 19%;
+  --muted-foreground: 213 18% 70%;
+  --accent: 212 34% 24%;
+  --accent-foreground: 207 52% 91%;
+  --border: 216 18% 29%;
+  --input: 216 18% 29%;
+  --ring: 204 71% 67%;
+}
+
 /* Dense editing tools need a neutral canvas even when the surrounding app
    uses the warmer Paper palette. The page keeps Paper's text and status colors. */
 :root.dark[data-theme="paper"] .prompt-workbench-theme {
@@ -371,11 +531,9 @@ body {
 @keyframes app-popover-in {
   from {
     opacity: 0;
-    transform: scale(0.975) translateY(-2px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
   }
 }
 
@@ -432,7 +590,7 @@ body {
 }
 
 .app-popover-content[data-state="open"] {
-  animation: app-popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: app-popover-in 90ms ease-out both;
 }
 
 .app-tab-content[data-state="active"] {

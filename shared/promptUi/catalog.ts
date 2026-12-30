@@ -84,6 +84,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.author.preference_extract":["作者创作偏好提炼","Author preference extraction"],
   "novel.editing.second_draft_plan":["全书二稿精修规划","Second-draft revision planning"],
   "novel.editing.safe_chapter_rewrite":["整章安全重写候选","Safe whole-chapter rewrite candidate"],
+  "novel.editing.issue_semantic_verify":["精修问题语义核验","Revision issue semantic verification"],
   "novel.director.adaptive_window_strategy":["自适应导演窗口策略","Adaptive director window strategy"],
   "novel.branching.explore_routes":["多路线剧情分支推演","Multi-route story branch exploration"],
   "novel.agency.character_turn":["角色自主行为推演","Character agency turn simulation"],
@@ -96,7 +97,9 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.learning.comparative_study":["同范围拆书对比学习","Same-range comparative book study"],
   "novel.learning.post_revision_recheck":["修后复查前后对照","Post-revision before/after recheck"],
   "novel.context.prose_query_expand":["远期原文检索线索扩展","Distant prose clue expansion"],
+  "novel.context.active_prose_lookup":["按需原文补查","Active prose lookup"],
   "novel.context.change_impact_causal":["改稿影响因果与动机复核","Change impact causal and motivation review"],
+  "novel.chapter.direct_baseline_writer":["直写基线章节","Direct baseline"],
 };
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
@@ -105,6 +108,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.candidates":["把两条已定方向分别展开成完整方案，调整主角选择、核心冲突、开篇和后续推进的差别。","Develops two chosen directions into full proposals, with distinct protagonist choices, central conflicts, openings and story progression."],
   "novel.director.candidate_titles":["调整自动导演为开书候选取名的方法、书名风格示例和首选标准，用于首次起名和重做标题组。","Sets the director's naming approach, title style examples and selection criteria for initial and regenerated title suggestions."],
   "novel.chapter.writer":["根据章节任务、角色状态、世界规则和风格约束生成章节正文。","Writes a chapter using its task, character states, world rules and style constraints."],
+  "novel.chapter.direct_baseline_writer":["仅依据冻结前文、本章写作目标与硬性底线直接生成对照正文，用于无导演流程的精简基线评测。","Writes a chapter directly from frozen preceding prose, objective, and hard constraints as a minimal baseline without director planning or review."],
   "audit.chapter.full":["完整检查章节质量，输出结构化问题、评分和修复建议。","Reviews chapter quality in detail and provides issues, scores and revision suggestions."],
   "audit.chapter.light":["快速检查章节是否适合继续推进，识别明显风险。","Checks whether a chapter is ready for further progress and identifies clear risks."],
   "novel.review.repair":["根据审校问题和上下文，对整章进行最小必要修复。","Makes the minimum necessary revisions to a chapter using review findings and context."],
@@ -122,6 +126,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.author.preference_extract":["从作者多次主动改稿或拒绝建议的对照中提炼可供确认的局部或本书偏好，不自动升级为跨书规则。","Extracts confirmable local or book-scoped preference candidates from repeated active author edits without auto-promoting across books."],
   "novel.editing.second_draft_plan":["按连续性、结构与语言等轮次审读章节草稿，生成带精确原文定位且待作者确认的二稿修改建议。","Reviews draft chapters across continuity, structure, and language passes to produce author-confirmable, quote-anchored revision proposals."],
   "novel.editing.safe_chapter_rewrite":["在不改剧情事实与视角的前提下，为已可阅读章节生成整章重写候选正文，供作者对照确认后再替换。","Rewrites an already-readable chapter into a full replacement candidate without changing plot facts or POV, for author comparison before replace."],
+  "novel.editing.issue_semantic_verify":["按需对照当前已保存正文与原精修问题，给出是否已解决的参考结论与原文依据，不自动关闭问题。","On-demand advisory check comparing current saved prose against an open revision issue with grounded quotes; never auto-closes the issue."],
   "novel.director.adaptive_window_strategy":["评估接下来章节窗口的节点风险与预算需求，为关键章与日常过渡章分配差异化的执行策略建议。","Assesses upcoming chapter risks and proposes differentiated execution and review budgets within authorized caps."],
   "novel.branching.explore_routes":["在隔离草案中围绕指定分叉点推演多条不同剧情路线，列出代价、前期铺垫前提与可选试写片段。","Explores multiple isolated story branch routes from a chosen chapter fork with costs, earlier setup requirements, and optional trial scenes."],
   "novel.agency.character_turn":["仅基于单一角色已知事实、误解与可用资源推演其自主行动草案，严格隔离其他角色隐秘。","Simulates a single character's autonomous action draft strictly from their own known facts, misconceptions, and resources."],
@@ -133,6 +138,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.review.checkup_candidate_preview":["为单条体检或专项审查问题生成只读段落改写候选，方便作者对比后再决定是否采用。","Generates a read-only paragraph rewrite candidate for a single review finding without altering the saved manuscript."],
   "novel.learning.comparative_study":["在严格相同的章节范围内对比参考书稿与本书的开篇冲突、人物出场、信息密度与回报时机，防止照搬原文和人名。","Compares a reference manuscript and your book over the exact same chapter range while guarding against copying prose or character names."],
   "novel.context.prose_query_expand":["为远期原文查找生成同义表述、关键物件别称和相关动作线索，仅用于辅助定位已有正文片段。","Expands scene lookup clues with paraphrases, object aliases, and action cues solely to locate existing prose excerpts."],
+  "novel.context.active_prose_lookup":["在限定章节、时间、分支与预算上限内提出按需回读历史原文的具体查询与理由，未命中如实记录，不虚构引文。","Requests bounded historical prose lookups within strict chapter, branch, and budget limits, recording misses honestly without fabricating quotes."],
   "novel.context.change_impact_causal":["依据前章修改前后的差异与后文候选片段，结构化判断后文是否存在因果依赖或人物动机需复核项，不自动改写正文。","Assesses whether downstream candidate chapters have causal dependencies or motivation review needs after an earlier chapter edit, without modifying prose."],
   "novel.learning.post_revision_recheck":["沿用相同问题、模型和章节范围对照修改前后正文，分别说明已改善、未解决和仍无法判断的问题。","Rechecks before/after prose using the same question, model, and range, separating improved, unresolved, and indeterminate items."],
   "agent.conversation.compress_summary":["将较早的助手对话轮次压缩为结构化摘要、已敲定结论与待确认问题，减少长对话上下文占用。","Compresses earlier assistant conversation turns into a structured summary, key decisions, and open questions."],

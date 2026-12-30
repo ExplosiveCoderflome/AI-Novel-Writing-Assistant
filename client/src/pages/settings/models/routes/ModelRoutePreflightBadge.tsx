@@ -20,6 +20,8 @@ interface ModelRoutePreflightBadgeProps {
   providerConfig?: APIKeyStatus;
   providerName?: string;
   effectiveRoute?: EffectiveModelRoute;
+  compact?: boolean;
+  leadingSlot?: React.ReactNode;
 }
 
 function buildDraftSignature(draft: RouteDraft): string {
@@ -40,6 +42,8 @@ export function ModelRoutePreflightBadge({
   providerConfig,
   providerName,
   effectiveRoute,
+  compact = false,
+  leadingSlot,
 }: ModelRoutePreflightBadgeProps) {
   const { t } = useTranslation("settingsPages");
   const [result, setResult] = useState<{
@@ -118,31 +122,36 @@ export function ModelRoutePreflightBadge({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled || Boolean(missingHints.blockingReason) || preflightMutation.isPending}
-          onClick={() => preflightMutation.mutate()}
-        >
-          {preflightMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ShieldCheck className="h-4 w-4" />
-          )}
-          <span>
-            {preflightMutation.isPending
-              ? t("modelManagement.routePreflight.checking")
-              : t("modelManagement.routePreflight.button")}
-          </span>
-        </Button>
-
-        {missingHints.blockingReason ? (
-          <span role="status" className="text-xs text-muted-foreground">
-            {localizeMessage(missingHints.blockingReason)}
-          </span>
-        ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {leadingSlot}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {missingHints.blockingReason ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              {localizeMessage(missingHints.blockingReason)}
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            variant={compact ? "ghost" : "outline"}
+            size="sm"
+            className={compact ? "h-7 px-2 text-xs text-muted-foreground hover:text-foreground" : undefined}
+            disabled={disabled || Boolean(missingHints.blockingReason) || preflightMutation.isPending}
+            onClick={() => preflightMutation.mutate()}
+          >
+            {preflightMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {preflightMutation.isPending
+                ? t("modelManagement.routePreflight.checking")
+                : t("modelManagement.routePreflight.button")}
+            </span>
+          </Button>
+        </div>
       </div>
 
       {missingHints.providerWarning ? (
@@ -183,17 +192,41 @@ export function ModelRoutePreflightBadge({
           </div>
 
           <p className="text-muted-foreground">
-            {t("modelManagement.routePreflight.summaryLine", {
-              protocol: formatPreflightProtocolLabel(summary.requestProtocol),
-              authMode: formatPreflightAuthModeLabel(summary.authMode),
-              maxTokens: summary.effectiveMaxTokens != null
-                ? String(summary.effectiveMaxTokens)
-                : t("modelManagement.routePreflight.maxTokensDefault"),
-              budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
-              capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
-              fallback: fallbackText,
-            })}
+            {summary.contextWindow != null || summary.maxOutputTokens != null
+              ? t("modelManagement.routePreflight.summaryLineWithContext", {
+                  protocol: formatPreflightProtocolLabel(summary.requestProtocol),
+                  authMode: formatPreflightAuthModeLabel(summary.authMode),
+                  contextWindow: summary.contextWindow != null
+                    ? summary.contextWindow.toLocaleString()
+                    : t("modelManagement.routePreflight.contextWindowUnknown"),
+                  modelMaxOutput: summary.maxOutputTokens != null
+                    ? summary.maxOutputTokens.toLocaleString()
+                    : t("modelManagement.routePreflight.modelMaxOutputUnknown"),
+                  maxTokens: summary.effectiveMaxTokens != null
+                    ? String(summary.effectiveMaxTokens)
+                    : t("modelManagement.routePreflight.maxTokensDefault"),
+                  budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
+                  capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
+                  fallback: fallbackText,
+                })
+              : t("modelManagement.routePreflight.summaryLine", {
+                  protocol: formatPreflightProtocolLabel(summary.requestProtocol),
+                  authMode: formatPreflightAuthModeLabel(summary.authMode),
+                  maxTokens: summary.effectiveMaxTokens != null
+                    ? String(summary.effectiveMaxTokens)
+                    : t("modelManagement.routePreflight.maxTokensDefault"),
+                  budgetSource: t(`modelManagement.routePreflight.budgetSources.${summary.budgetSource}`),
+                  capabilitySource: t(`modelManagement.routePreflight.capabilitySources.${summary.capabilitySource}`),
+                  fallback: fallbackText,
+                })}
           </p>
+
+          {summary.providerDefaultLimitNote === "provider_omitted_limit"
+            || summary.providerDefaultLimitNote === "anthropic_requires_numeric_limit" ? (
+            <p className="text-muted-foreground">
+              {t(`modelManagement.routePreflight.providerDefaultNotes.${summary.providerDefaultLimitNote}`)}
+            </p>
+          ) : null}
 
           {blockingIssues.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-4 text-destructive">

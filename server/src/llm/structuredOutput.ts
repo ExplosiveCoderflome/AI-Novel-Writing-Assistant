@@ -3,7 +3,7 @@ import type { LlmTokenUsageSnapshot } from "./usageTracking";
 import { toJSONSchema, type ZodType } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
-import { isOfficialDeepSeekThinkingModel, resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
+import { isOfficialDeepSeekThinkingModel, normalizeCapabilityProtocol, resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
 import { getProviderDefaultBaseUrl, isBuiltInProvider } from "./providers";
 import { isDeepSeekThinkingModeProvider, isGlmThinkingModeProvider } from "./reasoning";
 import { describeEmptyResponseDiagnostics, describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
@@ -33,9 +33,18 @@ export interface StructuredOutputProfile {
   family: string;
 }
 
+export interface StructuredFallbackErrorEntry {
+  provider: string;
+  model: string;
+  stage: "resolve" | "invoke";
+  reason: string;
+  errorCategory?: StructuredOutputErrorCategory | null;
+  response?: StructuredResponseEvidence;
+}
+
 export interface StructuredOutputDiagnostics {
-  fallback_error?: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string; primarySummary: string };
-  fallbackErrors?: Array<{ provider: string; model: string; stage: "resolve" | "invoke"; reason: string }>;
+  fallback_error?: StructuredFallbackErrorEntry & { primarySummary: string };
+  fallbackErrors?: StructuredFallbackErrorEntry[];
   routeDegraded?: boolean;
   routeDegradedReason?: string | null;
   primaryTarget?: { provider: LLMProvider; model: string } | null;
@@ -177,14 +186,15 @@ function resolveBuiltinStructuredOutputProfile(input: {
   const qwenNativeStructuredModel = supportsDashScopeQwenNativeStructuredOutput(model);
   const isDashScopeQwen = usesOfficialEndpoint("qwen", DASHSCOPE_HOST_PATTERN);
   const isModelScopeQwen = MODELSCOPE_HOST_PATTERN.test(host) || provider.includes("modelscope");
+  const effectiveProtocol = normalizeCapabilityProtocol(input);
 
-  if (input.requestProtocol === "anthropic") {
+  if (effectiveProtocol === "anthropic") {
     return buildProfile({
       family: "anthropic",
       preferredStructuredStrategy: "prompt_json",
     });
   }
-  if (input.requestProtocol === "openai_responses") {
+  if (effectiveProtocol === "openai_responses") {
     return buildProfile({
       family: "openai_responses",
       nativeJsonSchema: true,
@@ -205,6 +215,7 @@ function resolveBuiltinStructuredOutputProfile(input: {
       input.provider,
       input.baseURL,
       input.model,
+      effectiveProtocol,
     );
     return buildProfile({
       family: "glm",
@@ -317,14 +328,20 @@ export function resolveStructuredOutputProfile(input: Parameters<typeof resolveB
   const officialDeepSeekThinking = isOfficialDeepSeekThinkingModel(input);
   const customEndpoint = !isBuiltInProvider(input.provider)
     || Boolean(input.baseURL && extractHost(input.baseURL) !== extractHost(getProviderDefaultBaseUrl(input.provider)));
-  const modes = stored?.structuredModes ?? (capability.family === "spark" ? ["prompt_only" as const] : [
-    ...(builtin.nativeJsonSchema ? ["json_schema" as const] : []),
-    ...(builtin.nativeJsonObject ? ["json_object" as const] : []),
-    ...(builtin.nativeJsonSchema || builtin.nativeJsonObject ? ["tool_calling" as const] : []),
-    "prompt_only" as const,
-  ]);
-  const available = modes.filter((mode) => !capability.failedModes.includes(mode));
-  return { ...builtin, structuredModes: modes, failedModes: capability.failedModes,
+  const effectiveProtocol = normalizeCapabilityProtocol(input);
+  const isAnthropicProtocol = effectiveProtocol === "anthropic";
+  const modes: StructuredMode[] = isAnthropicProtocol
+    ? ["prompt_only"]
+    : stored?.structuredModes ?? (capability.family === "spark" ? ["prompt_only" as const] : [
+      ...(builtin.nativeJsonSchema ? ["json_schema" as const] : []),
+      ...(builtin.nativeJsonObject ? ["json_object" as const] : []),
+      ...(builtin.nativeJsonSchema || builtin.nativeJsonObject ? ["tool_calling" as const] : []),
+      "prompt_only" as const,
+    ]);
+  const available = isAnthropicProtocol
+    ? (["prompt_only"] as StructuredMode[])
+    : modes.filter((mode) => !capability.failedModes.includes(mode));
+  return { ...builtin, structuredModes: modes, failedModes: isAnthropicProtocol ? [] : capability.failedModes,
     nativeJsonSchema: available.includes("json_schema"), nativeJsonObject: available.includes("json_object"),
     preferredStructuredStrategy: available[0] === "prompt_only" || !available[0] ? "prompt_json" : available[0],
     supportsReasoningToggle: officialDeepSeekThinking || capability.thinkingToggle.supported,

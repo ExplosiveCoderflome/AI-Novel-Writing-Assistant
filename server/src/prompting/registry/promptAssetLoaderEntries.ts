@@ -112,11 +112,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/audit/audit.prompts").auditChapterLightPrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.source.note@v1",
+    key: "bookAnalysis.source.note@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysis.prompts").bookAnalysisSourceNotePrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.source.merge@v1",
+    key: "bookAnalysis.source.merge@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysis.prompts").bookAnalysisSourceNoteMergePrompt as UnknownPromptAsset,
   },
   {
@@ -296,7 +296,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorPlanning.prompts").directorBookContractPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.creative_carryover.contract@v1",
+    key: "novel.creative_carryover.contract@v2",
     load: () => require("../prompts/novel/creativeCarryoverContract.prompts").creativeCarryoverContractPrompt as UnknownPromptAsset,
   },
   {
@@ -540,6 +540,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/chapterWriter.prompts").chapterWriterPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.chapter.direct_baseline_writer@v1",
+    load: () => require("../prompts/novel/directBaselineWriter.prompts").directBaselineWriterPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.timeline.extractor@v1",
     load: () => require("../prompts/novel/timelineExtractor.prompts").timelineExtractorPrompt as UnknownPromptAsset,
   },
@@ -680,11 +684,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
       load: () => require("../prompts/style/style.prompts").styleProfileExtractionPrompt as UnknownPromptAsset,
     },
     {
-      key: "style.profile.from_book_analysis@v3",
+      key: "style.profile.from_book_analysis@v4",
       load: () => require("../prompts/style/style.prompts").styleProfileFromBookAnalysisPrompt as UnknownPromptAsset,
     },
     {
-      key: "style.profile.from_brief@v2",
+      key: "style.profile.from_brief@v3",
       load: () => require("../prompts/style/style.prompts").styleProfileFromBriefPrompt as UnknownPromptAsset,
     },
     {
@@ -844,6 +848,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/editing/safeChapterRewrite.prompts").safeChapterRewritePrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.editing.issue_semantic_verify@v1",
+    load: () => require("../prompts/novel/editing/issueSemanticVerify.prompts").issueSemanticVerifyPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.director.adaptive_window_strategy@v1",
     load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
   },
@@ -858,6 +866,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
   {
     key: "novel.context.prose_query_expand@v1",
     load: () => require("../prompts/novel/context/historicalContext.prompts").proseQueryExpandPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.context.active_prose_lookup@v1",
+    load: () => require("../prompts/novel/context/activeProseLookup.prompts").activeProseLookupPrompt as UnknownPromptAsset,
   },
   {
     key: "novel.context.change_impact_causal@v1",

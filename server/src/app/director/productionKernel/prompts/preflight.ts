@@ -14,7 +14,13 @@ import {
 } from "../../../../llm/structuredExecutionPlan";
 import { withLlmExecutionPolicy } from "../../../../platform/llm/execution";
 import type { PhysicalModelRequest } from "../../../../platform/llm/retries";
-import { hashProductionContent, ProductionContextBudgetError, type ArtifactPromptDescription } from "../../../../modules/production";
+import {
+  checkArtifactPromptContextBudget,
+  hashProductionContent,
+  ProductionContextBudgetError,
+  type ArtifactPromptDescription,
+  type ArtifactPromptTargetBudget,
+} from "../../../../modules/production";
 import { canonicalProductionJson, checkContextBudget } from "../../../../modules/production/common";
 
 export interface KernelPromptPreparerDependencies {
@@ -178,12 +184,31 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
     }
     const rows=[...configurations.entries()],outputTokens=Math.max(...rows.map(([,row])=>row.configuration.maxTokens!));
     const contextWindow=Math.min(...rows.map(([,row])=>row.window)),renderedInput=canonical({messages:initial,responseFormats:formats});
-    if(!checkContextBudget({input:renderedInput,contextWindow,outputTokens,safetyTokens:1024}).ok)throw new ProductionContextBudgetError();
-    for(const [,row]of rows)if(!checkContextBudget({input:canonical({messages:initial,responseFormats:formats,modelKwargs:row.configuration.modelKwargs ?? null}),
-      contextWindow:row.window,outputTokens:row.configuration.maxTokens!,safetyTokens:1024}).ok)throw new ProductionContextBudgetError();
+    const encoder=new TextEncoder();
+    const targetBudgetsMap=new Map<string,ArtifactPromptTargetBudget>();
+    for(const [,row]of rows){
+      const rowInput=canonical({messages:initial,responseFormats:formats,modelKwargs:row.configuration.modelKwargs ?? null});
+      const inputTokenCount=encoder.encode(rowInput).length;
+      const targetBudget:ArtifactPromptTargetBudget={
+        provider:row.configuration.provider,
+        model:row.configuration.model,
+        contextWindow:row.window,
+        outputTokens:row.configuration.maxTokens!,
+        inputTokenCount,
+      };
+      const key=JSON.stringify([targetBudget.provider,targetBudget.model,targetBudget.contextWindow,targetBudget.outputTokens,targetBudget.inputTokenCount]);
+      if(!targetBudgetsMap.has(key))targetBudgetsMap.set(key,targetBudget);
+    }
+    const targetBudgets=[...targetBudgetsMap.values()];
     const description:ArtifactPromptDescription={identity:digest({asset:request.asset.id,version:request.asset.version,
       configurations:rows.map(([key,row])=>({key,window:row.window})),fallback,renderedHash:hashProductionContent(renderedInput)}),
-      promptVersion:request.asset.version,provider:primary.provider,model:primary.model,outputTokens,requestOutputTokens:primary.maxTokens!,contextWindow,renderedInput};
+      promptVersion:request.asset.version,provider:primary.provider,model:primary.model,outputTokens,requestOutputTokens:primary.maxTokens!,contextWindow,renderedInput,targetBudgets};
+    const budgetCheck=checkArtifactPromptContextBudget(description,1024);
+    if(!budgetCheck.ok){
+      throw new ProductionContextBudgetError(
+        `模型 ${budgetCheck.failedTarget.provider}/${budgetCheck.failedTarget.model} 上下文预算不足（窗口 ${budgetCheck.failedTarget.contextWindow ?? "未知"}，输出上限 ${budgetCheck.failedTarget.outputTokens}，安全预留 1024）。`,
+      );
+    }
     const assertConfiguration=(configuration:ResolvedLLMClientOptions)=>{
       const row=configurations.get(configurationKey(configuration));if(!row){throw new Error("Kernel model configuration snapshot changed");}return row;
     };

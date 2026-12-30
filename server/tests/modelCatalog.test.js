@@ -61,4 +61,20 @@ test("custom model catalog uses the configured authentication header", () => {
   assert.deepEqual(buildProviderModelHeaders("custom_gateway", "secret", "none"), {
     Accept: "application/json",
   });
+  assert.deepEqual(buildProviderModelHeaders("custom_gateway", undefined, "none", "openai_compatible"), {
+    Accept: "application/json",
+  });
+  assert.deepEqual(buildProviderModelHeaders("custom_anthropic_local", undefined, "none", "anthropic"), {
+    Accept: "application/json",
+    "anthropic-version": process.env.ANTHROPIC_VERSION ?? "2023-06-01",
+  });
+  assert.deepEqual(buildProviderModelHeaders("custom_anthropic_local", "   ", "none", "anthropic"), {
+    Accept: "application/json",
+    "anthropic-version": process.env.ANTHROPIC_VERSION ?? "2023-06-01",
+  });
+  assert.deepEqual(buildProviderModelHeaders("custom_anthropic_local", "secret", "x-api-key", "anthropic"), {
+    Accept: "application/json",
+    "anthropic-version": process.env.ANTHROPIC_VERSION ?? "2023-06-01",
+    "x-api-key": "secret",
+  });
 });

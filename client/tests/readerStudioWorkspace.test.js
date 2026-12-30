@@ -113,7 +113,7 @@ test("F5 ModelRoutePreflightBadge and settings API wire preflight check with 1:1
   assert.match(modelRoutesPageSrc, /ModelRoutePreflightBadge/);
 });
 
-test("R3 BeginnerAuthorFocusStrip and #646 ApprovalPreference scope notice are wired cleanly with 1:1 i18n", () => {
+test("R3 BeginnerAuthorFocusStrip is wired cleanly with 1:1 i18n", () => {
   const zhFocusKeys = collectLeafKeys(zhBookOverview.focusStrip);
   const enFocusKeys = collectLeafKeys(enBookOverview.focusStrip);
   assert.deepEqual(zhFocusKeys, enFocusKeys, "zh-CN and en bookOverview.focusStrip keys must match 1:1");
@@ -121,14 +121,11 @@ test("R3 BeginnerAuthorFocusStrip and #646 ApprovalPreference scope notice are w
 
   const overviewSrc = read("../src/pages/directorNext/workspace/assets/BookOverviewDetail.tsx");
   const focusStripSrc = read("../src/pages/directorNext/workspace/assets/BeginnerAuthorFocusStrip.tsx");
-  const approvalCardSrc = read("../src/pages/settings/AutoDirectorApprovalPreferenceCard.tsx");
 
   assert.match(overviewSrc, /BeginnerAuthorFocusStrip/);
   assert.match(focusStripSrc, /kind: "production_flow"/);
   assert.match(focusStripSrc, /kind: "reader_studio"/);
   assert.match(focusStripSrc, /onHandoffToBookEdit/);
-  assert.match(approvalCardSrc, /approvalPreferencesScopeNote/);
-  assert.doesNotMatch(approvalCardSrc, /"收起审批授权偏好"/);
 });
 
 async function flushUi(act, rounds = 4) {
@@ -709,8 +706,12 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     await flushUi(act);
 
     const secondDraftTab = [...document.querySelectorAll("[role='tab']")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.secondDraft));
+    const moreToolsBtn = [...document.querySelectorAll("button")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.moreToolsShow));
+    assert.ok(secondDraftTab && moreToolsBtn);
+    await act(async () => { moreToolsBtn.click(); });
+    await flushUi(act);
     const branchingTab = [...document.querySelectorAll("[role='tab']")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.branching));
-    assert.ok(secondDraftTab && branchingTab);
+    assert.ok(branchingTab);
     await act(async () => { secondDraftTab.click(); });
     await flushUi(act);
     const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.secondDraft.generateAction));
@@ -1206,6 +1207,198 @@ test("Batch 4 second-draft UI: exclusion persist is not issued from a state upda
   queryClient.clear();
 });
 
+test("Review P1 second-draft UI: rapid 10 sequential toggles advance updatedAt without 409 self-conflict, and failed save blocks apply", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const toastErrors = [];
+  components.toast.error = (message) => { toastErrors.push(String(message ?? "")); };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origToastError;
+  });
+
+  const proposals = Array.from({ length: 10 }, (_, idx) => ({
+    proposalId: `p-${idx + 1}`,
+    pass: "language",
+    priority: "p0",
+    chapterId: "ch-1",
+    chapterOrder: 1,
+    chapterTitle: `雨夜旧信-${idx + 1}`,
+    sourceContentHash: "h1",
+    isWholeChapterRewrite: false,
+    targetQuote: `原句${idx + 1}`,
+    replacementText: `新句${idx + 1}`,
+    quoteVerified: true,
+    quoteOccurrencesCount: 1,
+    reason: `理由${idx + 1}`,
+    dependsOnChapterOrders: [],
+    status: "pending",
+  }));
+
+  let version = 0;
+  let forceConflictNextPut = false;
+  let session = {
+    sessionId: "sd-session-rapid",
+    novelId: "novel-rapid",
+    plan: {
+      planId: "plan-rapid",
+      novelId: "novel-rapid",
+      summary: "10 条建议",
+      passesExecuted: ["language"],
+      skippedPasses: [],
+      rejectedUnverifiedCount: 0,
+      createdAt: "2026-12-28T00:00:00.000Z",
+      proposals,
+    },
+    excludedProposalIds: [],
+    proposalStatuses: Object.fromEntries(proposals.map((p) => [p.proposalId, "pending"])),
+    fromChapterOrder: 1,
+    toChapterOrder: 1,
+    selectedPasses: ["language"],
+    completedPasses: [],
+    nextPassHint: null,
+    updatedAt: "2026-12-28T00:00:00.000Z",
+  };
+
+  const putHistory = [];
+  const applyCalls = [];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : (config.data ?? {});
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    const conflictError = () => {
+      const err = new Error("Request failed with status code 409");
+      err.isAxiosError = true;
+      err.config = config;
+      err.response = {
+        status: 409,
+        statusText: "Conflict",
+        data: { success: false, error: "二稿会话已在其他窗口更新" },
+        headers: {},
+        config,
+      };
+      return err;
+    };
+
+    if (method === "GET" && url.endsWith("/v1/second-draft/session")) {
+      return ok({ pendingSession: session, undoableReceipts: [] });
+    }
+    if (method === "PUT" && url.endsWith("/v1/second-draft/session")) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      putHistory.push({
+        expectedSessionId: body.expectedSessionId,
+        expectedPlanId: body.expectedPlanId,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        excludedProposalIds: body.excludedProposalIds,
+      });
+      if (forceConflictNextPut || (body.expectedUpdatedAt && body.expectedUpdatedAt !== session.updatedAt)) {
+        forceConflictNextPut = false;
+        throw conflictError();
+      }
+      version += 1;
+      const excluded = Array.isArray(body.excludedProposalIds) ? body.excludedProposalIds : [];
+      const nextStatuses = Object.fromEntries(
+        proposals.map((p) => [p.proposalId, excluded.includes(p.proposalId) ? "skipped" : "pending"]),
+      );
+      session = {
+        ...session,
+        excludedProposalIds: excluded,
+        proposalStatuses: nextStatuses,
+        updatedAt: `2026-12-28T00:00:${String(version).padStart(2, "0")}.000Z`,
+      };
+      return ok(session);
+    }
+    if (method === "POST" && url.endsWith("/v1/second-draft/apply")) {
+      applyCalls.push(body);
+      return ok({
+        appliedIds: (body.proposals ?? []).map((p) => p.proposalId),
+        skippedIds: body.excludeProposalIds ?? [],
+        failedItems: [],
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: null,
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "雨夜旧信", content: "正文内容", wordCount: 4, status: "completed", updatedAt: "2026-12-28T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(components.SecondDraftSection, { novelId: "novel-rapid", chapters, maxReadableChapterOrder: 1 }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  // Rapidly uncheck all 10 proposals back-to-back without waiting between clicks!
+  const checkboxes = [...document.querySelectorAll("input[type='checkbox']")];
+  assert.equal(checkboxes.length, 10);
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) {
+      checkboxes[i].click();
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  await flushUi(act, 8);
+
+  assert.equal(toastErrors.length, 0, `Rapid 10 toggles must produce ZERO 409 self-conflicts, got: ${toastErrors.join("; ")}`);
+  assert.equal(putHistory.length, 10);
+  assert.equal(session.excludedProposalIds.length, 10, "All 10 rapid exclusions must persist cleanly");
+
+  // Re-check proposal 10 rapidly, and click Apply immediately while persist is still in flight ->
+  // Apply MUST wait for persist to finish and submit only proposal 10!
+  await act(async () => {
+    checkboxes[9].click();
+  });
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyBtn);
+  await act(async () => {
+    applyBtn.click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await flushUi(act, 8);
+  assert.equal(applyCalls.length, 1);
+  assert.deepEqual(applyCalls[0].proposals.map((p) => p.proposalId), ["p-10"]);
+  assert.equal(applyCalls[0].excludeProposalIds.length, 9);
+
+  // Now simulate a real 409 conflict on toggle -> must preserve local selection (normalized error.status === 409)
+  // AND clicking Apply MUST abort without calling /v1/second-draft/apply!
+  forceConflictNextPut = true;
+  await act(async () => {
+    checkboxes[8].click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await flushUi(act, 6);
+  assert.equal(checkboxes[8].checked, true, "409 conflict (via normalized error.status) must keep local toggle state for review");
+
+  await act(async () => {
+    applyBtn.click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await flushUi(act, 6);
+  assert.equal(applyCalls.length, 1, "Apply MUST abort when latest selection persist failed");
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});
+
 test("Batch 1 D2 understanding renders adoptedDomains and missingReasonUiMessages in zh-CN and en without leaking Chinese in en", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
@@ -1594,7 +1787,7 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
         asOfChapter: config.params?.asOfChapter ?? null,
         whatAuthorWantsToExpress: "旧结局",
         desiredReaderExperience: null,
-        absoluteForbiddenRedLines: [],
+        absoluteForbiddenRedLines: ["[stage:stage-1] 开篇不提前揭露底牌"],
         currentStoryPosition: { latestWrittenChapterOrder: 2, openConflictCount: 0, pendingPayoffCount: 0 },
         intentVersion: "v1",
         provenanceSources: ["Novel"],
@@ -1635,12 +1828,29 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
   assert.ok(understandingCalls.length >= 1);
   assert.equal(understandingCalls[0].params?.asOfChapter, undefined);
 
-  const select = document.querySelector("select");
-  assert.ok(select);
+  // Default state keeps consensus details and goal-preview form collapsed so tabs appear immediately
+  assert.equal(document.querySelector('section [role="combobox"]'), null, "asOfChapter select should be collapsed by default");
+  const expandConsensusBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.expandDetails)
+  ));
+  assert.ok(expandConsensusBtn, "expand consensus button must be visible");
+  await act(async () => { expandConsensusBtn.click(); });
+  await flushUi(act);
+  assert.ok(document.body.textContent?.includes("阶段 1"), "raw [stage:stage-1] prefix must render as readable stage badge");
+  assert.equal(document.body.textContent?.includes("[stage:stage-1]"), false, "raw [stage:stage-1] tag must not leak to UI");
+
+  const selectTrigger = document.querySelector('section [role="combobox"]');
+  assert.ok(selectTrigger);
   await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
-    setter.call(select, "1");
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    selectTrigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flushUi(act);
+  const chapter1Option = [...document.querySelectorAll('[role="option"]')].find((el) => (
+    el.textContent?.includes("截至第 1 章")
+  ));
+  assert.ok(chapter1Option, "chapter 1 option must render in global Select popover");
+  await act(async () => {
+    chapter1Option.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   await flushUi(act);
   assert.ok(
@@ -1655,6 +1865,13 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
     )),
     "queryKey must include the selected asOfChapter",
   );
+
+  const openGoalPreviewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.goalPreviewTrigger)
+  ));
+  assert.ok(openGoalPreviewBtn, "goal preview trigger button must be visible");
+  await act(async () => { openGoalPreviewBtn.click(); });
+  await flushUi(act);
 
   const endingInput = [...document.querySelectorAll("input")].find((input) => (
     input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewEndingLabel
@@ -1760,6 +1977,13 @@ test("Batch 1 studio goal preview sends cleared fields and empty forbidden direc
       createElement(components.ReaderAndRevisionStudioView, { book }),
     ));
   });
+  await flushUi(act);
+
+  const openGoalPreviewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.goalPreviewTrigger)
+  ));
+  assert.ok(openGoalPreviewBtn, "goal preview trigger button must be visible");
+  await act(async () => { openGoalPreviewBtn.click(); });
   await flushUi(act);
 
   const endingInput = [...document.querySelectorAll("input")].find((input) => (

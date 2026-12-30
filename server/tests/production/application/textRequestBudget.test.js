@@ -94,6 +94,7 @@ function fixture() {
       resolvePromptOverlaysForAsset: noop,
     },
     '../diagnostics/promptRunnerDiagnostics': loadRuntimeSource('../../../prompting/diagnostics/promptRunnerDiagnostics.ts', {
+      'node:crypto': require('node:crypto'),
       '../../services/novel/novelP0Utils': { toText: value => value || '' },
       '../../services/novel/runtime/chapterContextDeliveryReceipt': { recordChapterContextDeliveryReceipt: async () => {} },
       '../core/promptQualityTelemetry': { recordPromptQualityEvent: noop },

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BaseMessage } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { LlmTokenUsageSnapshot } from "../../llm/usageTracking";
@@ -76,6 +77,21 @@ export function safeJsonStringify(value: unknown): string {
 
 export function estimateRenderedPromptChars(messages: BaseMessage[]): number {
   return messages.reduce((sum, message) => sum + toText(message.content).length, 0);
+}
+
+/**
+ * Computes a deterministic content hash over all rendered prompt messages (role + exact text)
+ * so equal-length template edits always produce a distinct `inputFingerprint`.
+ */
+export function hashRenderedPromptMessages(messages: BaseMessage[]): string {
+  const hash = createHash("sha256");
+  for (const message of messages) {
+    hash.update(String(message.getType?.() ?? "unknown"), "utf8");
+    hash.update("\u001f", "utf8");
+    hash.update(toText(message.content), "utf8");
+    hash.update("\u001e", "utf8");
+  }
+  return hash.digest("hex").slice(0, 24);
 }
 
 export function estimateOutputChars(output: unknown): number {
@@ -199,6 +215,7 @@ export function recordPromptCompletion(input: {
   fallbackUsed?: boolean;
   latencyMs: number;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   tokenUsage?: LlmTokenUsageSnapshot | null;
   postValidateFailureRecovered?: boolean;
 }): void {
@@ -242,6 +259,7 @@ export function recordPromptCompletion(input: {
       fallbackUsed: Boolean(input.fallbackUsed),
       status: "completed",
       renderedPromptChars: input.renderedPromptChars ?? null,
+      renderedPromptHash: input.renderedPromptHash ?? null,
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
       summarizedBlockIds: input.context.summarizedBlockIds,
@@ -266,6 +284,7 @@ export function recordPromptFailure(input: {
   model?: string;
   latencyMs: number;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   error: unknown;
 }): void {
   recordPromptQualityEvent({
@@ -304,6 +323,7 @@ export function recordPromptFailure(input: {
       model: input.model ?? null,
       status: "failed",
       renderedPromptChars: input.renderedPromptChars ?? null,
+      renderedPromptHash: input.renderedPromptHash ?? null,
       errorSummary: sanitizeDiagnosticMessage(stringifyPromptError(input.error)).slice(0, 240),
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
@@ -336,6 +356,7 @@ export function buildPromptRunResult<T>(input: {
   latencyMs: number;
   invocation: PromptInvocationMeta;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   tokenUsage?: LlmTokenUsageSnapshot | null;
   postValidateFailureRecovered?: boolean;
 }): PromptRunResult<T> {
@@ -370,6 +391,7 @@ export function buildPromptRunResult<T>(input: {
     fallbackUsed: input.fallbackUsed,
     latencyMs: meta.latencyMs,
     renderedPromptChars: input.renderedPromptChars,
+    renderedPromptHash: input.renderedPromptHash,
     tokenUsage: input.tokenUsage,
     postValidateFailureRecovered: input.postValidateFailureRecovered,
   });

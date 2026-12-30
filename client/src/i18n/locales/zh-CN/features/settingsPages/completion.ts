@@ -43,7 +43,7 @@ export default {
   "canStart": "可以开始创作，也可以先到模型路由页检测连接。",
   "modelsDescription": "添加模型厂商、选择模型并管理连接。",
   "routesDescription": "为不同创作任务选择模型并检查连接状态。",
-  "directorDescription": "安排问题处理、确认偏好与提醒方式。",
+  "directorDescription": "配置单章 Token 预算、暂停提醒与问题处理规则。",
   "knowledgeDescription": "让资料和写法偏好参与后续创作。",
   "maintenanceDescription": "查看适用于当前设备的更新和数据维护。",
   "modelNotSelected": "未选择模型",
@@ -56,5 +56,5 @@ export default {
   "retrievalOptional": "可选增强，暂不影响开始创作",
   "desktopMaintenance": "可检查桌面更新和本机旧数据",
   "webMaintenance": "网页端无需桌面维护",
-  "directorSummary": "设置确认偏好、问题处理和通知方式",
+  "directorSummary": "设置单章预算、暂停提醒与问题处理策略",
 } as const;

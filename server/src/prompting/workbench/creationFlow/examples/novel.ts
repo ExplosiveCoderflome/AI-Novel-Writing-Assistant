@@ -200,7 +200,7 @@ export const novelExamples: Record<string, unknown> = {
     presets: ["more_hooky"],
     feedback: "〈作者反馈〉",
   },
-  "novel.creative_carryover.contract@v1": {
+  "novel.creative_carryover.contract@v2": {
     mode: "continuation",
     analysisTitle: "〈拆书标题〉",
     documentTitle: "〈文档标题〉",
@@ -485,6 +485,18 @@ export const novelExamples: Record<string, unknown> = {
     nextChapterHead: "〈下一章开头〉",
     chapterContent: "〈当前章节正文〉",
   },
+  "novel.editing.issue_semantic_verify@v1": {
+    bookTitle: "〈书名〉",
+    chapterOrder: 1,
+    chapterTitle: "〈章节名〉",
+    issueSource: "independent_reader",
+    issueReason: "〈原精修问题描述〉",
+    readerFeedback: "〈独立试读或专项审查补充反馈〉",
+    originalTargetQuote: "〈修改前原句〉",
+    keepFacts: ["〈必须保留的既定事实〉"],
+    proseChangedSinceBaseline: true,
+    currentChapterContent: "〈当前已保存章节正文〉",
+  },
   "novel.director.adaptive_window_strategy@v1": {
     bookTitle: "〈书名〉",
     fromChapterOrder: 1,
@@ -636,5 +648,29 @@ export const novelExamples: Record<string, unknown> = {
       chapterTitle: "〈候选章名〉",
       excerpt: "〈候选章节片段〉",
     }],
+  },
+  "novel.chapter.direct_baseline_writer@v1": {
+    novelTitle: "〈书名〉",
+    genre: "〈题材〉",
+    chapterOrder: 6,
+    chapterTitle: "〈章名〉",
+    objective: "〈本章写作目标〉",
+    targetWordCount: 1500,
+    hardConstraints: ["〈不可违背的硬底线〉"],
+    endingPreference: "〈章末收束偏好〉",
+    allowedPrecedingProse: [{
+      order: 5,
+      title: "〈前一章章名〉",
+      content: "〈允许读取的前文正文片段〉",
+    }],
+    authorPreferences: ["〈已确认的作者表达偏好〉"],
+  },
+  "novel.context.active_prose_lookup@v1": {
+    chapterOrder: 6,
+    chapterTitle: "〈章名〉",
+    chapterObjective: "〈本章写作目标〉",
+    knownParticipantNames: ["〈主角〉"],
+    existingExcerptSummaries: ["〈已有远期原文摘要〉"],
+    maxRequests: 3,
   },
 };

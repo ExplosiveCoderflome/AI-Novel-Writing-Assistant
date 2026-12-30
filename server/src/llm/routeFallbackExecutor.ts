@@ -6,7 +6,12 @@ import { isPrismaMissingTableError } from "../db/prismaErrors";
 import { hasActiveLlmExecutionPolicy } from "../platform/llm/execution";
 import { runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
 import { redactInvocationPayload } from "../platform/llm/usage";
-import { classifyFallbackEligibility, isTerminalFallbackError } from "./fallbackEligibility";
+import {
+  classifyFallbackEligibility,
+  formatFallbackSwitchReason,
+  isTerminalFallbackError,
+  shouldSkipFallbackCandidate,
+} from "./fallbackEligibility";
 import { getResolvedLLMClientOptionsFromInstance, type ResolvedLLMClientOptions } from "./factory";
 import type { StreamTimeoutController } from "./invokeTimeout";
 import { filterCompatibleFallbackCandidates } from "./modelCapabilities";
@@ -378,13 +383,24 @@ export async function executeWithRouteFallback<T>(input: {
     }
   }
 
+  const primaryEligibility = primaryError ? classifyFallbackEligibility(primaryError, input.signal) : null;
+
   for (const entry of dedupedChain) {
-    if (healthCooldown.enabled && targetHealthRegistry.isCoolingDown(entry)) {
+    const gate = shouldSkipFallbackCandidate({
+      candidate: entry,
+      primaryProvider: primaryIdentity.provider,
+      primaryCoolingDown,
+      primaryEligibility,
+      candidateCoolingDown: healthCooldown.enabled && targetHealthRegistry.isCoolingDown(entry),
+    });
+    if (gate.skip) {
       continue;
     }
-    const routeDegradedReason = primaryCoolingDown
-      ? `${primaryErrorSummary ?? "主目标冷却中"}，直接切换至 ${entry.provider}/${entry.model}`
-      : `主目标失败（${primaryErrorSummary ?? "可重试传输失败"}），降级至 ${entry.provider}/${entry.model}`;
+    const routeDegradedReason = formatFallbackSwitchReason({
+      primaryCoolingDown,
+      primaryErrorSummary,
+      candidate: entry,
+    });
     try {
       const result = await runWithLlmLiveAttemptKind("fallback", async () => {
         const llm = await input.createLlm(
@@ -752,20 +768,21 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
                 let switched = false;
                 while (state.nextCandidateIndex < candidates.length) {
                   const entry = candidates[state.nextCandidateIndex++];
-                  if (healthCooldown.enabled && targetHealthRegistry.isCoolingDown(entry)) {
+                  const gate = shouldSkipFallbackCandidate({
+                    candidate: entry,
+                    primaryProvider: primaryIdentity.provider,
+                    primaryCoolingDown: state.primaryCoolingDown,
+                    primaryEligibility: state.primaryEligibility,
+                    candidateCoolingDown: healthCooldown.enabled && targetHealthRegistry.isCoolingDown(entry),
+                  });
+                  if (gate.skip) {
                     continue;
                   }
-                  if (
-                    !state.primaryCoolingDown
-                    && state.primaryEligibility
-                    && entry.strictTransportOnly
-                    && !state.primaryEligibility.eligible
-                  ) {
-                    continue;
-                  }
-                  const routeDegradedReason = state.primaryCoolingDown
-                    ? `${state.primaryErrorSummary ?? "主目标冷却中"}，直接切换至 ${entry.provider}/${entry.model}`
-                    : `主目标失败（${state.primaryErrorSummary ?? "可重试传输失败"}），降级至 ${entry.provider}/${entry.model}`;
+                  const routeDegradedReason = formatFallbackSwitchReason({
+                    primaryCoolingDown: state.primaryCoolingDown,
+                    primaryErrorSummary: state.primaryErrorSummary,
+                    candidate: entry,
+                  });
                   try {
                     activeAttempt = await openFallbackAttempt(entry, routeDegradedReason, state.primaryErrorSummary);
                     switched = true;

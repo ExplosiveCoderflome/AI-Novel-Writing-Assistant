@@ -326,4 +326,10 @@ export default {
   "reviewAndAdoptCreationPlan": "Review & adopt creation plan",
   "carryoverStepRequiredHint": "One quick step before starting: confirm the reference creation plan first.",
   "adoptPlanAndGenerateDirections": "Adopt plan & generate directions",
+  "referenceBookFallbackLabel": "this book analysis",
+  "manualCreateContinuationDescription": "Continue the story based on the existing characters, world rules, ending state, and unresolved threads from {{source}}.",
+  "manualCreateAdaptationDescription": "Create an original novel with new characters, world, and plot while drawing on the structure, pacing, and craft of {{source}}.",
+  "manualCreateReferenceBannerTitle": "Reference analysis attached: {{source}}",
+  "manualCreateReferenceBannerDesc": "Structure, pacing, and craft from this reference will guide your new original novel. You can clear it anytime.",
+  "manualCreateReferenceClear": "Remove reference",
 } as const;

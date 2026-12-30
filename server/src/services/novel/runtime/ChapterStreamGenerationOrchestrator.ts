@@ -150,21 +150,18 @@ export class ChapterStreamGenerationOrchestrator {
         throw createSupersededGenerationError();
       }
       if (entryBaseline) {
-        const postPrepareBaseline = (await this.deps.contentFinalizationService.readChapterProseBaseline?.(novelId, chapterId)) ?? null;
-        const assembledHash = hashChapterContent(assembled.chapter.content);
+        const current = await this.deps.contentFinalizationService.readChapterProseBaseline?.(novelId, chapterId);
+        // Only a confirmed save by an older overlapping request can advance our baseline.
+        // The assembled context must already describe that exact draft.
         if (
-          postPrepareBaseline?.authorProvenance === "human_locked"
-          || assembledHash !== entryBaseline.contentHash
-          || (
-            postPrepareBaseline !== null
-            && (
-              postPrepareBaseline.contentHash !== entryBaseline.contentHash
-              || postPrepareBaseline.humanEditedAtIso !== entryBaseline.humanEditedAtIso
-            )
-          )
+          !current || current.authorProvenance === "human_locked"
+          || current.humanEditedAtIso !== entryBaseline.humanEditedAtIso
+          || hashChapterContent(assembled.chapter.content) !== current.contentHash
+          || (current.contentHash !== entryBaseline.contentHash && !attempt.matchesEarlierDraft(current.contentHash))
         ) {
           throw new ChapterContentVersionConflictError(chapterId);
         }
+        entryBaseline = current;
       }
       attempt.activate(requestSignal);
     } catch (error) {
@@ -186,7 +183,7 @@ export class ChapterStreamGenerationOrchestrator {
     });
     const buildRecoveryStatusOptions = (): MarkChapterStatusOptions => ({
       expectedCurrentStatus: "generating",
-      preserveUsableContentAsReview: true,
+      recoverFromCurrentContent: true,
       assertExecutionOwnership: () => attempt.assertOwnership(),
       runSerializedWrite: (operation) => attempt.runSerializedWrite(operation),
     });
@@ -247,7 +244,8 @@ export class ChapterStreamGenerationOrchestrator {
         ),
       );
     } catch (error) {
-      disposeAttempt();
+      // Activation already retired the previous writer, even when the first write fails.
+      await recoverAbortedOnce();
       throw error;
     }
 
@@ -347,6 +345,7 @@ export class ChapterStreamGenerationOrchestrator {
           });
           if (normalized.finalContent.trim()) {
             hasPersistedUsableDraft = true;
+            attempt.recordSavedDraft(hashChapterContent(normalized.finalContent));
           }
           await assertExecutionOwnership();
           const generatedContent = normalized.finalContent;

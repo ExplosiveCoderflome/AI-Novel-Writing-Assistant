@@ -178,24 +178,34 @@ test("the edit form hydrates legacy and stored book languages and sends the auth
   } finally { await h.close(); }
 });
 
-test("the director uses the work language for reference borrowing and first-stage inspiration before task creation", async t => {
+test("the director uses the work language for reference borrowing and hands off inspiration to opening chat before task creation", async t => {
   const carryoverPath = "/novels/director/creative-carryover-contracts";
   const h = await setup(t, "/novels/auto-director?referenceMode=adaptation&bookAnalysisId=synthetic&styleProfileId=synthetic-style", [
     "export { default as Page } from './pages/novels/autoDirector/AutoDirectorCreatePage';",
+    "export { default as OpeningChat } from './pages/directorNext/openingAgent/BookOpeningAgentPage';",
   ], req => {
     if (req.path === carryoverPath) return { status: "insufficient_material", bookAnalysisId: "synthetic", analysisTitle: "Synthetic reference", missingSectionTitles: [] };
     if (req.path === "/novels/director-versions") return { availableVersions: ["v1", "v2"], defaultVersion: "v2" };
+    if (req.path.startsWith("/director-next/book-opening-agent/sessions/")) return { sessionId: "open_synthetic", turns: [], brief: null, readyToLaunch: false, missingNotes: [] };
+    if (req.path === "/director-next/book-opening-agent/sessions") return [];
     return req.path === "/novels/director/idea-inspirations" ? { ideas: [] } : [];
   });
+  const { Routes, Route } = h.require("react-router-dom");
   try {
-    await h.render(h.React.createElement(h.components.Page));
+    await h.render(h.React.createElement(Routes, {},
+      h.React.createElement(Route, { path: "/novels/auto-director", element: h.React.createElement(h.components.Page) }),
+      h.React.createElement(Route, { path: "/novels/opening-chat", element: h.React.createElement(h.components.OpeningChat) }),
+    ));
     assert.equal(h.language().value, "en");
     await h.change(h.language(), "zh-CN");
     await h.flush(() => h.button("Suggest a few ideas").click());
+    await h.flush();
+    assert.equal(h.dom.window.location.pathname, "/novels/opening-chat");
     const carryover = h.calls.filter(req => req.path === carryoverPath);
     assert.deepEqual(carryover.map(req => req.body.writingLanguage), ["en", "zh-CN"]);
     assert.ok(carryover.every(req => req.body.bookAnalysisId === "synthetic"));
     const inspiration = h.calls.find(req => req.path === "/novels/director/idea-inspirations");
+    assert.ok(inspiration, "opening chat auto-generates ideas on arrival");
     assert.equal(inspiration.body.writingLanguage, "zh-CN");
     assert.equal(inspiration.body.workflowTaskId, undefined);
   } finally { await h.close(); }

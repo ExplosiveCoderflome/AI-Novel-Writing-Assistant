@@ -26,19 +26,23 @@ export type CreativeCarryoverGenerateResult =
     sourceVersionReadable: boolean;
   };
 
-export async function generateCreativeCarryoverContract(input: {
-  writingLanguage?: WritingLanguage;
-  mode: CreativeCarryoverMode;
-  closenessMode?: CreativeCarryoverClosenessMode;
-  bookAnalysisId: string;
-  userIdea?: string;
-  provider?: LLMProvider | string;
-  model?: string;
-  temperature?: number;
-}): Promise<ApiResponse<CreativeCarryoverGenerateResult>> {
+export async function generateCreativeCarryoverContract(
+  input: {
+    writingLanguage?: WritingLanguage;
+    mode: CreativeCarryoverMode;
+    closenessMode?: CreativeCarryoverClosenessMode;
+    bookAnalysisId: string;
+    userIdea?: string;
+    provider?: LLMProvider | string;
+    model?: string;
+    temperature?: number;
+  },
+  options?: { signal?: AbortSignal },
+): Promise<ApiResponse<CreativeCarryoverGenerateResult>> {
   const { data } = await apiClient.post<ApiResponse<CreativeCarryoverGenerateResult>>(
     "/novels/director/creative-carryover-contracts",
     input,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data;
 }

@@ -57,8 +57,27 @@ function buildHeaders(): HeadersInit {
   };
 }
 
+function normalizeQdrantUrl(qdrantUrl: string): string {
+  return qdrantUrl.trim().replace(/\/+$/, "");
+}
+
+function toCollectionBaseUrl(qdrantUrl: string, collection: string): string {
+  return `${normalizeQdrantUrl(qdrantUrl)}/collections/${collection}`;
+}
+
 function toCollectionUrl(suffix: string): string {
-  return `${ragConfig.qdrantUrl}/collections/${ragConfig.qdrantCollection}${suffix}`;
+  return `${toCollectionBaseUrl(ragConfig.qdrantUrl, ragConfig.qdrantCollection)}${suffix}`;
+}
+
+async function consumeResponseBody(response: Response): Promise<void> {
+  if (response.bodyUsed) {
+    return;
+  }
+  try {
+    await response.body?.cancel();
+  } catch {
+    // ignore stream cancel errors
+  }
 }
 
 function estimateJsonBytes(value: unknown): number {
@@ -68,10 +87,26 @@ function estimateJsonBytes(value: unknown): number {
 import {protectRagRead, ragReadOnlyExecution, RagIndexUnavailableError} from "./execution";
 
 export class VectorStoreService {
-  private ensuredDimension = 0;
+  private ensuredCollectionKey = "";
+  private ensuredCollectionBaseUrl = "";
+  private readonly inFlightEnsure = new Map<string, Promise<void>>();
   private readonly upsertWrapperBytes = estimateJsonBytes({ points: [] });
   private static readonly timeoutPattern = /Qdrant 请求超时/;
   private static readonly logPrefix = "[RAG][Qdrant]";
+
+  private invalidateCollectionCache(targetUrl: string): void {
+    if (!this.ensuredCollectionBaseUrl) {
+      return;
+    }
+    if (
+      targetUrl === this.ensuredCollectionBaseUrl
+      || targetUrl.startsWith(`${this.ensuredCollectionBaseUrl}/`)
+      || targetUrl.startsWith(`${this.ensuredCollectionBaseUrl}?`)
+    ) {
+      this.ensuredCollectionKey = "";
+      this.ensuredCollectionBaseUrl = "";
+    }
+  }
 
   private logInfo(message: string, meta?: Record<string, unknown>): void {
     if (!ragConfig.verboseLog) {
@@ -123,6 +158,9 @@ export class VectorStoreService {
       },
     });
     if (!response.ok) {
+      if (response.status === 404) {
+        this.invalidateCollectionCache(url);
+      }
       const text = await response.text();
       throw new Error(`Qdrant 请求失败(${response.status})：${text}`);
     }
@@ -223,53 +261,35 @@ export class VectorStoreService {
     "characterRole", "chapterAnchor", "genreTags", "sellingPointTags",
   ] as const;
 
-  private async ensurePayloadIndexes(): Promise<void> {
+  private async ensurePayloadIndexes(collectionBaseUrl: string): Promise<void> {
     for (const field of this.PAYLOAD_INDEX_FIELDS) {
+      let response: Response;
       try {
-        await this.request(toCollectionUrl("/index"), {
+        response = await this.fetchWithTimeout(`${collectionBaseUrl}/index`, {
           method: "PUT",
+          headers: buildHeaders(),
           body: JSON.stringify({ field_name: field, field_schema: "keyword" }),
         });
       } catch {
-        // 已存在时 Qdrant 返回错误，忽略
+        // 已存在或非关键网络抖动时忽略
+        continue;
       }
+      if (response.status === 404) {
+        this.invalidateCollectionCache(collectionBaseUrl);
+        const text = await response.text();
+        throw new Error(`Qdrant 请求失败(404)：${text}`);
+      }
+      await consumeResponseBody(response);
     }
     this.logInfo("Payload indexes ensured.", { fields: this.PAYLOAD_INDEX_FIELDS });
   }
 
-  async ensureCollection(dimension: number): Promise<void> {
-    if (ragReadOnlyExecution()) return this.assertReadOnlyCollection(dimension);
-    if (dimension <= 0) {
-      throw new Error("向量维度无效。");
-    }
-    if (this.ensuredDimension === dimension) {
-      return;
-    }
-
-    const getResponse = await this.fetchWithTimeout(toCollectionUrl(""), { headers: buildHeaders() });
-    if (getResponse.status === 404) {
-      this.logInfo("Collection not found; creating collection.", {
-        collection: ragConfig.qdrantCollection,
-        dimension,
-      });
-      await this.request(toCollectionUrl(""), {
-        method: "PUT",
-        body: JSON.stringify({
-          vectors: {
-            size: dimension,
-            distance: "Cosine",
-          },
-        }),
-      });
-      await this.ensurePayloadIndexes();
-      this.ensuredDimension = dimension;
-      return;
-    }
-    if (!getResponse.ok) {
-      const text = await getResponse.text();
-      throw new Error(`Qdrant 集合检查失败(${getResponse.status})：${text}`);
-    }
-    const payload = await getResponse.json() as {
+  private async verifyExistingCollectionDimension(
+    response: Response,
+    collection: string,
+    dimension: number,
+  ): Promise<void> {
+    const payload = await response.json() as {
       result?: {
         config?: {
           params?: {
@@ -279,25 +299,113 @@ export class VectorStoreService {
       };
     };
     const existingDimension = payload.result?.config?.params?.vectors?.size;
-    if (existingDimension && existingDimension !== dimension) {
+    if (typeof existingDimension === "number" && existingDimension !== dimension) {
       throw new Error(`Qdrant 集合维度不匹配：existing=${existingDimension}, expected=${dimension}`);
     }
     this.logInfo("Collection ready.", {
-      collection: ragConfig.qdrantCollection,
+      collection,
       expectedDimension: dimension,
       existingDimension: existingDimension ?? dimension,
     });
+  }
+
+  private async ensureCollectionInternal(
+    qdrantUrl: string,
+    collection: string,
+    dimension: number,
+    collectionKey: string,
+  ): Promise<void> {
+    const normalizedUrl = normalizeQdrantUrl(qdrantUrl);
+    const collectionBaseUrl = toCollectionBaseUrl(normalizedUrl, collection);
+    const getResponse = await this.fetchWithTimeout(collectionBaseUrl, { headers: buildHeaders() });
+    if (getResponse.status === 404) {
+      await consumeResponseBody(getResponse);
+      this.logInfo("Collection not found; creating collection.", {
+        collection,
+        dimension,
+      });
+      const createResponse = await this.fetchWithTimeout(collectionBaseUrl, {
+        method: "PUT",
+        headers: buildHeaders(),
+        body: JSON.stringify({
+          vectors: {
+            size: dimension,
+            distance: "Cosine",
+          },
+        }),
+      });
+      if (createResponse.status === 409) {
+        await consumeResponseBody(createResponse);
+        const recheckResponse = await this.fetchWithTimeout(collectionBaseUrl, { headers: buildHeaders() });
+        if (!recheckResponse.ok) {
+          const text = await recheckResponse.text();
+          throw new Error(`Qdrant 集合检查失败(${recheckResponse.status})：${text}`);
+        }
+        await this.verifyExistingCollectionDimension(recheckResponse, collection, dimension);
+      } else if (!createResponse.ok) {
+        const text = await createResponse.text();
+        throw new Error(`Qdrant 请求失败(${createResponse.status})：${text}`);
+      } else {
+        await consumeResponseBody(createResponse);
+      }
+      await this.ensurePayloadIndexes(collectionBaseUrl);
+      if (normalizeQdrantUrl(ragConfig.qdrantUrl) === normalizedUrl && ragConfig.qdrantCollection === collection) {
+        this.ensuredCollectionKey = collectionKey;
+        this.ensuredCollectionBaseUrl = collectionBaseUrl;
+      }
+      return;
+    }
+    if (!getResponse.ok) {
+      const text = await getResponse.text();
+      throw new Error(`Qdrant 集合检查失败(${getResponse.status})：${text}`);
+    }
+    await this.verifyExistingCollectionDimension(getResponse, collection, dimension);
     // 已有集合也确保 payload index 存在（幂等操作）
-    await this.ensurePayloadIndexes();
-    this.ensuredDimension = dimension;
+    await this.ensurePayloadIndexes(collectionBaseUrl);
+    if (normalizeQdrantUrl(ragConfig.qdrantUrl) === normalizedUrl && ragConfig.qdrantCollection === collection) {
+      this.ensuredCollectionKey = collectionKey;
+      this.ensuredCollectionBaseUrl = collectionBaseUrl;
+    }
+  }
+
+  async ensureCollection(dimension: number): Promise<void> {
+    if (ragReadOnlyExecution()) return this.assertReadOnlyCollection(dimension);
+    if (!Number.isSafeInteger(dimension) || dimension <= 0) {
+      throw new Error("向量维度无效。");
+    }
+    const qdrantUrl = normalizeQdrantUrl(ragConfig.qdrantUrl);
+    const collection = ragConfig.qdrantCollection;
+    const collectionKey = JSON.stringify([qdrantUrl, collection, dimension]);
+    if (this.ensuredCollectionKey === collectionKey) {
+      return;
+    }
+
+    const existingPromise = this.inFlightEnsure.get(collectionKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const task = this.ensureCollectionInternal(qdrantUrl, collection, dimension, collectionKey)
+      .finally(() => {
+        this.inFlightEnsure.delete(collectionKey);
+      });
+    this.inFlightEnsure.set(collectionKey, task);
+    return task;
   }
 
   /** Generation validates an existing index; explicit indexing remains responsible for creating it. */
   async assertReadOnlyCollection(dimension?: number): Promise<void> {
     return protectRagRead(async () => {
       try {
-      const response = await this.fetchWithTimeout(toCollectionUrl(""), {headers: buildHeaders()});
-      if (!response.ok) throw new RagIndexUnavailableError();
+      const collectionBaseUrl = toCollectionUrl("");
+      const response = await this.fetchWithTimeout(collectionBaseUrl, {headers: buildHeaders()});
+      if (!response.ok) {
+        if (response.status === 404) {
+          this.invalidateCollectionCache(collectionBaseUrl);
+        }
+        await consumeResponseBody(response);
+        throw new RagIndexUnavailableError();
+      }
       const value = await response.json() as {result?: {config?: {params?: {vectors?: {size?: number}}};
         payload_schema?: Record<string, {data_type?: string}>}};
       const actual = value.result?.config?.params?.vectors?.size;
@@ -340,12 +448,30 @@ export class VectorStoreService {
       return;
     }
     const startedAt = Date.now();
-    await this.request(toCollectionUrl("/points/delete?wait=true"), {
+    const qdrantUrl = normalizeQdrantUrl(ragConfig.qdrantUrl);
+    const collection = ragConfig.qdrantCollection;
+    const collectionBaseUrl = toCollectionBaseUrl(qdrantUrl, collection);
+    const response = await this.fetchWithTimeout(`${collectionBaseUrl}/points/delete?wait=true`, {
       method: "POST",
+      headers: buildHeaders(),
       body: JSON.stringify({
         points: pointIds,
       }),
     });
+    if (response.status === 404) {
+      await consumeResponseBody(response);
+      this.invalidateCollectionCache(collectionBaseUrl);
+      this.logInfo("Collection not found during deletePoints; treating delete as idempotent.", {
+        collection,
+        points: pointIds.length,
+      });
+      return;
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Qdrant 请求失败(${response.status})：${text}`);
+    }
+    await consumeResponseBody(response);
     this.logInfo("Delete points finished.", {
       points: pointIds.length,
       elapsedMs: Date.now() - startedAt,
@@ -421,13 +547,14 @@ export class VectorStoreService {
 
   async healthCheck(): Promise<{ ok: boolean; detail?: string }> {
     try {
-      const response = await this.fetchWithTimeout(`${ragConfig.qdrantUrl}/healthz`, {
+      const response = await this.fetchWithTimeout(`${normalizeQdrantUrl(ragConfig.qdrantUrl)}/healthz`, {
         headers: buildHeaders(),
       });
       if (!response.ok) {
         const text = await response.text();
         throw new Error(`Qdrant health check failed(${response.status})：${text}`);
       }
+      await consumeResponseBody(response);
       return { ok: true };
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : "qdrant health check failed" };

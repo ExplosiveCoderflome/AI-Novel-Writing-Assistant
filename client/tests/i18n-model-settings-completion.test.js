@@ -9,9 +9,32 @@ test("language changes re-render saved provider tests, receipts and event option
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
   const { document, HTMLInputElement, Event } = dom.window;
+  if (!dom.window.HTMLElement.prototype.scrollIntoView) {
+    dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  }
+  if (!dom.window.HTMLElement.prototype.hasPointerCapture) {
+    dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
+  }
+  if (!dom.window.HTMLElement.prototype.releasePointerCapture) {
+    dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
+  }
+  if (!dom.window.ResizeObserver) {
+    dom.window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  }
   const restore = [];
   t.after(() => { restore.reverse().forEach(fn => fn()); dom.window.close(); });
-  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+  const globals = {
+    window: dom.window,
+    document,
+    navigator: dom.window.navigator,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: dom.window.ResizeObserver,
+  };
+  for (const name of ["HTMLElement", "HTMLFormElement", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "SVGElement", "Node", "Element", "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver"]) {
+    globals[name] = dom.window[name];
+  }
+  for (const [name, value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     restore.push(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);

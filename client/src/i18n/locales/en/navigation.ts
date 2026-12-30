@@ -5,6 +5,7 @@ export default {
   projectNavigation: "Project",
   writingNavigation: "Workspace",
   modelSettings: "Models",
+  topModelScopeHint: "Active model for new creation tasks; running directors keep their locked snapshot model.",
   creation: "Create",
   assets: "Library",
   system: "System",

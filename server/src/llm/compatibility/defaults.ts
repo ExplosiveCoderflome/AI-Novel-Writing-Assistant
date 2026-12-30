@@ -1,4 +1,4 @@
-import { modelHost, modelId, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
+import { modelHost, modelId, normalizeCapabilityProtocol, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
 
 const OFFICIAL_DEEPSEEK_HOST = /(?:^|\.)api\.deepseek\.com$/;
 
@@ -63,6 +63,12 @@ export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile 
     family = "minimax"; reasoningField = "reasoning_details";
   } else if (input.provider === "grok" || /api\.x\.ai$/.test(host)) {
     family = "grok"; structuredModes = ["json_object", "tool_calling", "prompt_only"];
+  }
+  const effectiveProtocol = normalizeCapabilityProtocol(input);
+  if (effectiveProtocol === "anthropic") {
+    structuredModes = ["prompt_only"];
+  } else if (effectiveProtocol === "openai_responses" && family !== "spark") {
+    structuredModes = ["json_schema", "json_object", "tool_calling", "prompt_only"];
   }
   return { family, structuredModes, failedModes: [], thinkingToggle: { supported: control !== "none", control, effort },
     reasoningField, ...(reasoningRequired ? {reasoningRequired} : {}), source: "builtin_default", updatedAt: "1970-01-01T00:00:00.000Z" };

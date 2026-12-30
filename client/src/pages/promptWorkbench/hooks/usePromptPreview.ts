@@ -185,6 +185,28 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.chapter.direct_baseline_writer") {
+    return {
+      novelTitle: previewNovel?.title || "示例小说",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "示例章节",
+      targetWordCount: previewChapter?.targetWordCount ?? 3000,
+      chapterBrief: previewChapter?.expectation?.trim() || "沿当前人物状态与场景自然推进本章事件。",
+      previousChapterTail: "上一章末尾，主角在门外听见脚步声渐渐远去。",
+    };
+  }
+
+  if (prompt.id === "novel.context.active_prose_lookup") {
+    return {
+      chapterOrder: previewChapter?.order ?? 12,
+      chapterTitle: previewChapter?.title || "示例章节",
+      chapterObjective: previewChapter?.expectation?.trim() || "主角核对早年留下的旧物件并判断线索真伪。",
+      knownParticipantNames: ["主角", "配角"],
+      existingExcerptSummaries: ["第 1 章：主角在箱底藏下一枚带缺口的旧铜钥匙。"],
+      maxRequests: 2,
+    };
+  }
+
   if (prompt.id === "novel.short_story.segment.write") {
     return {
       originalIdea: "一个能听见谎言的女孩，遇见唯一无法判断真假的人。",
@@ -345,6 +367,21 @@ function buildPreviewPromptInput(
       previousChapterTail: "她把旧信塞进外套内侧，没回头。",
       nextChapterHead: "天亮后，柜台仍挂着那块掉漆的铜牌。",
       chapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
+  if (prompt.id === "novel.editing.issue_semantic_verify") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      issueSource: "independent_reader",
+      issueReason: "开篇冲突抓手偏弱，需要补足主角主动试探的动作",
+      readerFeedback: "前半段停顿略久，读者期待主角主动亮出旧信。",
+      originalTargetQuote: "她沉默地站在柜台前。",
+      keepFacts: ["旧信是十年前寄出的"],
+      proseChangedSinceBaseline: true,
+      currentChapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
     };
   }
 

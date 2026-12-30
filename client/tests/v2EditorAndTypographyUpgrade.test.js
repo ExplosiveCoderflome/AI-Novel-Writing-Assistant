@@ -571,7 +571,7 @@ export async function runUiRegressions() {
   Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
   Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   const restore = [];
-  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "FocusEvent", "localStorage", "sessionStorage"]) {
+  for (const name of ["window", "document", "navigator", "DocumentFragment", "HTMLElement", "HTMLFormElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "FocusEvent", "getComputedStyle", "localStorage", "sessionStorage"]) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
@@ -604,19 +604,21 @@ export async function runUiRegressions() {
     assert.equal(result.shownAfterDelay, true);
     assert.equal(result.panelRepeatsQuote, false);
 
-    // Ensure DirectorNovelPage suppresses Escape on both drawers for every overlay modal (order-independent)
+    // Escape is suppressed only for overlays that sit above the drawers (immersive fullscreen / history / delivery review).
+    // Embedded (non-fullscreen) editing must still allow Escape to close the AI writing assistant drawer.
     const directorPageSrc = fs.readFileSync(
       path.join(clientDir, "src/pages/directorNext/DirectorNovelPage.tsx"),
       "utf8",
     );
     const bookEditBlock = directorPageSrc.match(/<BookEditAgentDrawer[\s\S]*?\/>/)?.[0] ?? "";
     const bookEditSuppressExpr = bookEditBlock.match(/suppressEscapeClose=\{([^}]+)\}/)?.[1] ?? "";
-    for (const token of ["editingChapterId", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
+    for (const token of ["editorImmersiveFullscreen", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
       assert.ok(bookEditSuppressExpr.includes(token), `BookEditAgentDrawer suppressEscapeClose missing ${token}`);
     }
+    assert.equal(bookEditSuppressExpr.includes("editingChapterId"), false, "embedded editing must not blanket-suppress Escape");
     const stageSummaryBlock = directorPageSrc.match(/<BatchStageSummaryDialog[\s\S]*?\/>/)?.[0] ?? "";
     const stageSummarySuppressExpr = stageSummaryBlock.match(/suppressEscapeClose=\{([^}]+)\}/)?.[1] ?? "";
-    for (const token of ["bookEditOpen", "editingChapterId", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
+    for (const token of ["bookEditOpen", "editorImmersiveFullscreen", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
       assert.ok(stageSummarySuppressExpr.includes(token), `BatchStageSummaryDialog suppressEscapeClose missing ${token}`);
     }
   } finally {

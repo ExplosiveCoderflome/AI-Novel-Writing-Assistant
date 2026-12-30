@@ -15,7 +15,10 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 function harness(options = {}) {
   let params = new URLSearchParams(options.url ?? "sessionId=A"), frame, cursor, changed, tree, mutations, activeSessionKey;
   let listPending = options.listPending ?? false;
-  const frames = new Map(), effects = [], pending = [], sent = [], launched = [];
+  let creationSetupLoading = options.creationSetupLoading ?? false;
+  let creationSetupReady = options.creationSetupReady ?? true;
+  let requireSetupCalls = 0;
+  const frames = new Map(), effects = [], pending = [], sent = [], launched = [], inspirations = [];
   const brief = { workingTitle: "A", logline: "Story A", referenceBookAnalysisId: "ref-A",
     referenceBookTitle: "Book A", referenceClosenessMode: "same_genre_skeleton", referenceCarryoverSummary: "Old A plan" };
   const sessions = {
@@ -44,10 +47,31 @@ function harness(options = {}) {
   };
   const modules = {
     react: React,
-    "react-router-dom": { Link: "Link", useNavigate: () => () => {}, useSearchParams: () => [params, next => {
-      const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
-      if (updated.toString() !== params.toString()) { params = updated; changed = true; }
-    }] },
+    "react-router-dom": {
+      Link: "Link",
+      useLocation: () => ({ pathname: "/novels/opening-chat", search: params.toString() ? `?${params.toString()}` : "", hash: "" }),
+      useNavigate: () => (to) => {
+        if (to && typeof to === "object" && to.search !== undefined) {
+          const updated = new URLSearchParams(String(to.search).replace(/^\?/, ""));
+          if (updated.toString() !== params.toString()) { params = updated; changed = true; }
+        }
+      },
+      useSearchParams: () => [params, next => {
+        const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
+        if (updated.toString() !== params.toString()) { params = updated; changed = true; }
+      }],
+    },
+    "@/lib/oneShotUrlParams": {
+      replaceSearchParamsKeepingHash: (navigate, location, searchParams, removeKeys) => {
+        const next = new URLSearchParams(searchParams);
+        for (const key of removeKeys) next.delete(key);
+        const search = next.toString();
+        navigate(
+          { pathname: location.pathname, search: search ? `?${search}` : "", hash: location.hash },
+          location.state != null ? { replace: true, state: location.state } : { replace: true },
+        );
+      },
+    },
     "@tanstack/react-query": {
       useQueryClient: () => ({ invalidateQueries: async () => {} }),
       useQuery: ({ queryKey }) => ({ isPending: queryKey[0] === "director-book-opening-sessions" && listPending, data: queryKey[0] === "director-book-opening-session"
@@ -65,6 +89,12 @@ function harness(options = {}) {
     },
     "@/i18n": { useTranslation: () => {}, getLocale: () => "en", i18n: { t: key => key, resolvedLanguage: "en" } },
     "@/api/bookAnalysis": {},
+    "@/api/novelDirector": {
+      generateDirectorIdeaInspirations: async (input) => {
+        inspirations.push(input);
+        return { success: true, data: { ideas: [{ angle: "爽点强钩子", text: "测试灵感", tags: ["反差"] }] } };
+      },
+    },
     "@/api/queryKeys": { queryKeys: { bookAnalysis: { list: id => ["analyses", id] } } },
     "@/api/directorBookOpeningAgent": {
       sendBookOpeningMessage: async (id, input) => { sent.push({ id, input }); return { success: true, data: { turnId: "new-turn" } }; },
@@ -92,11 +122,23 @@ function harness(options = {}) {
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": {},
     "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
-    "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
+    "@/components/common/SelectControl": { default: "SelectControl" },
+    "@/components/layout/resizableWorkspace": { WorkspaceColumns: "WorkspaceColumns" },
+    "@/components/onboarding/CreationSetupContext": {
+      useCreationSetup: () => ({
+        loading: creationSetupLoading,
+        readyForCreation: creationSetupReady,
+        requireCreationSetup: () => {
+          requireSetupCalls += 1;
+          return creationSetupReady;
+        },
+      }),
+    },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
     "@/store/llmStore": { useLLMStore: (selector) => selector({ provider: "", model: "", temperature: 0.7 }) },
     "./BookOpeningBriefPanel": { BookOpeningBriefPanel: "BriefPanel" },
+    "./BookOpeningIdeaInspirationSection": { BookOpeningIdeaInspirationSection: "IdeaInspirationSection" },
     "./BookOpeningTrialDialog": { BookOpeningTrialDialog: "TrialDialog" },
     "lucide-react": {},
   };
@@ -140,12 +182,15 @@ function harness(options = {}) {
     }
     return out;
   }
-  const select = () => find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
+  const select = () => find(node => node.type === "SelectControl" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
   const panel = () => find(node => node.type === "BriefPanel");
   render();
-  return { sent, launched, sessions, render, select, panel, findAll,
+  return { sent, launched, inspirations, sessions, render, select, panel, findAll,
     get params() { return params; },
+    get requireSetupCalls() { return requireSetupCalls; },
+    async flushPending() { await Promise.all(pending.splice(0)); render(); },
     finishSessionList() { listPending = false; render(); },
+    finishCreationSetup(ready) { creationSetupLoading = false; creationSetupReady = ready; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
     switchSession(id) {
       find(node => node.type === "AssistantSessionBar").props.onSelectSession(id); render();
@@ -241,4 +286,37 @@ test("failed turn displays its failure reason once in the destructive notice wit
   const destructive = h.findAll(node => typeof node.props?.className === "string" && node.props.className.includes("text-destructive"));
   assert.equal(destructive.length, 1);
   assert.deepEqual(destructive[0].props.children, [reason]);
+});
+
+test("inspire entry creates a fresh session and auto-generates AI ideas with forwarded language and preferences", async () => {
+  const h = harness({
+    url: "inspire=1&writingLanguage=zh-CN&genreLabel=悬疑&storyModeLabel=智斗推演",
+    listPending: true,
+  });
+  await h.flushPending();
+  const id = h.params.get("sessionId");
+  assert.match(id, /^open_/);
+  assert.equal(h.params.get("inspire"), null);
+  assert.equal(h.inspirations.length, 1);
+  assert.equal(h.inspirations[0].writingLanguage, "zh-CN");
+  assert.equal(h.inspirations[0].genreLabel, "悬疑");
+  assert.equal(h.inspirations[0].primaryStoryModeLabel, "智斗推演");
+});
+
+test("inspire entry waits for creation setup status before consuming inspire=1", async () => {
+  const h = harness({
+    url: "inspire=1&writingLanguage=zh-CN",
+    creationSetupLoading: true,
+    creationSetupReady: false,
+  });
+  assert.equal(h.requireSetupCalls, 0);
+  assert.equal(h.params.get("inspire"), "1");
+  assert.equal(h.inspirations.length, 0);
+
+  h.finishCreationSetup(true);
+  await h.flushPending();
+  assert.equal(h.requireSetupCalls, 1);
+  assert.equal(h.params.get("inspire"), null);
+  assert.equal(h.inspirations.length, 1);
+  assert.equal(h.inspirations[0].writingLanguage, "zh-CN");
 });

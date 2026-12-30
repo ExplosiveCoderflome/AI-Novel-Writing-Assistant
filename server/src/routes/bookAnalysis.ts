@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import {
   BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
   BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
@@ -57,7 +58,7 @@ const createSchema = z.object({
   provider: providerSchema.optional(),
   model: z.string().trim().optional(),
   temperature: z.number().min(0).max(2).optional(),
-  maxTokens: z.number().int().min(256).max(32768).optional(),
+  maxTokens: z.number().int().min(256).max(MAX_MODEL_TOKEN_LIMIT).optional(),
   budgetTokens: budgetTokensFieldSchema.nullable().optional(),
   userFocusInstruction: z.string().trim().optional(),
   sourceRange: sourceRangeSchema.nullable().optional(),

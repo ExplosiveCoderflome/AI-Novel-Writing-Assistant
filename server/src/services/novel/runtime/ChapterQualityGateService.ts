@@ -66,7 +66,9 @@ export class ChapterQualityGateService {
 
   async runAcceptanceGate(input: RunChapterQualityGatesInput): Promise<ChapterAcceptanceAssessmentResult> {
     const startedAt = Date.now();
-    const assessmentInput = this.buildAssessmentInput(input);
+    // Cache the verdict only. Persistent report IDs may have been replaced by another draft.
+    const persist = input.persistAssessment !== false && Boolean(this.service.persistAssessmentResult);
+    const assessmentInput = this.buildAssessmentInput(persist ? { ...input, persistAssessment: false } : input);
     const contentHash = hashContent(input.content);
     try {
       let preparedExecution: ChapterAcceptanceAssessmentInput["preparedExecution"];
@@ -88,13 +90,7 @@ export class ChapterQualityGateService {
       const loaded = this.cacheEnabled && requestKey
         ? await this.loadAssessment(effectiveInput, { contentHash, requestKey })
         : await this.service.assess(effectiveInput);
-      const result = (
-        assessmentInput.persist !== false
-        && this.service.persistAssessmentResult
-        && this.hasSyntheticAcceptanceReports(loaded)
-      )
-        ? await this.persistAcceptanceResult(input, loaded)
-        : loaded;
+      const result = persist ? await this.persistAcceptanceResult(input, loaded) : loaded;
       console.info("[chapter-runtime-trace]", {
         novelId: input.novelId, chapterId: input.chapterId, chapterOrder: assessmentInput.chapterOrder,
         stage: "acceptance", blocking: true, attemptNo: 1, retryReason: null,
@@ -120,21 +116,7 @@ export class ChapterQualityGateService {
   ): Promise<ChapterAcceptanceAssessmentResult> {
     if (!this.service.persistAssessmentResult) return result;
     const assessmentInput: ChapterAcceptanceAssessmentInput = {
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      novelTitle: input.contextPackage.bookContract?.title ?? input.contextPackage.chapter.title,
-      chapterTitle: input.contextPackage.chapter.title,
-      chapterOrder: input.contextPackage.chapter.order,
-      targetWordCount: input.contextPackage.chapterWriteContext?.chapterMission.targetWordCount
-        ?? input.contextPackage.chapterReviewContext?.chapterMission.targetWordCount
-        ?? input.contextPackage.chapter.targetWordCount ?? null,
-      repairReviewBaseline: input.repairReviewBaseline,
-      styleRewriteBaseline: input.styleRewriteBaseline,
-      content: input.content,
-      contextPackage: input.contextPackage,
-      provider: input.request.provider,
-      model: input.request.model,
-      temperature: input.request.temperature,
+      ...this.buildAssessmentInput(input),
       persist: true,
       ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
       ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
@@ -182,11 +164,6 @@ export class ChapterQualityGateService {
       && !result.assessment.riskTags.includes("acceptance_gate_unavailable")
       && !result.assessment.riskTags.includes("style_review_unavailable")
       && !result.assessment.blockingIssues.some((issue) => issue.code === "acceptance_gate_unavailable");
-  }
-
-  private hasSyntheticAcceptanceReports(result: ChapterAcceptanceAssessmentResult): boolean {
-    return Array.isArray(result.auditReports)
-      && result.auditReports.some((report) => typeof report.id === "string" && report.id.startsWith("acceptance:"));
   }
 
   private async loadAssessment(input: ChapterAcceptanceAssessmentInput, identity: CacheIdentity) {

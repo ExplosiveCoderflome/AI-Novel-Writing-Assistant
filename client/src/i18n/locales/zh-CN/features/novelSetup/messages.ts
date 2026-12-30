@@ -326,4 +326,10 @@ export default {
   "reviewAndAdoptCreationPlan": "查看并采用创作方案",
   "carryoverStepRequiredHint": "启动前还需一步：先确认参考创作方案，再生成整书方向。",
   "adoptPlanAndGenerateDirections": "采用方案并开始生成方向",
+  "referenceBookFallbackLabel": "这份拆书",
+  "manualCreateContinuationDescription": "基于{{source}}现有角色、世界规则、终局状态和未完线索，继续创作后续故事。",
+  "manualCreateAdaptationDescription": "参考{{source}}的结构机制、节奏和写法，创作一部拥有全新角色、世界和剧情的独立小说。",
+  "manualCreateReferenceBannerTitle": "已带入参考拆书：{{source}}",
+  "manualCreateReferenceBannerDesc": "将参考该作品的结构机制、节奏与写法创建独立新书；如需调整，可先移除参考。",
+  "manualCreateReferenceClear": "移除参考",
 } as const;

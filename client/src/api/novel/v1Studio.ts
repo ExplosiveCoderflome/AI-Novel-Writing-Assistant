@@ -8,10 +8,14 @@ import type {
   ConfirmedAuthorPreferenceRule,
   ConfirmedBookUnderstanding,
   IndependentReaderRunResult,
+  IndependentReaderSavedMemories,
   ReaderPersonaType,
   ResolvedAuthorPreferenceStack,
   SafeChapterRewritePreviewResult,
   SecondDraftBatchApplyResult,
+  SecondDraftEnqueueIssueInput,
+  SecondDraftEnqueueIssueResult,
+  SecondDraftIssueSemanticVerificationResult,
   SecondDraftPassType,
   SecondDraftPendingSession,
   SecondDraftPlan,
@@ -73,6 +77,17 @@ export async function runNovelIndependentReader(
   const { data } = await apiClient.post<ApiResponse<IndependentReaderRunResult>>(
     `/novels/${novelId}/v1/reader/cold-read`,
     payload,
+  );
+  return data;
+}
+
+export async function getNovelIndependentReaderMemories(
+  novelId: string,
+  params?: { persona?: ReaderPersonaType },
+) {
+  const { data } = await apiClient.get<ApiResponse<IndependentReaderSavedMemories>>(
+    `/novels/${novelId}/v1/reader/memories`,
+    { params },
   );
   return data;
 }
@@ -151,11 +166,41 @@ export async function updateNovelSecondDraftSession(
     excludedProposalIds?: string[];
     proposalStatuses?: Record<string, SecondDraftProposalStatus>;
     clearSession?: boolean;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
   },
 ) {
   const { data } = await apiClient.put<ApiResponse<SecondDraftPendingSession | null>>(
     `/novels/${novelId}/v1/second-draft/session`,
     payload,
+  );
+  return data;
+}
+
+export async function enqueueNovelSecondDraftIssue(
+  novelId: string,
+  payload: SecondDraftEnqueueIssueInput,
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftEnqueueIssueResult>>(
+    `/novels/${novelId}/v1/second-draft/session/issues`,
+    payload,
+  );
+  return data;
+}
+
+export async function verifyNovelSecondDraftIssue(
+  novelId: string,
+  proposalId: string,
+  payload?: {
+    provider?: string;
+    model?: string;
+    forceRefresh?: boolean;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftIssueSemanticVerificationResult>>(
+    `/novels/${novelId}/v1/second-draft/session/issues/${encodeURIComponent(proposalId)}/verify`,
+    payload ?? {},
   );
   return data;
 }
@@ -184,6 +229,9 @@ export async function applyNovelSecondDraftProposals(
     proposals: SecondDraftProposalItem[];
     excludeProposalIds?: string[];
     label?: string;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(

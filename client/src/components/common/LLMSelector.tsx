@@ -1,6 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -18,6 +18,7 @@ import {
   getProviderSelectionModels,
   isRunnableProviderConfig,
   resolveModel,
+  sanitizeModelList,
 } from "@/lib/llmSelection";
 import { useLLMStore } from "@/store/llmStore";
 import SearchableSelect from "./SearchableSelect";
@@ -48,7 +49,7 @@ function clampTemperature(value: number): number {
 }
 
 function clampMaxTokens(value: number): number {
-  return Math.min(32768, Math.max(256, Math.floor(value)));
+  return Math.min(MAX_MODEL_TOKEN_LIMIT, Math.max(256, Math.floor(value)));
 }
 
 export default function LLMSelector({
@@ -65,7 +66,7 @@ export default function LLMSelector({
   useUiTranslation("commonControls");
   const store = useLLMStore();
   const queryClient = useQueryClient();
-  const latestProviderRefreshRef = useRef<LLMProvider | null>(null);
+  const refreshRequestTokenRef = useRef(0);
   const currentValue = value ?? {
     provider: store.provider,
     model: store.model,
@@ -170,6 +171,18 @@ export default function LLMSelector({
   );
   const providerSelectValue = hasRunnableProviders ? effectiveProvider : NO_PROVIDER_VALUE;
   const shouldWaitForGlobalHydration = !value && !onChange && !store.hasHydratedSelection;
+  const latestSelectionRef = useRef<LLMSelectorValue>({
+    provider: effectiveProvider,
+    model: resolvedModel,
+    temperature: resolvedTemperature,
+    maxTokens: resolvedMaxTokens,
+  });
+  latestSelectionRef.current = {
+    provider: effectiveProvider,
+    model: resolvedModel,
+    temperature: resolvedTemperature,
+    maxTokens: resolvedMaxTokens,
+  };
 
   const updateValue = useCallback((next: LLMSelectorValue) => {
     const normalizedModel = resolveModel(next.model, providerModelsMap[next.provider] ?? []);
@@ -185,6 +198,7 @@ export default function LLMSelector({
       temperature: normalizedTemperature,
       maxTokens: normalizedMaxTokens,
     };
+    latestSelectionRef.current = normalizedNext;
     if (onChange) {
       onChange(normalizedNext);
       return;
@@ -202,6 +216,8 @@ export default function LLMSelector({
       ...(normalizedNext.maxTokens !== undefined ? { maxTokens: normalizedNext.maxTokens } : {}),
     });
   }, [onChange, providerModelsMap, saveSelectionMutation, store]);
+  const updateValueRef = useRef(updateValue);
+  updateValueRef.current = updateValue;
 
   useEffect(() => {
     // QuickSetup can select a new provider before the cached list has refreshed.
@@ -246,20 +262,33 @@ export default function LLMSelector({
       temperature: resolvedTemperature,
       maxTokens: resolvedMaxTokens,
     });
-    latestProviderRefreshRef.current = typedProvider;
+    const requestToken = refreshRequestTokenRef.current + 1;
+    refreshRequestTokenRef.current = requestToken;
     void refreshProviderModelsMutation.mutateAsync(typedProvider).then((response) => {
-      if (latestProviderRefreshRef.current !== typedProvider) {
+      if (refreshRequestTokenRef.current !== requestToken) {
         return;
       }
       const refreshed = response.data;
       if (!refreshed?.models.length && !refreshed?.currentModel) {
         return;
       }
-      updateValue({
+      const liveSelection = latestSelectionRef.current;
+      if (liveSelection.provider !== typedProvider) {
+        return;
+      }
+      const refreshedModels = sanitizeModelList([refreshed.currentModel, ...(refreshed.models ?? [])]);
+      if (refreshedModels.length === 0) {
+        return;
+      }
+      const currentLiveModel = liveSelection.model.trim();
+      if (currentLiveModel && refreshedModels.includes(currentLiveModel)) {
+        return;
+      }
+      updateValueRef.current({
         provider: typedProvider,
-        model: resolveModel(refreshed.currentModel, refreshed.models),
-        temperature: resolvedTemperature,
-        maxTokens: resolvedMaxTokens,
+        model: resolveModel(refreshed.currentModel, refreshedModels),
+        temperature: liveSelection.temperature,
+        maxTokens: liveSelection.maxTokens,
       });
     }).catch(() => undefined);
   };
@@ -303,7 +332,7 @@ export default function LLMSelector({
             onValueChange={onModelChange}
             options={models.map((model) => ({ value: model }))}
             placeholder={hasRunnableProviders ? uiI18n.t("selectModel", {ns: "commonControls"}) : uiI18n.t("noModelsAvailable", {ns: "commonControls"})}
-            searchPlaceholder="搜索模型"
+            searchPlaceholder={uiI18n.t("searchModels", {ns: "commonControls"})}
             emptyText={uiI18n.t("noModelsAvailableEmpty", {ns: "commonControls"})}
             className={cn(compact ? "w-[184px] lg:w-[220px]" : "w-full sm:w-[240px]")}
             triggerClassName={compact ? "min-h-9 h-auto px-2.5 py-1.5" : "min-h-10 h-auto"}
@@ -355,6 +384,10 @@ export default function LLMSelector({
         <div className="text-xs text-muted-foreground">{uiI18n.t("noEnabledProviders", {ns: "commonControls"})}</div>
       ) : null}
 
+      {showHelperText && hasRunnableProviders && !onChange ? (
+        <div className="text-xs text-muted-foreground">{uiI18n.t("newTasksOnlyScopeHint", {ns: "commonControls"})}</div>
+      ) : null}
+
       {showParameters ? (
         <div className="grid gap-2 md:grid-cols-2">
           <label className="space-y-1 text-sm">
@@ -395,7 +428,7 @@ export default function LLMSelector({
               type="number"
               step="1"
               min={256}
-              max={32768}
+              max={MAX_MODEL_TOKEN_LIMIT}
               value={resolvedMaxTokens ?? ""}
               disabled={!hasRunnableProviders}
               onChange={(event) => {

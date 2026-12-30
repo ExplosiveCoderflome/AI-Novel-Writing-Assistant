@@ -1,6 +1,7 @@
 import { publicErrorMessage } from "../middleware/errorHandler";
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import { z } from "zod";
@@ -42,7 +43,7 @@ const chatSchema = z.object({
   provider: llmProviderSchema.optional(),
   model: z.string().optional(),
   temperature: z.number().min(0).max(2).optional(),
-  maxTokens: z.number().int().min(64).max(16384).optional(),
+  maxTokens: z.number().int().min(64).max(MAX_MODEL_TOKEN_LIMIT).optional(),
   enableSearch: z.boolean().optional(),
   enableRag: z.boolean().optional(),
   chatMode: z.enum(["standard", "agent"]).optional(),
@@ -239,6 +240,7 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
       resolvedLLM.provider,
       resolvedLLM.baseURL,
       resolvedLLM.model,
+      resolvedLLM.requestProtocol,
     );
     const thinkFilter = isMiniMaxStream ? new ThinkTagStreamFilter() : null;
     let miniMaxContentBuffer = "";

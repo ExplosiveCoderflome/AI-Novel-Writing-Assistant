@@ -13,7 +13,7 @@ import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./inv
 import { logStructuredRepairSession } from "./repairLogging";
 import type { TaskType } from "./modelRouter";
 import type { StructuredOutputStrategy } from "./structuredOutput";
-import { toText } from "../services/novel/novelP0Utils";
+import { toText } from "../platform/llm/textUtils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { claimModelRequest } from "../platform/llm/retries";
 import { extractLlmTokenUsage, mergeStreamTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
@@ -366,7 +366,7 @@ async function repairWithLlmInScope<T>(
       const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
       throw new StructuredOutputError({
         message: `[${input.label}] ${failure.message}`, category: failure.category,
-        diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, executionMode: "structured" }),
+        diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, baseURL: resolved?.baseURL ?? input.baseURL, requestProtocol: resolved?.requestProtocol ?? input.requestProtocol, executionMode: "structured" }),
           reasoningForcedOff: false, fallbackAvailable: false, fallbackUsed: false, errorCategory: failure.category, response: evidence, tokenUsage: repairTokenUsage },
       });
     }

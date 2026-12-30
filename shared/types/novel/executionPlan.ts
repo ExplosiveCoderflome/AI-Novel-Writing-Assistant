@@ -4,10 +4,29 @@ import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningE
 export type CapabilitySupportState = "supported" | "unsupported" | "unknown";
 
 export type ModelCapabilitySource =
+  | "user_override"
   | "builtin_catalog"
   | "registered_adapter"
   | "compatibility_probe"
   | "unknown";
+
+export type CapacityValueSource =
+  | "user_override"
+  | "probed"
+  | "builtin_default"
+  | "unknown";
+
+export interface ModelCapacityFieldSummary {
+  value: number | null;
+  source: CapacityValueSource;
+  userOverride: number | null;
+  recommended: number | null;
+}
+
+export interface ModelCapacitySummary {
+  contextWindow: ModelCapacityFieldSummary;
+  maxOutputTokens: ModelCapacityFieldSummary;
+}
 
 export type ModelModality = "text" | "image" | "audio" | "video";
 
@@ -62,14 +81,27 @@ export interface EffectiveModelConfigSummary {
   model: string;
   requestProtocol: ProviderRequestProtocol | "auto";
   authMode: ProviderAuthMode;
-  budgetSource: "explicit_request" | "saved_task_route" | "model_default" | "unknown";
+  budgetSource:
+    | "explicit_request"
+    | "saved_task_route"
+    | "task_default"
+    | "model_default"
+    | "provider_default"
+    | "endpoint_cap"
+    | "unknown";
   effectiveMaxTokens: number | null;
   temperature: number | null;
   capabilitySource: ModelCapabilitySource;
+  contextWindow?: number | null;
+  contextWindowSource?: CapacityValueSource;
+  maxOutputTokens?: number | null;
+  maxOutputTokensSource?: CapacityValueSource;
   fallbackEnabled: boolean;
   fallbackUsed: boolean;
+  fallbackScope?: "route_chain" | "structured_fallback" | "none";
   fallbackTarget?: { provider: LLMProvider; model: string } | null;
   fallbackReason?: string | null;
+  providerDefaultLimitNote?: string | null;
 }
 
 export interface RouteFallbackCandidate {

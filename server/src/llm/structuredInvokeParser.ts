@@ -19,7 +19,7 @@ import {
   type StructuredOutputProfile,
   type StructuredOutputStrategy,
 } from "./structuredOutput";
-import { extractJSONValue } from "../services/novel/novelP0Utils";
+import { extractJSONValue } from "../platform/llm/textUtils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { sumTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
 
@@ -390,11 +390,13 @@ export function shouldUseJsonObjectResponseFormat<T>(
   model: string | undefined,
   schema: ZodType<T>,
   baseURL?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
 ): boolean {
   const profile = resolveStructuredOutputProfile({
     provider,
     model,
     baseURL,
+    requestProtocol,
     executionMode: "structured",
   });
   return selectStructuredOutputStrategy(profile, schema) === "json_object";

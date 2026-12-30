@@ -2,6 +2,7 @@ import { Router } from "express";
 import type { Response } from "express";
 import { z } from "zod";
 import type { ApiResponse, CreativeHubStreamFrame } from "@ai-novel/shared/types/api";
+import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
 import type {
   CreativeHubMessage,
   CreativeHubThreadState,
@@ -64,7 +65,7 @@ const streamRunSchema = z.object({
   provider: llmProviderSchema.optional(),
   model: z.string().trim().optional(),
   temperature: z.number().min(0).max(2).optional(),
-  maxTokens: z.number().int().min(64).max(32768).optional(),
+  maxTokens: z.number().int().min(64).max(MAX_MODEL_TOKEN_LIMIT).optional(),
 });
 
 const resolveInterruptSchema = z.object({

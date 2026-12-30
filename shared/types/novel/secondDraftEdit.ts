@@ -14,13 +14,36 @@ export type SecondDraftPassType = typeof SECOND_DRAFT_PASS_TYPES[number];
 
 export const SECOND_DRAFT_PROPOSAL_STATUSES = [
   "pending",
+  "handed_off",
+  "modified_unverified",
   "accepted",
+  "confirmed_keep",
   "rejected",
   "skipped",
   "stale",
 ] as const;
 
 export type SecondDraftProposalStatus = typeof SECOND_DRAFT_PROPOSAL_STATUSES[number];
+
+export const REVISION_ISSUE_SOURCES = [
+  "second_draft_scan",
+  "independent_reader",
+  "focused_review",
+  "director_quality_debt",
+  "character_impact",
+] as const;
+
+export type RevisionIssueSource = typeof REVISION_ISSUE_SOURCES[number];
+
+export interface RevisionIssueHandoffMeta {
+  source: RevisionIssueSource;
+  sourceLabel?: string;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+  authorNote?: string | null;
+  modifiedContentHash?: string | null;
+}
 
 export const secondDraftProposalModelSchema = z.object({
   pass: z.enum(SECOND_DRAFT_PASS_TYPES),
@@ -48,6 +71,7 @@ export interface SecondDraftProposalItem {
   chapterOrder: number;
   chapterTitle: string;
   sourceContentHash: string;
+  sourceExactContentHash?: string;
   isWholeChapterRewrite: boolean;
   targetQuote: string;
   replacementText: string;
@@ -58,6 +82,31 @@ export interface SecondDraftProposalItem {
   impactWarningUiMessage?: UiMessage | null;
   dependsOnChapterOrders: number[];
   status: SecondDraftProposalStatus;
+  /** Origin of the issue (defaults to second_draft_scan for AI-generated second-draft proposals). */
+  source?: RevisionIssueSource;
+  /** Unified handoff context carried across Independent Reader, Second Draft, Deep Revision, and Book Edit. */
+  handoff?: RevisionIssueHandoffMeta | null;
+}
+
+export interface SecondDraftEnqueueIssueInput {
+  chapterId?: string;
+  chapterOrder: number;
+  pass?: SecondDraftPassType;
+  priority?: "p0" | "p1" | "p2";
+  source: RevisionIssueSource;
+  reason: string;
+  targetQuote?: string | null;
+  replacementText?: string | null;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+  impactWarning?: string | null;
+}
+
+export interface SecondDraftEnqueueIssueResult {
+  session: SecondDraftPendingSession;
+  proposal: SecondDraftProposalItem;
+  deduplicated: boolean;
 }
 
 export interface SecondDraftPlan {
@@ -79,6 +128,7 @@ export interface SafeChapterRewriteCandidate {
   chapterOrder: number;
   chapterTitle: string;
   sourceContentHash: string;
+  sourceExactContentHash?: string;
   previousContent: string;
   candidateContent: string;
   reason: string;
@@ -93,6 +143,8 @@ export interface SecondDraftUndoEntry {
   afterContent: string;
   beforeContentHash: string;
   afterContentHash: string;
+  beforeExactContentHash?: string;
+  afterExactContentHash?: string;
 }
 
 export interface SecondDraftUndoReceipt {
@@ -168,4 +220,47 @@ export interface SafeChapterRewritePreviewResult {
   proposal: SecondDraftProposalItem;
   /** Read-only three-layer impact preview; never persists invalidation markers. */
   impactReport: ThreeLayerChapterChangeImpactReport | null;
+}
+
+export const SECOND_DRAFT_ISSUE_VERIFY_VERDICTS = [
+  "resolved",
+  "partially_addressed",
+  "still_needs_revision",
+  "cannot_determine",
+] as const;
+
+export type SecondDraftIssueVerifyVerdict = typeof SECOND_DRAFT_ISSUE_VERIFY_VERDICTS[number];
+
+export const secondDraftIssueVerifyModelOutputSchema = z.object({
+  verdict: z.enum(SECOND_DRAFT_ISSUE_VERIFY_VERDICTS),
+  confidence: z.enum(["high", "medium", "low"]),
+  summary: z.string().min(1),
+  evidenceQuote: z.string().nullable().optional(),
+  remainingGap: z.string().nullable().optional(),
+  suggestedNextStep: z.string().min(1),
+});
+
+export type SecondDraftIssueVerifyModelOutput = z.infer<typeof secondDraftIssueVerifyModelOutputSchema>;
+
+export interface SecondDraftIssueSemanticVerificationResult {
+  proposalId: string;
+  novelId: string;
+  chapterId: string;
+  chapterOrder: number;
+  verifiedContentHash: string;
+  verifiedExactContentHash: string;
+  promptVersion: string;
+  provider: string;
+  model: string;
+  cached: boolean;
+  verifiedAt: string;
+  verdict: SecondDraftIssueVerifyVerdict;
+  confidence: "high" | "medium" | "low";
+  summary: string;
+  evidenceQuote: string | null;
+  evidenceQuoteVerified: boolean;
+  remainingGap: string | null;
+  suggestedNextStep: string;
+  /** Semantic verification is strictly advisory; author always confirms final issue status. */
+  advisoryOnly: true;
 }

@@ -21,6 +21,7 @@ function launchEnvironment(mode, environment, lanAccessEnabled, clientDistDir) {
       if (name === "electron") return {utilityProcess: {fork: launch}};
       if (name === "node:child_process") return {spawn: launch};
       if (name === "./logging") return {appendDesktopLog() {}, logDesktopError() {}};
+      if (name === "./diagnostics") return {readDesktopDiagnosticsBuildConfig: () => ({})};
       if (name === "./paths") return {
         resolveDesktopAppDataDir: () => "isolated-desktop-data",
         resolveDesktopResourcesDir: () => "isolated-desktop-resources",

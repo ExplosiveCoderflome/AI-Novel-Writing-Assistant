@@ -3,7 +3,8 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Maximize2, Pencil, Sparkles, Users } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, Eye, History, Lock, LockOpen, Maximize2, Pencil, Sparkles, Users, Wand2 } from "lucide-react";
+import type { ChapterInspectorTab } from "./ChapterInspectorRail";
 import { ActionTooltip } from "../components/ActionTooltip";
 import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
@@ -24,10 +25,12 @@ import { beatSelection } from "./planning";
 import type { DirectorGenerationSnapshot } from "@ai-novel/shared/types/director/generation";
 import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences } from "./reading";
 import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
+import { ChapterModeSwitch } from "./editing/ChapterModeSwitch";
 import { useDraftWordCount } from "@/pages/novels/components/chapterEditor/largeDocument";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
 import { ChapterVersionsDialog } from "./history/ChapterVersionsDialog";
+import { WorkspaceSurface } from "./WorkspaceSurface";
 import { resolveWorkspaceChapterProvenance } from "./chapterProvenance";
 import { ChapterChangeReportPanel } from "./changes/ChapterChangeReportPanel";
 import { locateEvidenceParagraph } from "./changes/proseEvidenceLocate";
@@ -49,6 +52,7 @@ import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
   buildParagraphWindowFromRange,
+  countQuoteOccurrencesBeforeOffset,
   resolveSelectedProseRange,
   splitParagraphRanges,
   type SelectedProseRange,
@@ -62,7 +66,10 @@ export function ChapterReader({
   chapterContext = null,
   contractPreview = null,
   referenceOpen = false,
+  activeInspectorTab = null,
   onToggleReference,
+  onSelectInspectorTab,
+  externalLocateRequest = null,
   onSelect,
   onOpenChapterReview,
   onCharacter,
@@ -83,6 +90,7 @@ export function ChapterReader({
   registerLeaveGuard,
   initialSelectionAnchor = null,
   onSelectionAnchorChange,
+  onSelectionTextChange,
   onHandoffToBookEdit,
   onHandoffToStoryBranching,
 }: {
@@ -93,7 +101,10 @@ export function ChapterReader({
   chapterContext?: ChapterPlanningContext | null;
   contractPreview?: ChapterContractPreview | null;
   referenceOpen?: boolean;
+  activeInspectorTab?: ChapterInspectorTab | null;
   onToggleReference?: () => void;
+  onSelectInspectorTab?: (tab: ChapterInspectorTab) => void;
+  externalLocateRequest?: { quote: string; occurrenceIndex?: number; nonce: number } | null;
   onSelect?: (item: Selection) => void;
   onOpenChapterReview?: () => void;
   onCharacter: (id: string) => void;
@@ -114,6 +125,7 @@ export function ChapterReader({
   registerLeaveGuard?: (guard: (() => boolean) | null) => void;
   initialSelectionAnchor?: SavedProseSelectionAnchor | null;
   onSelectionAnchorChange?: (anchor: SavedProseSelectionAnchor | null) => void;
+  onSelectionTextChange?: (text: string | null, occurrenceIndex?: number) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
 }) {
@@ -147,6 +159,7 @@ export function ChapterReader({
   const [showFocusedReviewDialog, setShowFocusedReviewDialog] = useState(false);
   const [loadedFromVersionHistory, setLoadedFromVersionHistory] = useState(false);
   const [restoredCursor, setRestoredCursor] = useState<{ start: number; end: number } | null>(null);
+  const handledExternalLocateNonceRef = useRef<number | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
@@ -269,6 +282,37 @@ export function ChapterReader({
     return undefined;
   }, [initialSelectionAnchor, isEditing, paragraphs]);
 
+  // Highlight & scroll in-place when ChapterInspectorRail or Studio requests locating a verbatim quote.
+  useEffect(() => {
+    if (!externalLocateRequest?.quote || isEditing || paragraphs.length === 0) return;
+    if (handledExternalLocateNonceRef.current === externalLocateRequest.nonce) return;
+    handledExternalLocateNonceRef.current = externalLocateRequest.nonce;
+    const located = locateEvidenceParagraph(paragraphs, [externalLocateRequest.quote]);
+    if (!located) {
+      setAmbiguousLocate(null);
+      setLocateNotice(uiI18n.t("dialogueAndChanges.locateProseNotFound", { ns: "directorNext" }));
+      return;
+    }
+    setLocateNotice(null);
+    const indices = located.candidateParagraphIndices.length > 0
+      ? located.candidateParagraphIndices
+      : [located.paragraphIndex];
+    const requestedCursor = typeof externalLocateRequest.occurrenceIndex === "number"
+      ? externalLocateRequest.occurrenceIndex % indices.length
+      : 0;
+    const targetParagraphIndex = indices[requestedCursor] ?? located.paragraphIndex;
+    if (indices.length > 1) {
+      setAmbiguousLocate({ indices, cursor: requestedCursor });
+    } else {
+      setAmbiguousLocate(null);
+    }
+    setHighlightedParagraphIndex(targetParagraphIndex);
+    requestAnimationFrame(() => {
+      const element = proseRef.current?.querySelector<HTMLElement>(`[data-paragraph-index="${targetParagraphIndex}"]`);
+      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }, [externalLocateRequest?.nonce, externalLocateRequest?.quote, externalLocateRequest?.occurrenceIndex, isEditing, paragraphs]);
+
   function clearSelectionFeedback() {
     setSelectedRange(null);
     setSelectionAnchor(null);
@@ -279,6 +323,20 @@ export function ChapterReader({
     setMacroAlignmentNote(null);
     setSelectionError(null);
   }
+
+  const onSelectionTextChangeRef = useRef(onSelectionTextChange);
+  onSelectionTextChangeRef.current = onSelectionTextChange;
+  useEffect(() => {
+    if (isEditing || isWriting || !selectedRange?.text) {
+      onSelectionTextChangeRef.current?.(null);
+      return;
+    }
+    onSelectionTextChangeRef.current?.(
+      selectedRange.text,
+      countQuoteOccurrencesBeforeOffset(edition.content ?? "", selectedRange.text, selectedRange.from),
+    );
+  }, [edition.content, isEditing, isWriting, selectedRange?.from, selectedRange?.text]);
+  useEffect(() => () => { onSelectionTextChangeRef.current?.(null); }, []);
 
   function computeSelectionAnchor(range: Range): { top: number; placement: "below" | "above" } {
     const container = proseContainerRef.current;
@@ -598,12 +656,17 @@ export function ChapterReader({
 
   useEffect(() => {
     if (isEditing || isWriting || isPreview || !edition.content) return;
+    const isAssistantSurface = (node: Node | null): boolean => {
+      const el = node instanceof Element ? node : node?.parentElement ?? null;
+      return Boolean(el?.closest("[data-ai-assistant-surface]"));
+    };
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       const insidePanel = Boolean(target && feedbackPanelRef.current?.contains(target));
+      const insideAssistant = isAssistantSurface(target);
       const insideProse = Boolean(target && proseRef.current?.contains(target));
-      interactingWithFeedbackPanelRef.current = insidePanel;
-      if (insideProse && !insidePanel) {
+      interactingWithFeedbackPanelRef.current = insidePanel || insideAssistant;
+      if (insideProse && !insidePanel && !insideAssistant) {
         isPointerSelectingRef.current = true;
         clearSelectionDebounceTimer();
         if (
@@ -618,6 +681,7 @@ export function ChapterReader({
       }
       if (
         !insidePanel
+        && !insideAssistant
         && target
         && !insideProse
         && selectionCandidates.length === 0
@@ -629,8 +693,15 @@ export function ChapterReader({
         clearSelectionFeedback();
       }
     };
-    const handleMouseUp = () => {
-      if (!feedbackPanelRef.current?.contains(document.activeElement)) {
+    const handleMouseUp = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      const activeEl = document.activeElement;
+      if (
+        !feedbackPanelRef.current?.contains(activeEl)
+        && !feedbackPanelRef.current?.contains(target)
+        && !isAssistantSurface(activeEl)
+        && !isAssistantSurface(target)
+      ) {
         interactingWithFeedbackPanelRef.current = false;
       }
       if (isPointerSelectingRef.current) {
@@ -642,7 +713,7 @@ export function ChapterReader({
       if (
         isPointerSelectingRef.current
         || interactingWithFeedbackPanelRef.current
-        || (document.activeElement && feedbackPanelRef.current?.contains(document.activeElement))
+        || (document.activeElement && (feedbackPanelRef.current?.contains(document.activeElement) || isAssistantSurface(document.activeElement)))
       ) {
         return;
       }
@@ -724,7 +795,7 @@ export function ChapterReader({
   const emptyChapterObjective = contractPreview?.chapterMission.objective?.trim() || chapterContext?.plan?.purpose?.trim() || null;
   const emptyChapterSummary = contractPreview?.chapterMission.summary?.trim() || chapterContext?.plan?.summary?.trim() || null;
 
-  return <article className="mx-auto max-w-[42rem] px-2 pb-10 pt-1 sm:px-6" aria-label={uiI18n.t("chapterManuscript", {ns: "directorNext"})}>
+  return <WorkspaceSurface as="article" mode="reading" aria-label={uiI18n.t("chapterManuscript", {ns: "directorNext"})}>
     <header className="mb-7 space-y-3 border-b border-border/50 pb-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -804,6 +875,13 @@ export function ChapterReader({
               </>
             ) : (
               <>
+                {onEdit ? (
+                  <ChapterModeSwitch
+                    mode="reading"
+                    disabled={isWriting}
+                    onSelectEditing={() => onEdit(chapter.id)}
+                  />
+                ) : null}
                 {canInlineEdit ? (
                   <ActionTooltip
                     title={uiI18n.t("proseEditDirectly", { ns: "directorNext" })}
@@ -813,23 +891,13 @@ export function ChapterReader({
                   >
                     <Button
                       size="sm"
-                      variant="outline"
+                      variant="ghost"
+                      className="text-muted-foreground hover:text-foreground"
                       disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
                       onClick={startInlineEdit}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}
-                    </Button>
-                  </ActionTooltip>
-                ) : null}
-                {onEdit ? (
-                  <ActionTooltip
-                    title={uiI18n.t("chapterAiReviewAction", { ns: "directorNext" })}
-                    description={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", { ns: "directorNext" })}
-                  >
-                    <Button size="sm" variant="outline" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
-                      <Maximize2 aria-hidden="true" className="size-3.5" />
-                      {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
                     </Button>
                   </ActionTooltip>
                 ) : null}
@@ -856,15 +924,15 @@ export function ChapterReader({
         </div>
       </div>
 
-      {(onToggleReference || chapter.qualityDebt || characters.length > 0 || contrastPairCount > 0 || (!isPreview && !isWriting)) ? (
+      {(onToggleReference || onSelectInspectorTab || chapter.qualityDebt || characters.length > 0 || contrastPairCount > 0 || (!isPreview && !isWriting)) ? (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {onToggleReference ? (
             <button
               type="button"
-              aria-expanded={referenceOpen}
+              aria-expanded={activeInspectorTab ? activeInspectorTab === "reference" : referenceOpen}
               onClick={onToggleReference}
               className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                referenceOpen
+                (activeInspectorTab ? activeInspectorTab === "reference" : referenceOpen)
                   ? "bg-foreground text-background"
                   : "bg-muted/45 text-foreground/85 hover:bg-muted"
               }`}
@@ -875,6 +943,37 @@ export function ChapterReader({
                 <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
               ) : null}
             </button>
+          ) : null}
+
+          {onSelectInspectorTab && !isPreview && !isWriting ? (
+            <>
+              <button
+                type="button"
+                aria-expanded={activeInspectorTab === "reader"}
+                onClick={() => onSelectInspectorTab("reader")}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  activeInspectorTab === "reader"
+                    ? "bg-foreground text-background"
+                    : "bg-muted/45 text-foreground/85 hover:bg-muted"
+                }`}
+              >
+                <Eye className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{uiI18n.t("readerStudio.inspector.tabReader", { ns: "directorNext" })}</span>
+              </button>
+              <button
+                type="button"
+                aria-expanded={activeInspectorTab === "second_draft"}
+                onClick={() => onSelectInspectorTab("second_draft")}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  activeInspectorTab === "second_draft"
+                    ? "bg-foreground text-background"
+                    : "bg-muted/45 text-foreground/85 hover:bg-muted"
+                }`}
+              >
+                <Wand2 className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{uiI18n.t("readerStudio.inspector.tabSecondDraft", { ns: "directorNext" })}</span>
+              </button>
+            </>
           ) : null}
 
           {chapter.qualityDebt ? (
@@ -1323,5 +1422,5 @@ export function ChapterReader({
         onHandoffToBookEdit={onHandoffToBookEdit}
       />
     ) : null}
-  </article>;
+  </WorkspaceSurface>;
 }

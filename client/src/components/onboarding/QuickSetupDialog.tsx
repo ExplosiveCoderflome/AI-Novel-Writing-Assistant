@@ -1,7 +1,7 @@
 import { toUiText as uiTextValue } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, presentErrorMessage, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -23,6 +23,11 @@ import type {
 } from "@ai-novel/shared/types/onboarding";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { completeQuickSetup } from "@/api/onboarding";
+import {
+  applyProviderPreview,
+  previewRequestMatches,
+  requiresApiKeyForBaseUrlChange,
+} from "@/pages/settings/models/providerPresentation";
 import { previewCustomProviderModels } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -73,7 +78,7 @@ function providerDescription(provider: QuickSetupProviderOption): string {
 }
 
 export default function QuickSetupDialog(props: QuickSetupDialogProps) {
-  useUiTranslation("onboarding");
+  useUiTranslation(["onboarding", "settingsPages"]);
   const { t } = useUiTranslation("onboarding");
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
@@ -83,6 +88,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const [customModels, setCustomModels] = useState<string[]>([]);
   const [customModelsMessage, setCustomModelsMessage] = useState<UiFeedback>("");
   const [showAllProviderChoices, setShowAllProviderChoices] = useState(false);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewRequestToken = useRef(0);
 
   useEffect(() => {
     if (props.open && props.forceConfiguration) {
@@ -146,34 +154,47 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
       if (response.data) {
-        llmStore.setSelection({
-          provider: response.data.provider,
-          model: response.data.model,
-        });
+        const nextSelection = response.data.activeSelection
+          ?? (response.data.status?.selectedProvider && response.data.status?.selectedModel
+            ? {
+              provider: response.data.status.selectedProvider,
+              model: response.data.status.selectedModel,
+            }
+            : {
+              provider: response.data.provider,
+              model: response.data.model,
+            });
+        llmStore.setSelection(nextSelection);
       }
     },
   });
 
+  const isCurrentPreviewRequest = (requested: { requestToken: number; baseURL: string; key?: string }) =>
+    requested.requestToken === previewRequestToken.current
+    && formRef.current.providerKind === "custom"
+    && previewRequestMatches({ baseURL: formRef.current.baseURL, key: formRef.current.apiKey }, requested);
+
   const previewMutation = useMutation({
-    mutationFn: () => previewCustomProviderModels({
-      key: form.apiKey.trim() || undefined,
-      baseURL: form.baseURL.trim(),
-    }),
-    onSuccess: (response) => {
+    mutationFn: ({ requestToken: _requestToken, ...payload }: { key?: string; baseURL: string; requestToken: number }) =>
+      previewCustomProviderModels(payload),
+    onSuccess: (response, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       const models = response.data?.models ?? [];
       setCustomModels(models);
       setCustomModelsMessage(models.length > 0
         ? { key: "onboarding:completion.modelsFound", params: { count: models.length } }
         : { key: "onboarding:completion.noModelsReturned" });
-      setForm((current) => ({ ...current, model: current.model.trim() || models[0] || "" }));
+      setForm((current) => applyProviderPreview(current, requested.baseURL, response.data));
     },
-    onError: (error) => {
+    onError: (error, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       setCustomModels([]);
       setCustomModelsMessage(error instanceof Error ? error : { key: "onboarding:completion.fetchFailed" });
     },
   });
 
   const chooseProvider = (provider: QuickSetupProviderOption) => {
+    previewRequestToken.current += 1;
     setForm({
       providerKind: provider.kind,
       provider: provider.id,
@@ -187,6 +208,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   };
 
   const chooseCustom = (continueToConnection = false) => {
+    previewRequestToken.current += 1;
     setForm({
       providerKind: "custom",
       provider: "",
@@ -206,9 +228,20 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const canContinueProvider = form.providerKind === "custom" || Boolean(form.provider);
   const requiresApiKey = form.providerKind === "builtin" && selectedProvider?.requiresApiKey !== false;
   const hasSavedKey = selectedProvider?.configured === true;
+  const needsKeyForBaseUrlChange = Boolean(selectedProvider && requiresApiKeyForBaseUrlChange({
+    isCreating: form.providerKind === "custom" && !form.provider,
+    hasApiKey: selectedProvider.hasApiKey,
+    isConfigured: selectedProvider.configured,
+    requiresApiKey: selectedProvider.requiresApiKey,
+    currentBaseURL: selectedProvider.currentBaseURL,
+    defaultBaseURL: selectedProvider.defaultBaseURL,
+    draftBaseURL: form.baseURL,
+    draftKey: form.apiKey,
+  }));
   const canSubmit = Boolean(
     form.model.trim()
     && form.baseURL.trim()
+    && !needsKeyForBaseUrlChange
     && (form.providerKind === "builtin" ? form.provider : form.customProviderName.trim())
     && (!requiresApiKey || form.apiKey.trim() || hasSavedKey),
   );
@@ -403,9 +436,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 type="password"
                 autoComplete="off"
                 value={form.apiKey}
-                placeholder={hasSavedKey ? uiI18n.t("leaveBlankKeepSavedKey", {ns: "onboarding"}) : requiresApiKey ? uiI18n.t("enterApiKey", {ns: "onboarding"}) : uiI18n.t("localEndpointCanBeBlank", {ns: "onboarding"})}
+                placeholder={hasSavedKey && !needsKeyForBaseUrlChange ? uiI18n.t("leaveBlankKeepSavedKey", {ns: "onboarding"}) : requiresApiKey ? uiI18n.t("enterApiKey", {ns: "onboarding"}) : uiI18n.t("localEndpointCanBeBlank", {ns: "onboarding"})}
                 onChange={(event) => setForm((current) => ({ ...current, apiKey: event.target.value }))}
               />
+              {needsKeyForBaseUrlChange ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {uiI18n.t("modelManagement.baseUrlChangeRequiresKey", { ns: "settingsPages" })}
+                </p>
+              ) : null}
             </label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{uiI18n.t("apiUrl", {ns: "onboarding"})}</span>
@@ -413,7 +451,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
             </label>
             {form.providerKind === "custom" ? (
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" variant="outline" size="sm" onClick={() => previewMutation.mutate()} disabled={!form.baseURL.trim() || previewMutation.isPending}>
+                <Button type="button" variant="outline" size="sm" onClick={() => {
+                  previewRequestToken.current += 1;
+                  previewMutation.mutate({
+                    key: form.apiKey.trim() || undefined,
+                    baseURL: form.baseURL.trim(),
+                    requestToken: previewRequestToken.current,
+                  });
+                }} disabled={!form.baseURL.trim() || previewMutation.isPending}>
                   {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ServerCog className="h-4 w-4" />}
                   {uiI18n.t("fetchModelList", {ns: "onboarding"})}</Button>
                 {customModelsMessage ? <span className="text-xs text-muted-foreground">{presentUiFeedback(customModelsMessage)}</span> : null}

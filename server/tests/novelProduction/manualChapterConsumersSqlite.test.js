@@ -4,7 +4,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const {randomUUID} = require('node:crypto');
 const {initializeTemporarySqliteDatabase} = require('../testInfrastructure/tempSqliteDatabase.cjs');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-consumers-'));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db');
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db', { autoCleanup: true });
 process.env.NODE_ENV = 'test';
 process.env.AI_NOVEL_RUNTIME = 'desktop';
 process.env.AI_NOVEL_APP_DATA_DIR = directory;

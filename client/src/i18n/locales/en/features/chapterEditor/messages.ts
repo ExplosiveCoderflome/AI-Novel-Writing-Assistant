@@ -313,5 +313,8 @@ export default {
     "handoffBranchingAction": "Explore plot branches",
     "ignoreAction": "Ignore"
   },
+  "panelModeTabsLabel": "AI editing mode",
+  "panelTabPolish": "Polish & Continue",
+  "panelTabSafeRewrite": "Safe Rewrite",
 
 } as const;

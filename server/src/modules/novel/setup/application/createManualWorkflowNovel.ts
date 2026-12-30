@@ -10,7 +10,7 @@ import {
   extractFoundationSnapshotFromSeedPayload,
   mergeFoundationIntoSeedPayload,
   type ManualCreateFoundationSnapshot,
-} from "../../../../services/novel/director/foundationBrief";
+} from "../../../../services/novel/director/state/foundationBrief";
 
 export interface ResolvedManualWorkflowNovel {
   input: CreateNovelInput;

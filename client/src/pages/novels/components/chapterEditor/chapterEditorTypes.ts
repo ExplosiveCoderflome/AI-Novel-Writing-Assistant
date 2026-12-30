@@ -48,6 +48,8 @@ export interface ChapterEditorShellProps {
   chapter: Chapter | undefined;
   /** Extra controls rendered at the left of the editor toolbar row (host-page actions). */
   headerExtra?: import("react").ReactNode;
+  /** Optional whole-chapter safe rewrite panel integrated into the right AI assistant panel. */
+  safeRewriteNode?: import("react").ReactNode;
   workspace: ChapterEditorWorkspaceResponse | null;
   workspaceStatus: "loading" | "ready" | "error";
   onBack?: () => void;
@@ -77,6 +79,8 @@ export interface ChapterEditorShellProps {
   } | null;
   onImpactApplied?: () => void | Promise<void>;
   onEditingStateChange?: (state: { isDirty: boolean; isBusy: boolean; hasCandidate: boolean }) => void;
+  onSelectionTextChange?: (text: string | null, occurrenceIndex?: number) => void;
+  discardDraftRef?: { current: (() => void) | null };
   onOpenVersionHistory?: () => void;
   onRefreshWorkspace?: () => void;
   isRefreshingWorkspace?: boolean;

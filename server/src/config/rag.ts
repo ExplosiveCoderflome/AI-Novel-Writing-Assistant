@@ -25,8 +25,12 @@ function isEnabled(rawValue: string | undefined, defaultValue: boolean): boolean
   return !["0", "false", "off", "no"].includes(normalized);
 }
 
-function asInt(rawValue: string | undefined, fallback: number, min: number, max: number): number {
-  const parsed = Number(rawValue ?? "");
+export function asInt(rawValue: string | undefined, fallback: number, min: number, max: number): number {
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     return fallback;
   }
@@ -34,8 +38,12 @@ function asInt(rawValue: string | undefined, fallback: number, min: number, max:
   return Math.max(min, Math.min(max, value));
 }
 
-function asFloat(rawValue: string | undefined, fallback: number, min: number, max: number): number {
-  const parsed = Number(rawValue ?? "");
+export function asFloat(rawValue: string | undefined, fallback: number, min: number, max: number): number {
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     return fallback;
   }

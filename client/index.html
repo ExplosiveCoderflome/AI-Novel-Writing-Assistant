@@ -13,7 +13,7 @@
           const preference = JSON.parse(localStorage.getItem("ai-novel.theme.preference") || "null") || {};
           const mode = preference.mode === "dark" || preference.mode === "light" || preference.mode === "system" ? preference.mode : "system";
           const resolvedMode = mode === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
-          const palette = ["ink", "paper", "night"].includes(preference.palette) ? preference.palette : "ink";
+          const palette = ["ink", "paper", "night", "bamboo", "amber", "rosewood", "nord"].includes(preference.palette) ? preference.palette : "ink";
           const density = ["comfortable", "compact"].includes(preference.density) ? preference.density : "comfortable";
           document.documentElement.classList.toggle("dark", resolvedMode === "dark");
           document.documentElement.dataset.theme = palette;
@@ -72,6 +72,38 @@
         --boot-bar: #1a9374;
       }
 
+      :root[data-theme="bamboo"] {
+        --boot-bg: #f2f8f4;
+        --boot-fg: #172b20;
+        --boot-muted: #516e5c;
+        --boot-track: rgba(23, 43, 32, 0.11);
+        --boot-bar: #215a40;
+      }
+
+      :root[data-theme="amber"] {
+        --boot-bg: #faf5ec;
+        --boot-fg: #2f2014;
+        --boot-muted: #7a5e47;
+        --boot-track: rgba(47, 32, 20, 0.12);
+        --boot-bar: #a85219;
+      }
+
+      :root[data-theme="rosewood"] {
+        --boot-bg: #faf4f5;
+        --boot-fg: #311b20;
+        --boot-muted: #775960;
+        --boot-track: rgba(49, 27, 32, 0.11);
+        --boot-bar: #84293d;
+      }
+
+      :root[data-theme="nord"] {
+        --boot-bg: #f2f6fa;
+        --boot-fg: #1a2433;
+        --boot-muted: #56687f;
+        --boot-track: rgba(26, 36, 51, 0.11);
+        --boot-bar: #2a578f;
+      }
+
       html.dark {
         --boot-bg: #0f172a;
         --boot-fg: #f8fafc;
@@ -94,6 +126,38 @@
         --boot-muted: #94a3b8;
         --boot-track: rgba(248, 250, 252, 0.14);
         --boot-bar: #f8fafc;
+      }
+
+      html.dark[data-theme="bamboo"] {
+        --boot-bg: #111c17;
+        --boot-fg: #e9f3ec;
+        --boot-muted: #9eb8a7;
+        --boot-track: rgba(233, 243, 236, 0.15);
+        --boot-bar: #5ec492;
+      }
+
+      html.dark[data-theme="amber"] {
+        --boot-bg: #1c1612;
+        --boot-fg: #f4ece2;
+        --boot-muted: #bfa993;
+        --boot-track: rgba(244, 236, 226, 0.15);
+        --boot-bar: #efa74f;
+      }
+
+      html.dark[data-theme="rosewood"] {
+        --boot-bg: #1f1417;
+        --boot-fg: #f5ebed;
+        --boot-muted: #c1a5ac;
+        --boot-track: rgba(245, 235, 237, 0.15);
+        --boot-bar: #e38ca0;
+      }
+
+      html.dark[data-theme="nord"] {
+        --boot-bg: #161b23;
+        --boot-fg: #eaeff5;
+        --boot-muted: #9fb0c4;
+        --boot-track: rgba(234, 239, 245, 0.15);
+        --boot-bar: #6db6e8;
       }
 
       body {

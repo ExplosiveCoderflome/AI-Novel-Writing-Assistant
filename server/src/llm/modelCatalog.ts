@@ -1,4 +1,5 @@
-import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import { modelFetch } from "../services/settings/modelProxy";
 import {
   isBuiltInProvider,
@@ -16,6 +17,7 @@ interface GetProviderModelsOptions {
   apiKey?: string;
   baseURL?: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
   forceRefresh?: boolean;
   isolated?: boolean;
   allowAnonymous?: boolean;
@@ -125,22 +127,78 @@ function parseModelIds(payload: unknown): string[] {
     .filter(Boolean);
 }
 
+export class ModelFetchError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "path" | "network" | "other" = "other",
+    readonly uiMessage?: UiMessage,
+  ) {
+    super(message);
+    this.name = "ModelFetchError";
+  }
+}
+
+export const MODEL_HTML_HINT = "目标地址返回了网页内容而非 JSON 数据，请检查 API 地址是否缺少 /v1 路径。";
+
+function modelHttpError(status: number): ModelFetchError {
+  // Never include the untrusted body: even an auth error can echo credentials.
+  const prefix = `获取模型列表失败（HTTP ${status}）。`;
+  if (status === 401 || status === 403) {
+    return new ModelFetchError(prefix + "鉴权失败，请检查 API Key 和访问权限。", "other", {
+      key: "serviceErrors:modelEndpointAuth", params: { status },
+    });
+  }
+  if (status === 404 || status === 405) {
+    const reason = status === 404 ? "模型列表路径不存在" : "该路径不支持获取模型列表";
+    return new ModelFetchError(prefix + reason + "，请检查 API 地址。", "path", {
+      key: status === 404 ? "serviceErrors:modelEndpointNotFound" : "serviceErrors:modelEndpointMethodNotAllowed",
+      params: { status },
+    });
+  }
+  if (status === 408 || status === 504) {
+    return new ModelFetchError(prefix + "请求超时，请稍后重试。", "other", {
+      key: "serviceErrors:modelEndpointHttpTimeout", params: { status },
+    });
+  }
+  if (status === 429) {
+    return new ModelFetchError(prefix + "请求过于频繁，请稍后重试。", "other", {
+      key: "serviceErrors:modelEndpointRateLimited", params: { status },
+    });
+  }
+  return new ModelFetchError(prefix + "请检查厂商服务状态和 API 地址。", "other", {
+    key: "serviceErrors:modelEndpointServiceError", params: { status },
+  });
+}
+
+function emptyModelListError(): ModelFetchError {
+  return new ModelFetchError("模型列表为空。", "path", { key: "serviceErrors:modelEndpointEmptyList" });
+}
+
 async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
-
   try {
-    const response = await modelFetch(url, {
-      ...init,
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(`拉取模型列表失败（${response.status}）：${detail || "未知错误"}`);
+    const response = await modelFetch(url, { ...init, signal: controller.signal });
+    const rawText = await response.text();
+    if (!response.ok) throw modelHttpError(response.status);
+    if (rawText.trimStart().startsWith("<")) throw new ModelFetchError(MODEL_HTML_HINT, "path", { key: "serviceErrors:modelEndpointHtml" });
+    try {
+      return JSON.parse(rawText);
+    } catch {
+      throw new ModelFetchError("目标地址未返回有效的 JSON 数据，请检查 API 地址。", "path", {
+        key: "serviceErrors:modelEndpointInvalidJson",
+      });
     }
-
-    return response.json();
+  } catch (error) {
+    if (error instanceof ModelFetchError) throw error;
+    if (controller.signal.aborted || (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))) {
+      throw new ModelFetchError("获取模型列表超时，请检查网络和厂商服务状态。", "network", {
+        key: "serviceErrors:modelEndpointRequestTimeout",
+      });
+    }
+    throw new ModelFetchError("无法连接模型服务，请检查网络、代理和 API 地址。", "network", {
+      key: "serviceErrors:modelEndpointNetwork",
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -150,18 +208,23 @@ export function buildProviderModelHeaders(
   provider: LLMProvider,
   apiKey?: string,
   authMode: ProviderAuthMode = "bearer",
+  protocol?: ProviderRequestProtocol,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
 
-  if (!apiKey) {
+  if (provider === "anthropic" || protocol === "anthropic") {
+    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+  }
+
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
     return headers;
   }
 
   if (provider === "anthropic") {
-    headers["x-api-key"] = apiKey;
-    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+    headers["x-api-key"] = trimmedKey;
     return headers;
   }
 
@@ -170,11 +233,11 @@ export function buildProviderModelHeaders(
   }
 
   if (!isBuiltInProvider(provider) && authMode === "x-api-key") {
-    headers["x-api-key"] = apiKey;
+    headers["x-api-key"] = trimmedKey;
     return headers;
   }
 
-  headers.Authorization = `Bearer ${apiKey}`;
+  headers.Authorization = `Bearer ${trimmedKey}`;
   return headers;
 }
 
@@ -197,7 +260,7 @@ async function fetchOllamaModels(baseURL: string): Promise<string[]> {
         Accept: "application/json",
       },
     });
-    const models = parseModelIds(payload);
+    const models = uniqueModels(parseModelIds(payload));
     if (models.length > 0) {
       return models;
     }
@@ -211,9 +274,9 @@ async function fetchOllamaModels(baseURL: string): Promise<string[]> {
       Accept: "application/json",
     },
   });
-  const models = parseModelIds(payload);
+  const models = uniqueModels(parseModelIds(payload));
   if (models.length === 0) {
-    throw new Error("模型列表为空。");
+    throw emptyModelListError();
   }
   return models;
 }
@@ -223,10 +286,11 @@ async function fetchProviderModels(
   apiKey?: string,
   customBaseURL?: string,
   authMode?: ProviderAuthMode,
+  protocol?: ProviderRequestProtocol,
 ): Promise<string[]> {
   const baseURL = resolveProviderBaseUrl(provider, customBaseURL, customBaseURL);
   if (!baseURL) {
-    throw new Error("未配置可用的 API URL。");
+    throw new ModelFetchError("未配置可用的 API URL。", "other", { key: "serviceErrors:modelEndpointMissingUrl" });
   }
   if (provider === "ollama") {
     return fetchOllamaModels(baseURL);
@@ -234,12 +298,12 @@ async function fetchProviderModels(
 
   const payload = await fetchJson(resolveModelsEndpoint(baseURL), {
     method: "GET",
-    headers: buildProviderModelHeaders(provider, apiKey, authMode),
+    headers: buildProviderModelHeaders(provider, apiKey, authMode, protocol),
   });
 
-  const models = parseModelIds(payload);
+  const models = uniqueModels(parseModelIds(payload));
   if (models.length === 0) {
-    throw new Error("模型列表为空。");
+    throw emptyModelListError();
   }
   return models;
 }
@@ -264,7 +328,7 @@ export async function getProviderModels(
   }
 
   try {
-    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode);
+    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode, options.requestProtocol);
     if (options.isolated) return models;
     return models.length > 0 ? setCachedModels(provider, models, options.baseURL) : fallback;
   } catch {
@@ -277,12 +341,73 @@ export async function getProviderModels(
   }
 }
 
+const MODEL_ENDPOINT_RETRY_KEYS: Record<string, string> = {
+  "serviceErrors:modelEndpointAuth": "serviceErrors:modelEndpointRetryAuth",
+  "serviceErrors:modelEndpointHtml": "serviceErrors:modelEndpointRetryHtml",
+  "serviceErrors:modelEndpointNotFound": "serviceErrors:modelEndpointRetryNotFound",
+  "serviceErrors:modelEndpointMethodNotAllowed": "serviceErrors:modelEndpointRetryMethodNotAllowed",
+  "serviceErrors:modelEndpointHttpTimeout": "serviceErrors:modelEndpointRetryHttpTimeout",
+  "serviceErrors:modelEndpointRateLimited": "serviceErrors:modelEndpointRetryRateLimited",
+  "serviceErrors:modelEndpointServiceError": "serviceErrors:modelEndpointRetryServiceError",
+  "serviceErrors:modelEndpointInvalidJson": "serviceErrors:modelEndpointRetryInvalidJson",
+  "serviceErrors:modelEndpointRequestTimeout": "serviceErrors:modelEndpointRetryRequestTimeout",
+  "serviceErrors:modelEndpointNetwork": "serviceErrors:modelEndpointRetryNetwork",
+  "serviceErrors:modelEndpointEmptyList": "serviceErrors:modelEndpointRetryEmptyList",
+};
+
+function toRetryUiMessage(second: ModelFetchError): UiMessage {
+  const retryKey = second.uiMessage?.key
+    ? MODEL_ENDPOINT_RETRY_KEYS[second.uiMessage.key]
+    : undefined;
+  if (retryKey) {
+    return { key: retryKey, params: second.uiMessage?.params };
+  }
+  return { key: "serviceErrors:modelEndpointRetryFailed" };
+}
+
 export async function refreshProviderModels(
   provider: LLMProvider,
   apiKey?: string,
   baseURL?: string,
   authMode?: ProviderAuthMode,
-): Promise<string[]> {
-  const models = await fetchProviderModels(provider, apiKey?.trim(), baseURL, authMode);
-  return setCachedModels(provider, models, baseURL);
+  protocol: ProviderRequestProtocol = "openai_compatible",
+): Promise<{ models: string[]; resolvedBaseURL: string }> {
+  const original = resolveProviderBaseUrl(provider, baseURL, baseURL);
+  if (!original) {
+    throw new ModelFetchError("未配置可用的 API URL。", "other", { key: "serviceErrors:modelEndpointMissingUrl" });
+  }
+  if (!URL.canParse(original)) {
+    throw new ModelFetchError("请检查 API 地址格式。", "other", { key: "serviceErrors:modelEndpointUrlInvalid" });
+  }
+  const endpoint = new URL(original);
+  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password) {
+    throw new ModelFetchError("请使用不含账号密码的 HTTP 或 HTTPS 地址。", "other", {
+      key: "serviceErrors:modelEndpointUrlCredentials",
+    });
+  }
+  const attempt = async (resolvedBaseURL: string) => {
+    const models = await fetchProviderModels(provider, apiKey?.trim(), resolvedBaseURL, authMode, protocol);
+    return { models: setCachedModels(provider, models, resolvedBaseURL), resolvedBaseURL };
+  };
+
+  try {
+    return await attempt(original);
+  } catch (first) {
+    const path = endpoint.pathname.replace(/\/+$/, "");
+    if (!(first instanceof ModelFetchError) || first.kind !== "path" || isBuiltInProvider(provider)
+      || protocol === "anthropic" || /\/(?:v1|models)$/i.test(path)) {
+      throw first;
+    }
+    endpoint.pathname = path + "/v1";
+    try {
+      return await attempt(endpoint.toString());
+    } catch (second) {
+      if (!(second instanceof ModelFetchError)) throw second;
+      throw new ModelFetchError(
+        `原地址：${first.message} 已尝试补全 /v1 路径：${second.message}`,
+        "other",
+        toRetryUiMessage(second),
+      );
+    }
+  }
 }

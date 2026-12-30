@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { applyUiFontSize, persistUiFontSize, readUiFontSize, type UiFontSize } from "./uiFontSize";
+import { isThemePalette, type ThemePalette } from "./themePalettes";
 
+export type { ThemePalette };
 export type ThemeMode = "light" | "dark" | "system";
-export type ThemePalette = "ink" | "paper" | "night";
 export type ThemeDensity = "comfortable" | "compact";
 
 export interface ThemePreference {
@@ -36,7 +37,7 @@ function readPreference(): ThemePreference {
     const value = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<ThemePreference> | null;
     return {
       mode: value?.mode === "light" || value?.mode === "dark" || value?.mode === "system" ? value.mode : DEFAULT_PREFERENCE.mode,
-      palette: value?.palette === "ink" || value?.palette === "paper" || value?.palette === "night" ? value.palette : DEFAULT_PREFERENCE.palette,
+      palette: isThemePalette(value?.palette) ? value.palette : DEFAULT_PREFERENCE.palette,
       density: value?.density === "comfortable" || value?.density === "compact" ? value.density : DEFAULT_PREFERENCE.density,
     };
   } catch {

@@ -1,26 +1,52 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  BookMarked,
+  BookOpenCheck,
+  ChevronDown,
+  ChevronUp,
+  GitBranch,
+  ShieldCheck,
+  SlidersHorizontal,
+  Wand2,
+} from "lucide-react";
 import type { BookGoalChangeImpactPreview } from "@ai-novel/shared/types/novel";
 import { getNovelConfirmedUnderstanding, previewNovelGoalChangeImpact } from "@/api/novel";
-import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
+import { presentErrorMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceBook } from "../model";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
+import { WorkspaceSurface } from "../WorkspaceSurface";
+import { BookConsensusBar } from "./BookConsensusBar";
 import { ReaderCurveSection, type ReaderQuoteLocateRequest } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
 import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
 import { StoryBranchingSection } from "./StoryBranchingSection";
 import { ManuscriptReviewPanel } from "./ManuscriptReviewPanel";
 import { BookLearningSection } from "./BookLearningSection";
+import { loadStudioViewState, saveStudioViewState, type StudioTabKey } from "./studioLocalCache";
 
-type StudioTab = "reader" | "second_draft" | "focused_review" | "learning" | "preferences" | "branching";
+type StudioTab = StudioTabKey;
 
 interface ReaderAndRevisionStudioViewProps {
   book: WorkspaceBook;
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
   onLocateQuote?: (request: ReaderQuoteLocateRequest) => void;
+  onInspectChapterInProse?: (
+    chapterId: string,
+    tab: "reader" | "second_draft",
+    quote?: string,
+    occurrenceIndex?: number,
+  ) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onChapterContentUpdated?: () => Promise<void> | void;
+  onOpenProductionFlow?: () => void;
   initialStudioRequest?: {
     tab: StudioTab;
     branchingPrefill?: {
@@ -31,6 +57,7 @@ interface ReaderAndRevisionStudioViewProps {
     nonce: number;
   } | null;
   onConsumeStudioRequest?: (nonce: number) => void;
+  onActiveTabChange?: (tab: StudioTab) => void;
 }
 
 export function ReaderAndRevisionStudioView({
@@ -38,13 +65,32 @@ export function ReaderAndRevisionStudioView({
   preview = false,
   onHandoffToBookEdit,
   onLocateQuote,
+  onInspectChapterInProse,
+  onOpenChapterDeepEdit,
   onChapterContentUpdated,
+  onOpenProductionFlow,
   initialStudioRequest = null,
   onConsumeStudioRequest,
+  onActiveTabChange,
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
-  const [activeTab, setActiveTab] = useState<StudioTab>(() => initialStudioRequest?.tab ?? "reader");
-  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialStudioRequest?.tab ?? "reader"]));
+  const savedViewState = useMemo(
+    () => (preview ? null : loadStudioViewState(book.novel.id)),
+    [book.novel.id, preview],
+  );
+  const initialTab: StudioTab = initialStudioRequest?.tab ?? savedViewState?.activeTab ?? "reader";
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  const SECONDARY_TABS = new Set<StudioTab>(["focused_review", "learning", "preferences", "branching"]);
+  const [showSecondaryTabs, setShowSecondaryTabs] = useState<boolean>(() => SECONDARY_TABS.has(initialTab));
+  // Latest tab the author chose; one-off external jumps never overwrite it.
+  const persistedTabRef = useRef<StudioTab>(savedViewState?.activeTab ?? "reader");
+  useEffect(() => {
+    onActiveTabChange?.(activeTab);
+    if (SECONDARY_TABS.has(activeTab)) {
+      setShowSecondaryTabs(true);
+    }
+  }, [activeTab, onActiveTabChange]);
+  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialTab]));
   const [branchingPrefill, setBranchingPrefill] = useState<{
     forkAfterChapterOrder: number;
     authorQuestion: string;
@@ -77,6 +123,14 @@ export function ReaderAndRevisionStudioView({
       next.add(tab);
       return next;
     });
+    persistedTabRef.current = tab;
+    if (!preview && book.novel.id) {
+      saveStudioViewState({
+        novelId: book.novel.id,
+        activeTab: tab,
+        asOfChapter,
+      });
+    }
   };
 
   const readableChapters = useMemo(
@@ -92,7 +146,20 @@ export function ReaderAndRevisionStudioView({
     }
     return maxOrder;
   }, [readableChapters]);
-  const [asOfChapter, setAsOfChapter] = useState<number | "latest">("latest");
+
+  const [asOfChapter, setAsOfChapter] = useState<number | "latest">(
+    () => savedViewState?.asOfChapter ?? "latest",
+  );
+  const handleAsOfChapterChange = (next: number | "latest") => {
+    setAsOfChapter(next);
+    if (!preview && book.novel.id) {
+      saveStudioViewState({
+        novelId: book.novel.id,
+        activeTab: persistedTabRef.current,
+        asOfChapter: next,
+      });
+    }
+  };
   const [goalEnding, setGoalEnding] = useState("");
   const [goalConflict, setGoalConflict] = useState("");
   const [goalStyle, setGoalStyle] = useState("");
@@ -148,251 +215,86 @@ export function ReaderAndRevisionStudioView({
     },
   });
 
-  const goalFieldLabel = (field: BookGoalChangeImpactPreview["changedFields"][number]["field"]) => {
-    if (field === "endingDirection") return t("readerStudio.goalPreviewFieldEnding");
-    if (field === "coreConflict") return t("readerStudio.goalPreviewFieldConflict");
-    if (field === "forbiddenDirections") return t("readerStudio.goalPreviewFieldForbidden");
-    return t("readerStudio.goalPreviewFieldStyle");
-  };
+  const primaryTabs = [
+    { key: "reader", label: t("readerStudio.tabs.reader"), Icon: BookOpenCheck },
+    { key: "second_draft", label: t("readerStudio.tabs.secondDraft"), Icon: Wand2 },
+  ] as const;
+
+  const secondaryTabs = [
+    { key: "focused_review", label: t("readerStudio.tabs.focusedReview"), Icon: ShieldCheck },
+    { key: "preferences", label: t("readerStudio.tabs.preferences"), Icon: SlidersHorizontal },
+    { key: "branching", label: t("readerStudio.tabs.branching"), Icon: GitBranch },
+    { key: "learning", label: t("readerStudio.tabs.learning"), Icon: BookMarked },
+  ] as const;
+
+  const visibleTabs = showSecondaryTabs
+    ? [...primaryTabs, ...secondaryTabs]
+    : [...primaryTabs];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
-      <header className="space-y-1.5 border-b border-border/60 pb-4">
-        <h2 className="text-xl font-semibold tracking-tight text-foreground">
-          {t("readerStudio.title")}
-        </h2>
-        <p className="text-sm leading-6 text-muted-foreground">
-          {t("readerStudio.subtitle")}
-        </p>
-        {preview ? (
-          <p className="pt-1 text-xs text-amber-700 dark:text-amber-300">
-            {t("readerStudio.previewDisabled")}
-          </p>
-        ) : null}
-      </header>
+    <WorkspaceSurface mode="fluid" className="space-y-4">
+      <BookConsensusBar
+        preview={preview}
+        understanding={understanding}
+        readableChapters={readableChapters}
+        asOfChapter={asOfChapter}
+        onAsOfChapterChange={handleAsOfChapterChange}
+        goalEnding={goalEnding}
+        goalConflict={goalConflict}
+        goalStyle={goalStyle}
+        goalForbidden={goalForbidden}
+        onGoalEndingChange={setGoalEnding}
+        onGoalConflictChange={setGoalConflict}
+        onGoalStyleChange={setGoalStyle}
+        onGoalForbiddenChange={setGoalForbidden}
+        onMarkGoalTouched={(field) => setGoalTouched((prev) => ({ ...prev, [field]: true }))}
+        goalPreview={goalPreview}
+        goalPreviewPending={goalPreviewMutation.isPending}
+        onRunGoalPreview={() => goalPreviewMutation.mutate()}
+      />
 
-      {!preview ? (
-        <section aria-label={t("readerStudio.understandingHeading")} className="space-y-3 rounded-lg bg-muted/35 p-4 text-xs leading-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {t("readerStudio.understandingHeading")}
-          </h3>
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-            <span>{t("readerStudio.understandingAsOfLabel")}</span>
-            <select
-              value={asOfChapter === "latest" ? "latest" : String(asOfChapter)}
-              onChange={(event) => {
-                const next = event.target.value;
-                setAsOfChapter(next === "latest" ? "latest" : Number(next));
-              }}
-              className="h-9 max-w-xs rounded-md border border-input bg-background px-3 text-sm text-foreground"
-            >
-              <option value="latest">{t("readerStudio.understandingAsOfLatest")}</option>
-              {readableChapters.map((chapter) => (
-                <option key={chapter.id} value={chapter.order}>
-                  {t("readerStudio.understandingAsOfChapter", { order: chapter.order })}
-                </option>
-              ))}
-            </select>
-          </label>
-          {understanding ? (
-            <>
-          {understanding.whatAuthorWantsToExpress || understanding.desiredReaderExperience || understanding.absoluteForbiddenRedLines.length > 0 ? (
-            <div className="space-y-1.5 text-foreground/90">
-              {understanding.whatAuthorWantsToExpress ? (
-                <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExpress")}{t("readerStudio.punctuation.colon")}</span>
-                  {understanding.whatAuthorWantsToExpress}
-                </p>
-              ) : null}
-              {understanding.desiredReaderExperience ? (
-                <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExperience")}{t("readerStudio.punctuation.colon")}</span>
-                  {understanding.desiredReaderExperience}
-                </p>
-              ) : null}
-              {understanding.absoluteForbiddenRedLines.length > 0 ? (
-                <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingRedLines")}{t("readerStudio.punctuation.colon")}</span>
-                  {understanding.absoluteForbiddenRedLines.join(t("readerStudio.punctuation.semicolon"))}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-muted-foreground">{t("readerStudio.understandingEmpty")}</p>
-          )}
-          <p className="text-muted-foreground">
-            {t("readerStudio.understandingPositionLine", {
-              latest: understanding.currentStoryPosition.latestWrittenChapterOrder,
-              conflicts: understanding.currentStoryPosition.openConflictCount,
-              payoffs: understanding.currentStoryPosition.pendingPayoffCount,
-            })}
-          </p>
-          {understanding.adoptedDomains && understanding.adoptedDomains.length > 0 ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-              <span className="font-medium">{t("readerStudio.understandingAdoptedSources")}{t("readerStudio.punctuation.colon")}</span>
-              {understanding.adoptedDomains.map((domain) => {
-                const domainLabel = domain.domain === "creative_intent"
-                  ? t("readerStudio.understandingDomainCreativeIntent")
-                  : domain.domain === "world_facts"
-                    ? t("readerStudio.understandingDomainWorldFacts")
-                    : t("readerStudio.understandingDomainNarrativeState");
-                const statusLabel = domain.completeness === "complete"
-                  ? t("readerStudio.understandingStatusComplete")
-                  : domain.completeness === "partial"
-                    ? t("readerStudio.understandingStatusPartial")
-                    : t("readerStudio.understandingStatusMissing");
-                return (
-                  <span key={domain.domain} data-domain={domain.domain} data-completeness={domain.completeness}>
-                    {domainLabel} ({statusLabel})
-                  </span>
-                );
-              })}
-            </div>
-          ) : null}
-          {(() => {
-            const items = understanding.missingReasonUiMessages?.length
-              ? understanding.missingReasonUiMessages.map((msg) => localizeMessage(msg))
-              : understanding.missingReasons;
-            if (!items || items.length === 0) return null;
-            return (
-              <p className="text-amber-700 dark:text-amber-300">
-                <span className="font-medium">{t("readerStudio.understandingMissingHeading")}{t("readerStudio.punctuation.colon")}</span>
-                {items.join(t("readerStudio.punctuation.semicolon"))}
-              </p>
-            );
-          })()}
-            </>
-          ) : null}
-          <div className="space-y-2 border-t border-border/50 pt-3">
-            <h4 className="text-xs font-semibold text-foreground">{t("readerStudio.goalPreviewHeading")}</h4>
-            <p className="text-muted-foreground">{t("readerStudio.goalPreviewIntro")}</p>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.goalPreviewEndingLabel")}</span>
-              <input
-                value={goalEnding}
-                onChange={(event) => {
-                  setGoalEnding(event.target.value);
-                  setGoalTouched((prev) => ({ ...prev, ending: true }));
-                }}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.goalPreviewConflictLabel")}</span>
-              <input
-                value={goalConflict}
-                onChange={(event) => {
-                  setGoalConflict(event.target.value);
-                  setGoalTouched((prev) => ({ ...prev, conflict: true }));
-                }}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.goalPreviewStyleLabel")}</span>
-              <input
-                value={goalStyle}
-                onChange={(event) => {
-                  setGoalStyle(event.target.value);
-                  setGoalTouched((prev) => ({ ...prev, style: true }));
-                }}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.goalPreviewForbiddenLabel")}</span>
-              <textarea
-                value={goalForbidden}
-                onChange={(event) => {
-                  setGoalForbidden(event.target.value);
-                  setGoalTouched((prev) => ({ ...prev, forbidden: true }));
-                }}
-                rows={3}
-                className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </label>
-            <Button
-              type="button"
-              size="sm"
-              disabled={goalPreviewMutation.isPending}
-              onClick={() => goalPreviewMutation.mutate()}
-            >
-              {goalPreviewMutation.isPending ? t("readerStudio.goalPreviewRunning") : t("readerStudio.goalPreviewAction")}
-            </Button>
-            {goalPreview ? (
-              <div className="space-y-2 text-foreground/90">
-                <p>{localizeMessage(goalPreview.impactSummaryUiMessage)}</p>
-                {goalPreview.changedFields.length > 0 ? (
-                  <div className="space-y-1">
-                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewChangedHeading")}</p>
-                    {goalPreview.changedFields.map((field) => (
-                      <p key={field.field}>
-                        {goalFieldLabel(field.field)}{t("readerStudio.punctuation.colon")}
-                        {field.before || t("readerStudio.goalPreviewEmptyValue")}
-                        {" → "}
-                        {field.after || t("readerStudio.goalPreviewEmptyValue")}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-                {goalPreview.affectedWrittenChapters.length > 0 ? (
-                  <div className="space-y-1">
-                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewAffectedHeading")}</p>
-                    {goalPreview.affectedWrittenChapters.map((chapter) => (
-                      <p key={chapter.chapterId}>
-                        {t("readerStudio.goalPreviewChapterLine", { order: chapter.chapterOrder, title: chapter.chapterTitle })}
-                        {t("readerStudio.punctuation.colon")}
-                        {localizeMessage(chapter.reasonUiMessage)}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-                {goalPreview.affectedPayoffs.length > 0 ? (
-                  <div className="space-y-1">
-                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewPayoffHeading")}</p>
-                    {goalPreview.affectedPayoffs.map((payoff) => (
-                      <p key={payoff.id}>{localizeMessage(payoff.reasonUiMessage)}</p>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
-
-      <div role="tablist" aria-label={t("readerStudio.title")} className="flex flex-wrap gap-2 border-b border-border/60 pb-2">
-        {(
-          [
-            { key: "reader", label: t("readerStudio.tabs.reader") },
-            { key: "second_draft", label: t("readerStudio.tabs.secondDraft") },
-            { key: "focused_review", label: t("readerStudio.tabs.focusedReview") },
-            { key: "learning", label: t("readerStudio.tabs.learning") },
-            { key: "preferences", label: t("readerStudio.tabs.preferences") },
-            { key: "branching", label: t("readerStudio.tabs.branching") },
-          ] as const
-        ).map((tab) => {
-          const selected = activeTab === tab.key;
+      <div
+        role="tablist"
+        aria-label={t("readerStudio.title")}
+        className="flex items-center gap-1 overflow-x-auto border-b border-border/60"
+      >
+        {visibleTabs.map(({ key, label, Icon }) => {
+          const selected = activeTab === key;
           return (
             <button
-              key={tab.key}
+              key={key}
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => selectTab(tab.key)}
-              className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors ${
+              onClick={() => selectTab(key)}
+              className={`relative inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${
                 selected
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  ? "font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary"
+                  : "font-medium text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tab.label}
+              <Icon
+                className={`size-4 shrink-0 ${selected ? "text-primary" : "text-muted-foreground/80"}`}
+                aria-hidden="true"
+              />
+              <span>{label}</span>
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-expanded={showSecondaryTabs}
+          onClick={() => setShowSecondaryTabs((prev) => !prev)}
+          className="ml-auto inline-flex shrink-0 items-center gap-1 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
+          <span>{showSecondaryTabs ? t("readerStudio.tabs.moreToolsHide") : t("readerStudio.tabs.moreToolsShow")}</span>
+          {showSecondaryTabs
+            ? <ChevronUp className="size-3.5" aria-hidden="true" />
+            : <ChevronDown className="size-3.5" aria-hidden="true" />}
+        </button>
       </div>
 
-      <div>
+      <div className="pt-1">
         {visitedTabs.has("reader") ? (
           <div role="tabpanel" hidden={activeTab !== "reader"} className={activeTab === "reader" ? undefined : "hidden"}>
             <ReaderCurveSection
@@ -402,6 +304,11 @@ export function ReaderAndRevisionStudioView({
               onHandoffToBookEdit={onHandoffToBookEdit}
               rangePrefill={readerRangePrefill}
               onLocateQuote={onLocateQuote}
+              onInspectChapterInProse={onInspectChapterInProse}
+              onOpenChapterDeepEdit={onOpenChapterDeepEdit}
+              onOpenSecondDraftTab={() => selectTab("second_draft")}
+              onOpenProductionFlow={onOpenProductionFlow}
+              onOpenPreferences={() => selectTab("preferences")}
             />
           </div>
         ) : null}
@@ -413,6 +320,11 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onApplied={onChapterContentUpdated}
+              onInspectChapterInProse={onInspectChapterInProse}
+              onOpenChapterDeepEdit={onOpenChapterDeepEdit}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+              onOpenProductionFlow={onOpenProductionFlow}
+              onOpenPreferences={() => selectTab("preferences")}
               onJumpToReader={(range) => {
                 const nonce = Date.now();
                 setReaderRangePrefill({ ...range, nonce });
@@ -447,6 +359,8 @@ export function ReaderAndRevisionStudioView({
               chapters={book.chapters}
               preview={preview}
               initialPrefill={branchingPrefill}
+              onOpenProductionFlow={onOpenProductionFlow}
+              onOpenPreferences={() => selectTab("preferences")}
             />
           </div>
         ) : null}
@@ -456,6 +370,6 @@ export function ReaderAndRevisionStudioView({
           </div>
         ) : null}
       </div>
-    </div>
+    </WorkspaceSurface>
   );
 }

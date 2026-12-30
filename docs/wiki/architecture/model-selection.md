@@ -20,6 +20,7 @@
 - 前端 `useLLMStore` 保存的是运行时投影；页面启动后由设置接口和当前选择接口共同水合。
 - `LLMSelector` 只展示已配置、启用、且存在可用模型的厂商。
 - 用户在顶部切换厂商或模型后，前端应同步保存到服务端当前选择。
+- `LLMSelector` 切换厂商时必须用请求令牌忽略过期的模型目录刷新结果，避免异步回写把刚选中的厂商弹回旧值；`LLMSelectionBootstrap` 不得在水合后延迟保存把本地选择覆盖成服务端旧值。首次引导新增自定义厂商时，前后端当前选择必须立即一致；顶部切换不得重置任务抽屉里作者已选的重试模型。
 - 没有保存模型的内置厂商不应因为 `PROVIDERS.*.defaultModel` 存在就被视为可运行；需要保存模型、环境模型或可拉取的模型目录。
 - 模型路由、结构化兜底和各任务的显式模型覆盖仍属于独立配置；它们不等同于顶部当前模型。
 - 设置入口保持职责分离：“模型与厂商”管理连接、鉴权和模型目录，并单独提供世界观生成的单次等待。这项等待不进入厂商连接表单，也不进入顶部模型弹窗。“模型路由管理”独立管理任务路由与结构化备用模型。两页可共享同一厂商数据，但不应重新合并成长页面。
@@ -29,6 +30,8 @@
 - 添加、修改或移除厂商后，除厂商配置、余额和模型候选外，还应刷新快速配置状态与首次小说引导投影，避免其他入口继续显示保存前的创作可用性。
 - 自定义厂商的鉴权方式属于厂商连接合同，模型目录、连接测试和正式生成必须读取同一设置。当前只支持常见的 `Authorization: Bearer`、`x-api-key` 和无需鉴权三种模式；不得让模型目录能连接而正式生成仍固定发送 Bearer。
 - 用户填写的 API 地址可以是版本根地址，也可以直接是 `/models` 地址。模型目录请求只在路径尚未以 `/models` 结尾时追加该段，避免 Gemini 或网关地址变成重复路径。
+- 自定义厂商（OpenAI 兼容）在模型目录请求遇到路径类失败且地址尚未以 `/v1` 或 `/models` 结尾时，可按需再试一次补全 `/v1` 的路径；鉴权失败、网络错误与 Anthropic 协议不探测。成功后回填确认地址；保存时用条件更新防止慢请求覆盖新编辑。所有 `/v1` 重试失败都必须返回完整结构化双语 `uiMessage`，不得把硬编码中文拼进 `params.error`。
+- 自定义厂商的条件更新守卫覆盖连接字段与可并发编辑的非连接字段（显示名、隐藏模型、思考开关/强度、启用状态、并发限额等）。请求协议与厂商写入放在同一事务中校验（并可一并持久化），避免慢刷新与协议改写之间的竞态窗口。
 - 自定义厂商已获取的模型目录保存到 `APIKey.availableModels`；新增厂商、保存配置和显式刷新都要更新该目录，设置状态读取时将目录与当前模型合并后再应用 `hiddenModels` 过滤。当前模型不能替代整个目录，否则用户重新打开编辑弹窗时会只看到刚选的模型。
 - DeepSeek 的新配置推荐值是 `deepseek-flash`。旧名 `deepseek-v4-flash` / `deepseek-v4-pro` 仍按同一套思考开关和结构化能力处理，这个推荐只影响未保存模型时的配置引导与内置候选顺序，不覆盖已有厂商配置、顶部当前选择或任务级路由。
 - 隐藏模型属于候选目录维护：设置页、模型刷新和新选择入口不再展示隐藏项，但不会删除厂商资源，也不会改写历史任务或路由。
@@ -102,10 +105,14 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 
 ## 模型能力适配与路由能力预检（F5）
 
-- 统一能力描述与兼容检查位于 `shared/types/novel/executionPlan.ts` 与 `server/src/llm/modelCapabilities.ts`（`resolveModelCapabilities`、`checkModelRouteCompatibility`、`buildEffectiveModelConfigSummary`、`RouteFallbackHealthRegistry`）。
-- 已知内置模型优先返回 `builtin_catalog` 能力画像；未识别的自定义中转或第三方新模型必须诚实保留 `capabilitySource: "unknown"` 与 `unknownCapabilities` 清单，禁止把未知模型默认假设为支持 `strictJsonSchema` 或超长上下文。
-- 路由级预检接口 `POST /api/llm/model-routes/preflight`（前端入口见 `ModelRoutesPage.tsx` → `ModelRoutePreflightBadge.tsx`）只读返回兼容性阻断项、保守策略警告与真正生效配置摘要（`requestProtocol`、`authMode`、`budgetSource`、`effectiveMaxTokens`、`capabilitySource` 与结构化备用路由状态），不修改已保存路由、也不自动触发模型切换。
-- 路由级备用模型链（`RouteFallbackPolicy`）默认关闭，仅在用户显式启用时生效，并受失败计数与冷却期保护。
+- 统一能力描述与兼容检查位于 `shared/types/novel/executionPlan.ts`、`server/src/llm/modelCapabilities.ts` 与 `server/src/llm/effectiveModelConfig.ts`（`resolveModelCapabilities`、`resolveModelCapacitySummary`、`checkModelRouteCompatibility`、`buildEffectiveModelConfigSummary`、`resolveEffectiveModelRoutePreflight`、`RouteFallbackHealthRegistry`）。
+- 已知内置模型优先返回 `builtin_catalog` 能力画像；用户为具体模型保存了上下文长度、最大输出长度或手动兼容覆写时，优先级为 **稀疏能力覆盖（`.capacity_override`） > 手动兼容覆盖（`.user_override`） > 探测结果（`.probed`） > 内置推荐值 > `unknown`**，自定义中转在配置能力后也会如实标记 `capabilitySource: "user_override"`；未配置时继续诚实保留 `unknown` 与 `unknownCapabilities` 清单。
+- 按模型独立能力覆盖保存到 `AppSetting` 的 `modelCompatibility.v1.<identity>.capacity_override`（按 `[provider, model.toLowerCase(), host]` 隔离，同名模型跨厂商互不影响，支持非默认模型编辑与字段级独立恢复，不冻结探测出的结构化/思考能力，也不被刷新模型列表、探测、重启或升级覆盖）。
+- 模型能力上限与单次任务输出额度严格分离：调大 `maxContext` 或 `maxOutputTokens`（如 100 万上下文 / 128K 输出）只声明模型允许的能力范围，绝不自动放大普通章节的输入资料或输出 Token 消耗；前后端移除缺乏依据的 16K/32K/100K/200K/1M 固定产品上限，统一使用 `MAX_MODEL_TOKEN_LIMIT` 安全上界。
+- 路由级预检接口 `POST /api/llm/model-routes/preflight` 复用 `computeEffectiveOutputBudget`（`server/src/llm/outputBudgetResolver.ts`）与统一的只读配置解析器，与运行期 `resolveLLMClientOptions` 在协议、鉴权、任务默认额度（`task_default`）、模型上限截断（`endpoint_cap`）、服务商默认上限（`provider_default`）及按任务类型区分的备用目标（`writer`/`chat` 读路由备用链 `routeFallbackSettings`，结构化任务读 `resolveStructuredFallbackPlan`）上完全一致，并将模型能力上限与本次生效输出额度分别展示；不修改已保存路由、不触发网络探测。
+- 生产内核与短篇全篇审校统一通过 `resolveConfiguredModelContextWindow` 读取显式上下文窗口，优先级为 **用户按模型保存的 `maxContext` > `PRODUCTION_KERNEL_MODEL_WINDOWS` 环境变量 > `unknown`**（绝不按模型名猜窗口），并在主备并存时通过 `ArtifactPromptDescription.targetBudgets` 与共享 `checkArtifactPromptContextBudget` 在预检、正文写作、章节资料提取、伏笔提取与时间线提取全链路按每个目标独立核算窗口与输出预算，彻底消除跨模型最小窗口配最大输出的误拒；运行中或恢复中的导演继续遵守冻结快照，独立 `directorWorker` 进程在认领新任务前刷新非测试桩缓存以感知最新保存配置。
+- `server/src/llm/` 禁止反向依赖 `modules/` 或 `services/novel/`（由 `server/tests/serverDependencyBoundaries.test.js` 永久门禁保护）。
+- 路由级备用模型链（`RouteFallbackPolicy`）默认关闭，仅在用户显式启用时生效，并受失败计数、冷却期、Retry-After 同厂商跳过与流式首包后禁止静默重来等共享规则保护。
 
 ## 相关模块
 

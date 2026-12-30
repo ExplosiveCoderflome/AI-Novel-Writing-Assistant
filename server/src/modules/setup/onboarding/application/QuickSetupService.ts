@@ -33,6 +33,10 @@ import {
   saveLLMSelectionSettings,
 } from "../../../../services/settings/LLMSelectionSettingsService";
 import { saveProviderRequestProtocol } from "../../../../services/settings/ProviderProtocolSettingsService";
+import {
+  assertProviderBaseUrlKeyGuard,
+  type ProviderBaseUrlGuardRecord,
+} from "../../../../services/settings/ProviderBaseUrlGuard";
 import { secretStore } from "../../../../services/settings/secretStore";
 
 const ROUTE_TEMPERATURES: Record<ModelRouteTaskType, number> = {
@@ -78,6 +82,7 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
       kind: "builtin",
       name: config.name,
       requiresApiKey,
+      hasApiKey: Boolean(normalizeOptionalText(record?.key) ?? getProviderEnvApiKey(provider)),
       configured: (record?.isActive ?? true) && hasConnection && hasRequiredKey && Boolean(currentModel),
       active: record?.isActive ?? true,
       currentModel,
@@ -97,6 +102,7 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
         kind: "custom",
         name: normalizeOptionalText(record.displayName) ?? record.provider,
         requiresApiKey: false,
+        hasApiKey: Boolean(normalizeOptionalText(record.key)),
         configured: record.isActive && Boolean(currentModel && currentBaseURL),
         active: record.isActive,
         currentModel,
@@ -195,6 +201,7 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
   displayName?: string;
   existingKey?: string;
   existingBaseURL?: string;
+  existingRecord?: ProviderBaseUrlGuardRecord | null;
 }> {
   if (input.providerKind === "builtin") {
     if (!input.provider || !isBuiltInProvider(input.provider)) {
@@ -205,13 +212,18 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
       provider: input.provider,
       existingKey: normalizeOptionalText(existing?.key) ?? getProviderEnvApiKey(input.provider),
       existingBaseURL: normalizeOptionalText(existing?.baseURL) ?? getProviderEnvBaseUrl(input.provider),
+      existingRecord: existing ? {
+        key: existing.key ?? null,
+        baseURL: existing.baseURL ?? null,
+        isActive: existing.isActive,
+      } : null,
     };
   }
   const displayName = normalizeOptionalText(input.customProviderName);
   if (!displayName) {
     throw new AppError("请填写自定义厂商名称。", 400, { uiMessage: { key: "serviceErrors:enterACustomProviderName" } });
   }
-  if (!input.provider) return { provider: await ensureUniqueCustomProviderId(displayName), displayName };
+  if (!input.provider) return { provider: await ensureUniqueCustomProviderId(displayName), displayName, existingRecord: null };
   const provider = input.provider;
   const existing = !isBuiltInProvider(provider) && await secretStore.getProvider(provider);
   if (!existing) {
@@ -222,6 +234,11 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
     displayName,
     existingKey: normalizeOptionalText(existing?.key),
     existingBaseURL: normalizeOptionalText(existing?.baseURL),
+    existingRecord: {
+      key: existing.key ?? null,
+      baseURL: existing.baseURL ?? null,
+      isActive: existing.isActive,
+    },
   };
 }
 
@@ -235,6 +252,13 @@ export async function completeQuickSetup(
   const baseURL = normalizeOptionalText(input.baseURL)
     ?? resolvedInput.existingBaseURL
     ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined);
+  assertProviderBaseUrlKeyGuard({
+    provider,
+    record: resolvedInput.existingRecord,
+    requestedBaseURL: baseURL,
+    providedKey: input.apiKey,
+    includeInactiveStoredKey: true,
+  });
   if (!model) {
     throw new AppError("请选择或填写一个文本模型。", 400, { uiMessage: { key: "serviceErrors:chooseOrEnterATextModel" } });
   }
@@ -250,6 +274,7 @@ export async function completeQuickSetup(
     apiKey,
     model,
     baseURL,
+    requestProtocol: "auto",
     probeMode: "both",
   });
   const plainReady = probe.plain?.ok === true;
@@ -279,7 +304,7 @@ export async function completeQuickSetup(
   }
   await reloadProviderSecretCache(provider);
   evictSharedLimiters(provider);
-  await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
+  const activeSelection = await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
   await Promise.all(MODEL_ROUTE_TASK_TYPES.map((taskType) => upsertModelRouteConfig(taskType, {
     provider,
     model,
@@ -292,6 +317,7 @@ export async function completeQuickSetup(
     status: await getQuickSetupStatus(),
     provider,
     model,
+    activeSelection,
     plainConnectionReady: plainReady,
     structuredConnectionReady: structuredReady,
   };

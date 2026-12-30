@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma";
 import { withRequiredLlmOutputLimit } from "../../platform/llm/execution";
 import { createLLMFromResolvedOptions, resolveLLMClientOptions } from "../factory";
+import { createStreamTimeoutController } from "../invokeTimeout";
 import { detectReasoningField, ReasoningStreamCollector, ThinkTagStreamFilter } from "../reasoning";
 import { buildStructuredResponseFormat, classifyStructuredOutputFailure, type StructuredOutputStrategy } from "../structuredOutput";
 import { identityKey, providerIdentityPrefix, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
@@ -29,6 +30,9 @@ export async function probeStatus(input: ModelIdentity): Promise<ProbeStatus> {
   const row = await prisma.appSetting.findUnique({ where: { key: statusKey(input) } });
   return row ? JSON.parse(row.value) as ProbeStatus : { state: "idle" };
 }
+export function clearProbeStatusCache(): void {
+  statuses.clear();
+}
 
 // The probe answer is one tiny JSON object, but a thinking model spends output
 // budget on reasoning before emitting it. 512 leaves room for the answer
@@ -50,10 +54,16 @@ function isRetryableProbeError(error: unknown): boolean {
 export async function probeModel(input: ModelIdentity, options: { allowNetwork: boolean; requestDelayMs?: number }): Promise<ModelCapabilityProfile> {
   if (!options.allowNetwork) throw new Error("Compatibility probes require explicit network opt-in.");
   const requestDelayMs = options.requestDelayMs ?? PROBE_REQUEST_DELAY_MS;
-  const previous = await loadObservedCapability(input);
   const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
     requestProtocol: input.requestProtocol ?? (input.provider === "anthropic" ? "anthropic" : undefined),
     maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false }));
+  const resolvedIdentity: ModelIdentity = {
+    ...input,
+    model: base.model ?? input.model,
+    baseURL: base.baseURL ?? input.baseURL,
+    requestProtocol: base.requestProtocol,
+  };
+  const previous = await loadObservedCapability(resolvedIdentity);
   // LangChain drops vendor reasoning fields unless the original delta is retained.
   base.includeRawResponse = true;
   let observedReasoningField = previous.reasoningField;
@@ -64,31 +74,46 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   const run = async (mode: StructuredMode, modelKwargs = base.modelKwargs) => {
     const strategy: StructuredOutputStrategy = mode === "prompt_only" ? "prompt_json" : mode;
     const llm = createLLMFromResolvedOptions({ ...base, modelKwargs });
-    const callOptions: Record<string, unknown> = { signal: AbortSignal.timeout(20000) };
-    const format = buildStructuredResponseFormat({ strategy, schema, label: "compat_probe" });
-    if (format) callOptions.response_format = format;
-    if (mode === "tool_calling") {
-      callOptions.tools = [{ type: "function", function: { name: "compat_probe", description: "Report success", parameters: z.toJSONSchema(schema) } }];
-      callOptions.tool_choice = { type: "function", function: { name: "compat_probe" } };
-    }
-    let content = "";
-    let reasoning = "";
-    const collector = new ReasoningStreamCollector();
-    const stream = await llm.stream([new HumanMessage('Return only JSON {"ok":true}.')], callOptions);
-    for await (const chunk of stream) {
-      if (["length", "max_tokens", "content_filter"].includes(String(chunk.response_metadata?.finish_reason ?? chunk.response_metadata?.stop_reason))) {
-        throw new Error("Probe output is incomplete or blocked.");
+    // Pause the probe deadline while waiting for a limiter slot so queue time
+    // does not burn the 20s budget (AbortSignal.timeout cannot pause).
+    const timeoutGuard = createStreamTimeoutController({
+      label: "compat_probe",
+      timeoutMs: 20_000,
+    });
+    try {
+      const callOptions: Record<string, unknown> = {
+        ...(timeoutGuard.signal ? { signal: timeoutGuard.signal } : {}),
+      };
+      const format = buildStructuredResponseFormat({ strategy, schema, label: "compat_probe" });
+      if (format) callOptions.response_format = format;
+      if (mode === "tool_calling") {
+        callOptions.tools = [{ type: "function", function: { name: "compat_probe", description: "Report success", parameters: z.toJSONSchema(schema) } }];
+        callOptions.tool_choice = { type: "function", function: { name: "compat_probe" } };
       }
-      observedReasoningField = detectReasoningField(chunk) ?? observedReasoningField;
-      reasoning += collector.push(chunk, typeof chunk.content === "string" ? chunk.content : "");
-      content += mode === "tool_calling" ? (chunk.tool_call_chunks ?? []).map((call) => call.args ?? "").join("") : typeof chunk.content === "string" ? chunk.content : "";
+      let content = "";
+      let reasoning = "";
+      const collector = new ReasoningStreamCollector();
+      const stream = await timeoutGuard.raceWithTimeout(
+        timeoutGuard.runWithQueuePause(() => llm.stream([new HumanMessage('Return only JSON {"ok":true}.')], callOptions)),
+      );
+      for await (const chunk of stream) {
+        timeoutGuard.touchActivity();
+        if (["length", "max_tokens", "content_filter"].includes(String(chunk.response_metadata?.finish_reason ?? chunk.response_metadata?.stop_reason))) {
+          throw new Error("Probe output is incomplete or blocked.");
+        }
+        observedReasoningField = detectReasoningField(chunk) ?? observedReasoningField;
+        reasoning += collector.push(chunk, typeof chunk.content === "string" ? chunk.content : "");
+        content += mode === "tool_calling" ? (chunk.tool_call_chunks ?? []).map((call) => call.args ?? "").join("") : typeof chunk.content === "string" ? chunk.content : "";
+      }
+      reasoning += collector.flush();
+      const filter = new ThinkTagStreamFilter();
+      const filtered = filter.push(content);
+      const tail = filter.flush();
+      schema.parse(JSON.parse(filtered.text + tail.text));
+      return { reasoningChars: reasoning.length };
+    } finally {
+      timeoutGuard.dispose();
     }
-    reasoning += collector.flush();
-    const filter = new ThinkTagStreamFilter();
-    const filtered = filter.push(content);
-    const tail = filter.flush();
-    schema.parse(JSON.parse(filtered.text + tail.text));
-    return { reasoningChars: reasoning.length };
   };
   let probeRequestSent = false;
   const pacedRun = async (mode: StructuredMode, modelKwargs = base.modelKwargs) => {
@@ -139,7 +164,7 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   }
   const structuredModes = (["json_schema", "json_object", "tool_calling"] as const).filter((mode) => supported.includes(mode)) as StructuredMode[];
   structuredModes.push("prompt_only");
-  return saveCapability(input, { ...previous, source: "probed", structuredModes, failedModes: failed,
+  return saveCapability(resolvedIdentity, { ...previous, source: "probed", structuredModes, failedModes: failed,
     reasoningField: observedReasoningField,
     reasoningRequired: reasoningChars > 2 ? true : undefined,
     thinkingToggle: { ...toggle, supported: toggle.control !== "none" && reasoningChars <= 2 },
@@ -163,8 +188,12 @@ export async function startProbe(input: ModelIdentity, allowNetwork: boolean): P
 }
 export async function probeIfEnabled(input: ModelIdentity): Promise<void> {
   if (await autoProbeEnabled(input.provider)) {
-    const resolved = await resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL });
-    await startProbe({ ...input, model: resolved.model, baseURL: resolved.baseURL }, true);
+    const resolved = await resolveLLMClientOptions(input.provider, {
+      model: input.model,
+      baseURL: input.baseURL,
+      requestProtocol: input.requestProtocol,
+    });
+    await startProbe({ ...input, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol }, true);
   }
 }
 

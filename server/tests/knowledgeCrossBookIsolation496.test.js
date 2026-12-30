@@ -13,7 +13,7 @@ let tempDir;
 
 test.before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rag-isolation-496-"));
-  const url = initializeTemporarySqliteDatabase(tempDir, "fixture.db");
+  const url = initializeTemporarySqliteDatabase(tempDir, "fixture.db", { autoCleanup: true });
   prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
   const prismaModule = require("../dist/db/prisma");
   originalPrisma = prismaModule.prisma;

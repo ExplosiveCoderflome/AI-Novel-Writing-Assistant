@@ -215,6 +215,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "chapter-text", title: "写正文与改稿", description: "在本章写作和章节编辑器里起草正文、诊断问题、比较改写与续写预览。", steps: ["draft"],
         prompts: [
           ["novel.chapter.writer", "生成本章正文"],
+          ["novel.chapter.direct_baseline_writer", "直写基线章节"],
           ["novel.chapter_editor.workspace_diagnosis", "诊断当前章节"],
           ["novel.chapter_editor.user_intent", "理解改稿要求"],
           ["novel.chapter_editor.rewrite_candidates", "生成候选改写", ["repair"]],
@@ -237,6 +238,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.reader.curve_diagnosis", "诊断读感曲线与疲劳区间"],
           ["novel.editing.second_draft_plan", "制定全书二稿精修建议"],
           ["novel.editing.safe_chapter_rewrite", "生成整章安全重写候选"],
+          ["novel.editing.issue_semantic_verify", "语义核验精修问题是否解决"],
           ["novel.review.focused_plan", "制定自然语言专项审查计划"],
           ["novel.review.focused_chapter_evidence", "专项审查逐章取证"],
           ["novel.review.focused_cross_chapter_synthesis", "专项审查跨章综合"],
@@ -245,6 +247,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.review.checkup_candidate_preview", "生成体检问题候选改写预览"],
           ["novel.learning.post_revision_recheck", "修后复查前后对照"],
           ["novel.context.prose_query_expand", "扩展远期原文检索线索"],
+          ["novel.context.active_prose_lookup", "按需补查历史原文"],
           ["novel.context.change_impact_causal", "复核改稿影响因果与动机"],
         ] },
       { id: "chapter-memory", title: "把变化带入后文", description: "正文保存后，对照原文维护摘要、人物状态、时间线和伏笔。", steps: ["extract"],

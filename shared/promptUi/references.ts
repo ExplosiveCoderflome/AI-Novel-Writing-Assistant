@@ -86,6 +86,13 @@ export const referenceHints: Record<string, DisplayPair> = {
   recentMessages: ["保持意图连续性所需的近期对话。", "Recent conversation turns for intent continuity."],
   setupReadiness: ["为新手提供指导所需的小说准备状态。", "Novel setup readiness for beginner guidance."],
   productionStatus: ["选择工作流程所需的当前创作状态。", "Current production status for workflow routing."],
+  issueVerifyMission: ["原精修问题、需保留事实与读者反馈。", "Original revision issue, keepFacts, and reader feedback."],
+  issueVerifyProse: ["待核验的当前已保存章节正文。", "Current saved chapter prose to verify."],
+  issueVerifyRules: ["核验诚实性规则与原文依据约束。", "Verification honesty rules and evidence grounding."],
+  safeRewriteMission: ["章节目标与整章重写原因。", "Chapter goal and rewrite reason."],
+  safeRewriteStyle: ["作者偏好与去除 AI 腔写法指导。", "Author preferences and anti-AI guidance."],
+  safeRewriteWorld: ["硬性创作禁区与既定故事事实。", "Hard forbidden rules and established facts."],
+  safeRewriteNeighbors: ["前后相邻章节的衔接锚点。", "Neighbor chapter continuity anchors."],
 };
 
 /** Identity-based metadata; never infer a translation from arbitrary runtime text. */
@@ -108,6 +115,13 @@ export const explicitReferenceHints: Record<string, string> = {
   "novel.chapter_editor.workspace_diagnosis|open_conflicts": "activeConflicts",
   "novel.chapter_editor.workspace_diagnosis|participant_subset": "editingCharacters",
   "novel.chapter_editor.workspace_diagnosis|current_draft_excerpt": "draftExcerpt",
+  "novel.editing.issue_semantic_verify|chapter_mission": "issueVerifyMission",
+  "novel.editing.issue_semantic_verify|recent_chapters": "issueVerifyProse",
+  "novel.editing.issue_semantic_verify|style_contract": "issueVerifyRules",
+  "novel.editing.safe_chapter_rewrite|chapter_mission": "safeRewriteMission",
+  "novel.editing.safe_chapter_rewrite|style_contract": "safeRewriteStyle",
+  "novel.editing.safe_chapter_rewrite|world_slice": "safeRewriteWorld",
+  "novel.editing.safe_chapter_rewrite|recent_chapters": "safeRewriteNeighbors",
   "planner.intent.parse|creative_hub.bindings": "resourceBindings",
   "planner.intent.parse|creative_hub.recent_messages": "recentMessages",
   "planner.intent.parse|creative_hub.novel_setup_status": "setupReadiness",

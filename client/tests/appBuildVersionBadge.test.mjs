@@ -91,6 +91,11 @@ test("shared build identity normalizes channels/SHAs and keeps official releases
   assert.equal(issueUrl.searchParams.get("version"), "v0.9.11 (beta · 2ee2deb6)");
 });
 
+const nextMockAvailableVersion = (() => {
+  const [major, minor, patch] = desktopPackageVersion.split(".").map(Number);
+  return `${major}.${minor}.${patch + 1}`;
+})();
+
 async function renderScenario({ env, runtimeConfig }) {
   const output = path.join(root, "tests", `.build-badge-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`);
   const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
@@ -115,7 +120,7 @@ export async function run(locale, snapshotOverrides = {}) {
     status: 'idle',
     message: '',
     currentVersion: '${desktopPackageVersion}',
-    availableVersion: '0.9.12',
+    availableVersion: '${nextMockAvailableVersion}',
     progressPercent: null,
     bytesPerSecond: null,
     channel: '${env.VITE_APP_BUILD_CHANNEL || "release"}',
@@ -134,6 +139,7 @@ export async function run(locale, snapshotOverrides = {}) {
     sha: APP_BUILD_SHA,
     releaseNotesVersion: notes.version,
     releaseNotesItemCount: notes.items.length,
+    releaseNotesCredits: notes.credits,
     badge: renderToStaticMarkup(createElement(AppVersionBadge)),
     panel: renderToStaticMarkup(createElement(DesktopUpdatePanel, { updater: snapshot })),
   };
@@ -191,8 +197,15 @@ test("beta, release, and dev builds render expected version badges while preserv
   assert.equal(betaWeb.displayVersion, `v${desktopPackageVersion} (beta · 2ee2deb6)`);
   assert.ok(betaWeb.badge.includes(`v${desktopPackageVersion} (beta · 2ee2deb6)`));
   assert.ok(betaWeb.panel.includes(`v${desktopPackageVersion} (beta · 2ee2deb6)`));
-  assert.ok(betaWeb.panel.includes("v0.9.12"));
-  assert.ok(!betaWeb.panel.includes("v0.9.12 ("));
+  assert.ok(betaWeb.panel.includes(`v${nextMockAvailableVersion}`));
+  assert.ok(!betaWeb.panel.includes(`v${nextMockAvailableVersion} (`));
+  if (desktopPackageVersion === "0.9.12") {
+    const creditsText = betaWeb.releaseNotesCredits.join("\n");
+    for (const handle of ["@Evanchy88", "@juhuakaipingagier", "@adminckfjadkfja", "@Aotola", "@supermiee"]) {
+      assert.ok(creditsText.includes(handle), `in-app v0.9.12 release notes missing ${handle}`);
+    }
+    assert.ok(!creditsText.includes("@ducnt3"), "in-app v0.9.12 release notes must not include v0.9.11 credits");
+  }
 
   const betaDesktop = await renderScenario({
     env: { VITE_APP_VERSION: desktopPackageVersion },

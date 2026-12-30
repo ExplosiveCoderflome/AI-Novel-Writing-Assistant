@@ -77,6 +77,7 @@ test("RagRerankerService.rerank fail-opens on endpoint errors", () => withRagCon
   global.fetch = async () => ({
     ok: false,
     status: 503,
+    headers: new Headers(),
     text: async () => "unavailable",
   });
   try {

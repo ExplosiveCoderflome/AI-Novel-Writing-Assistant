@@ -44,7 +44,7 @@ export async function exerciseContinuation(driver) {
     sourceTrace:{controlStatus:'completed',controlVersion:17,pauseKind:null,planVersion:'v1'}};
   client.setQueryData(queryKeys.directorNext.summary('book'),{success:true,data:view});
   client.setQueryData(queryKeys.directorNext.detail('book'),{success:true,data:{view,timeline:[]}});
-  client.setQueryData(['directorBookWorkspace','book'],{success:true,data:{...previewBook,novel:{...previewBook.novel,id:'book',estimatedChapterCount:30},chapters:[]}});
+  client.setQueryData(['directorBookWorkspace','book'],{success:true,data:{...previewBook,continuationStoryInput:'故事方向',novel:{...previewBook.novel,id:'book',estimatedChapterCount:30},chapters:[]}});
   client.setQueryData(['directorNovelMetadata','book'],{success:true,data:{description:'故事方向'}});
   try {
     captured.length=0;

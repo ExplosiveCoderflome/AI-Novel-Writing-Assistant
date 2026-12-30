@@ -5,7 +5,15 @@
     "directorNext/application/chapterBudgetSettingsSqlite.test.js",
     "directorNext/steps/volumeChapterListSqlite.test.js",
     "historicalStateAndLedgerBatch1Sqlite.test.js",
-    "secondDraftBatch4Sqlite.test.js"
+    "secondDraftBatch4Sqlite.test.js",
+    "stageARevisionHandoffLoop.test.js",
+    "v1AuditE7a85ef5BugsSqlite.test.js",
+    "chapterWriterCalmEndingB1.test.js",
+    "literaryConstraintTieringB2B3.test.js",
+    "stage4AdaptiveWorkloadD4Sqlite.test.js",
+    "stage4ProseEvidenceAndActiveLookupSqlite.test.js",
+    "writingEvalLiveHarness.test.js",
+    "writingEvalLiveFivePaths.test.js"
   ],
   "batches": [
     {
@@ -94,6 +102,7 @@
         "ragExecutionScope.test.js",
         "ragReranker.test.js",
         "ragRetrievalTrace.test.js",
+        "ragVectorStoreCollectionSwitch.test.js",
         "reasoningHandling.test.js",
         "replanDecision.test.js",
         "replanStateContext.test.js",
@@ -108,6 +117,7 @@
         "structuredOutputHint.test.js",
         "structuredResponseClassification.test.js",
         "styleGenerationSanitizer.test.js",
+        "styleNestedRules.test.js",
         "tensionCurveAnchoring.test.js",
         "timelineConstraintLayer.test.js",
         "timelineFinalizationClaims.test.js",
