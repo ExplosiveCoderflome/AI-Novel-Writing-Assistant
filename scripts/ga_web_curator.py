@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
@@ -372,16 +373,12 @@ def fetch_github(limit: int) -> tuple[list[dict[str, Any]], str]:
 
 
 def fetch_x_via_bg_feeds(
-    bin_path: Path,
-    cfg_path: Path,
-    limit: int,
-    *,
-    x_headed: bool = False,
+    bin_path: Path, cfg_path: Path, limit: int, *, sync_x: bool = False, x_headed: bool = False
 ) -> tuple[list[dict[str, Any]], str]:
     if not bin_path.is_file():
         return [], "missing_bg_feeds_bin"
-    sync_status = "no_config"
-    if cfg_path.is_file():
+    sync_status = "archive_only" if not sync_x else "no_config"
+    if sync_x and cfg_path.is_file():
         cmd = [str(bin_path), "sync", "--config", str(cfg_path), "--json"]
         if x_headed:
             cmd.append("--headed")
@@ -537,12 +534,8 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, default=Path(r"c:\Users\lilin\GeneralAgent\.ga-data"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-x", action="store_true")
-    parser.add_argument(
-        "--x-headed",
-        action="store_true",
-        default=os.environ.get("GA_WEB_CURATOR_X_HEADED", "").strip() == "1",
-        help="Run bg-feeds X sync with a visible Chrome window (also via GA_WEB_CURATOR_X_HEADED=1).",
-    )
+    parser.add_argument("--sync-x", action="store_true", help="Also run bg-feeds sync before reading archive (avoid inside 8-proc sandbox).")
+    parser.add_argument("--x-headed", action="store_true", default=os.environ.get("GA_WEB_CURATOR_X_HEADED", "").strip() == "1", help="Run bg-feeds X sync with a visible Chrome window (also via GA_WEB_CURATOR_X_HEADED=1).")
     parser.add_argument("--no-distill", action="store_true")
     parser.add_argument("--reclassify-only", action="store_true")
     args = parser.parse_args()
@@ -559,6 +552,8 @@ def main() -> int:
     limit = max(1, min(20, args.per_source))
     seen_ids, seen_urls = load_existing_keys(xagent_data)
 
+    t_total = time.perf_counter()
+    t_fetch = t_total
     sources_status: dict[str, str] = {}
     harvested: list[dict[str, Any]] = []
 
@@ -580,14 +575,14 @@ def main() -> int:
         sources_status["x"] = "dry_run_skip_sync"
     else:
         rows, status = fetch_x_via_bg_feeds(
-            args.bg_feeds_bin,
-            args.bg_config,
-            limit,
-            x_headed=args.x_headed,
+            args.bg_feeds_bin, args.bg_config, limit,
+            sync_x=args.sync_x or args.x_headed, x_headed=args.x_headed,
         )
         sources_status["x"] = status
         harvested.extend(rows)
+    fetch_ms = round((time.perf_counter() - t_fetch) * 1000)
 
+    t_distill = time.perf_counter()
     accepted: list[dict[str, Any]] = []
     rejected_count = 0
     dupes_skipped = 0
@@ -632,6 +627,9 @@ def main() -> int:
         plat = str(rec.get("platform") or "x")
         added_by_source[plat] = added_by_source.get(plat, 0) + 1
 
+    distill_ms = round((time.perf_counter() - t_distill) * 1000)
+    rebuild_ms = 0
+    reindex_ms = 0
     verify_ok = None
     reindexed_docs = None
     cat_map: dict[str, str] = {}
@@ -650,19 +648,28 @@ def main() -> int:
             "total_items": len(existing_items),
             "items": existing_items,
         })
+        t_rebuild = time.perf_counter()
         verify_ok = rebuild_xagent_kb(args.xagent_root)
+        rebuild_ms = round((time.perf_counter() - t_rebuild) * 1000)
         if verify_ok:
             cls_path = xagent_data / "classifications.json"
             if cls_path.exists():
                 cls_items = json.loads(cls_path.read_text(encoding="utf-8")).get("items") or {}
                 for r in accepted:
                     cat_map[r["id"]] = str((cls_items.get(r["id"]) or {}).get("category") or "unknown")
+            t_reindex = time.perf_counter()
             reindexed_docs = trigger_daemon_reindex(args.daemon_url, args.data_dir, args.xagent_root / "kb")
+            reindex_ms = round((time.perf_counter() - t_reindex) * 1000)
 
+    stage_ms = {
+        "fetch_ms": fetch_ms, "distill_ms": distill_ms, "rebuild_ms": rebuild_ms,
+        "reindex_ms": reindex_ms, "total_ms": round((time.perf_counter() - t_total) * 1000),
+    }
     report = {
         "ok": True if (args.dry_run or not accepted or verify_ok is True) else False,
         "dry_run": args.dry_run,
         "sources_status": sources_status,
+        "stage_ms": stage_ms,
         "harvested_total": len(harvested),
         "dupes_skipped": dupes_skipped,
         "rejected_count": rejected_count,
@@ -671,13 +678,7 @@ def main() -> int:
         "verify_ok": verify_ok,
         "reindexed_docs": reindexed_docs,
         "added_items": [
-            {
-                "id": r["id"],
-                "platform": r["platform"],
-                "category": cat_map.get(r["id"], "dry_run" if args.dry_run else "pending"),
-                "title": r["title"],
-                "url": r["url"],
-            }
+            {"id": r["id"], "platform": r["platform"], "category": cat_map.get(r["id"], "dry_run" if args.dry_run else "pending"), "title": r["title"], "url": r["url"]}
             for r in accepted
         ],
     }
