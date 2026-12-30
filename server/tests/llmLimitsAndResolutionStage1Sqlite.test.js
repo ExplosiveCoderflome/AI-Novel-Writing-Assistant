@@ -28,6 +28,7 @@ const {
 const { patchInput } = require("./production/prompts/nativeFixture.cjs");
 const { resolveShortStoryConfiguredContextWindow } = require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy");
 const { resolveConfiguredModelContextWindow } = require("../dist/llm/effectiveModelConfig");
+const { computeEffectiveOutputBudget } = require("../dist/llm/outputBudgetResolver");
 
 test.mock.method(auth, "authMiddleware", (_req, _res, next) => next());
 
@@ -859,4 +860,67 @@ test("Stage 1C-5 (P1 regression): built-in providers with default baseURL, expli
   });
   assert.equal(customRelayPreflight.effectiveSummary.contextWindow, null);
   assert.equal(customRelayPreflight.effectiveSummary.effectiveMaxTokens, 16_384);
+});
+
+test("Pullfrog regression: built-in reference warning emits without silent truncation, and computeEffectiveOutputBudget preserves low fallbackBaseMaxTokens", async (t) => {
+  const prevDeepseekBase = process.env.DEEPSEEK_BASE_URL;
+  delete process.env.DEEPSEEK_BASE_URL;
+  t.after(() => {
+    if (prevDeepseekBase === undefined) delete process.env.DEEPSEEK_BASE_URL;
+    else process.env.DEEPSEEK_BASE_URL = prevDeepseekBase;
+  });
+
+  await saveUseProviderDefaultOutputLimit(false);
+  await prisma.aPIKey.upsert({
+    where: { provider: "deepseek" },
+    create: {
+      provider: "deepseek",
+      key: "sk-ds-ref",
+      model: "deepseek-chat",
+      baseURL: null,
+      authMode: "bearer",
+      isActive: true,
+    },
+    update: {
+      key: "sk-ds-ref",
+      model: "deepseek-chat",
+      baseURL: null,
+      isActive: true,
+    },
+  });
+  await factory.reloadProviderSecretCache("deepseek");
+  // Ensure no hard user capacity override exists for deepseek-chat
+  await compat.saveCapacityOverride(
+    { provider: "deepseek", model: "deepseek-chat", baseURL: "https://api.deepseek.com/v1" },
+    { maxContext: null, maxOutputTokens: null },
+  );
+
+  // Built-in catalog reference for deepseek-chat is 8,192 while task default is 16,384:
+  // Preflight MUST NOT silently clamp runtime, MUST match runtime (16,384), and MUST emit the reference warning.
+  const preflight = await resolveEffectiveModelRoutePreflight({
+    taskType: "writer",
+    provider: "deepseek",
+    model: "deepseek-chat",
+    maxTokens: null,
+  });
+  const runtime = await factory.resolveLLMClientOptions("deepseek", { model: "deepseek-chat", fresh: true });
+  assert.equal(preflight.effectiveSummary.effectiveMaxTokens, 16_384);
+  assert.equal(runtime.maxTokens, 16_384);
+  assert.equal(preflight.effectiveSummary.maxOutputTokens, 8_192);
+  assert.ok(
+    preflight.compatibility.warningUiMessages?.some(
+      (msg) => msg.key === "settingsPages:modelManagement.routePreflight.warnings.effectiveOutputExceedsBuiltinReference",
+    ),
+    "expected effectiveOutputExceedsBuiltinReference warning when task default exceeds built-in reference",
+  );
+
+  // Low fallbackBaseMaxTokens (e.g. route default 6144 / 4096 / 8192) MUST be preserved without inflating to 16384
+  for (const lowLimit of [4_096, 6_144, 8_192]) {
+    const budget = computeEffectiveOutputBudget({
+      fallbackBaseMaxTokens: lowLimit,
+      providerSetsLimit: false,
+    });
+    assert.equal(budget.maxTokens, lowLimit);
+    assert.equal(budget.effectiveMaxTokens, lowLimit);
+  }
 });

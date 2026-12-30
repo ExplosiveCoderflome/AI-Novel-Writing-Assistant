@@ -164,20 +164,19 @@ test("P0-1 regression: ModelRoutesPage switches cleanly between unified single-m
       h(MemoryRouter, null, h(QueryClientProvider, { client: cache }, h(c.ModelRoutesPage))),
     ));
     await flush();
-    // Starts in unified mode since all 11 routes share deepseek/deepseek-flash
-    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should render unified view initially");
+    // Starts in advanced mode so all 11 task routes and presets are immediately accessible
     assert.ok(document.body.textContent.includes("11 项"), `expected 11 tasks loaded, got: ${document.body.textContent.slice(0, 300)}`);
+    assert.ok(document.body.textContent.includes("大纲策划"), "should render task routes initially");
 
-    // Switch to advanced per-task mode (previously threw "Rendered more hooks than during the previous render")
-    await clickButton("按任务精细分配（11 项）");
-    assert.ok(document.body.textContent.includes("一键切换新厂商") || document.body.textContent.includes("保存"), "should render advanced task routes");
-
-    // Switch back to unified mode and back to advanced mode again to verify hook stability
+    // Switch to unified single-model mode and back to advanced mode (previously threw React hook order error)
     await clickButton("统一单模型（推荐）");
-    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should return to unified view cleanly");
+    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should render unified view cleanly");
 
     await clickButton("按任务精细分配（11 项）");
-    assert.ok(document.body.textContent.includes("保存"), "should re-enter advanced view cleanly");
+    assert.ok(document.body.textContent.includes("大纲策划"), "should re-enter advanced view cleanly");
+
+    await clickButton("统一单模型（推荐）");
+    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should toggle back to unified view cleanly");
   } finally {
     await act(() => root.unmount());
     cache.clear();

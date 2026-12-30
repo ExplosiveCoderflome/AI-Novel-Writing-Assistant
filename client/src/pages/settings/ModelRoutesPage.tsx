@@ -78,7 +78,7 @@ export default function ModelRoutesPage() {
   useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ModelRoutesTab>("routes");
-  const [routeViewModeOverride, setRouteViewModeOverride] = useState<RouteSetupViewMode | null>(null);
+  const [routeViewMode, setRouteViewMode] = useState<RouteSetupViewMode>("advanced");
   const [unifiedSelection, setUnifiedSelection] = useState<{ provider: string; model: string } | null>(null);
   const [actionResult, setActionResult] = useState<UiFeedback>("");
   const [routeDrafts, setRouteDrafts] = useState<Record<string, RouteDraft>>({});
@@ -570,8 +570,7 @@ export default function ModelRoutesPage() {
     return [...targets.values()];
   }, [effectiveRouteMap, routeDrafts, routeMap, taskTypes]);
 
-  const effectiveRouteViewMode: RouteSetupViewMode = routeViewModeOverride
-    ?? (distinctRouteTargets.length <= 1 ? "unified" : "advanced");
+  const effectiveRouteViewMode: RouteSetupViewMode = routeViewMode;
 
   const unifiedProvider = unifiedSelection?.provider
     ?? distinctRouteTargets[0]?.provider
@@ -716,7 +715,7 @@ export default function ModelRoutesPage() {
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground",
                 )}
-                onClick={() => setRouteViewModeOverride("unified")}
+                onClick={() => setRouteViewMode("unified")}
               >
                 {uiI18n.t("modelManagement.routeSetupMode.unifiedTab", { ns: "settingsPages" })}
               </button>
@@ -728,7 +727,7 @@ export default function ModelRoutesPage() {
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground",
                 )}
-                onClick={() => setRouteViewModeOverride("advanced")}
+                onClick={() => setRouteViewMode("advanced")}
               >
                 {uiI18n.t("modelManagement.routeSetupMode.advancedTab", {
                   ns: "settingsPages",
@@ -813,7 +812,7 @@ export default function ModelRoutesPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => setRouteViewModeOverride("advanced")}
+                  onClick={() => setRouteViewMode("advanced")}
                 >
                   {uiI18n.t("modelManagement.routeSetupMode.expandAdvancedButton", { ns: "settingsPages" })}
                 </Button>
