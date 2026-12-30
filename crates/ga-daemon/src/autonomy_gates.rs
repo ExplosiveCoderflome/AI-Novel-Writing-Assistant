@@ -12,7 +12,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 pub(crate) fn ping_machine_b(bridge_script: &Path, runner_root: &str) -> Value {
-    let output = Command::new("python")
+    let mut cmd = Command::new("python");
+    crate::no_window(&mut cmd);
+    let output = cmd
         .arg(bridge_script)
         .args(["ping", "--runner-root", runner_root])
         .output();

@@ -54,7 +54,9 @@ fn run_ps_json(script: &str) -> Option<Value> {
     }
     #[cfg(windows)]
     {
-        let out = Command::new("powershell")
+        let mut cmd = Command::new("powershell");
+        crate::no_window(&mut cmd);
+        let out = cmd
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .output()
             .ok()?;

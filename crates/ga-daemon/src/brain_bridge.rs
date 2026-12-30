@@ -32,7 +32,9 @@ pub fn run_bridge_subcommand(state: &ControlState, args: &[String]) -> Value {
     if !script.is_file() {
         return json!({"ok": false, "available": false, "error": "scripts/ga_brain_bridge.py not found"});
     }
-    let out = Command::new("python")
+    let mut cmd = Command::new("python");
+    crate::no_window(&mut cmd);
+    let out = cmd
         .arg("-X")
         .arg("utf8")
         .arg(&script)

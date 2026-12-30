@@ -396,7 +396,7 @@ pub fn get_mission_diff(state: &ControlState, mission_id: &str) -> Result<Value,
 
     let mut changed_files = Vec::new();
     if workdir.join(".git").exists() {
-        if let Ok(out) = Command::new("git").arg("-C").arg(&workdir).args(["status", "--porcelain"]).output() {
+        if let Ok(out) = crate::no_window(&mut Command::new("git")).arg("-C").arg(&workdir).args(["status", "--porcelain"]).output() {
             if out.status.success() {
                 changed_files = parse_porcelain_paths(&String::from_utf8_lossy(&out.stdout));
             }
@@ -439,7 +439,7 @@ fn export_worktree_inner(
         return Err((403, "mission workdir escaped isolated worktree boundary".into()));
     }
 
-    let st = Command::new("git")
+    let st = crate::no_window(&mut Command::new("git"))
         .arg("-C")
         .arg(&wd_canon)
         .args(["status", "--porcelain"])
@@ -456,7 +456,7 @@ fn export_worktree_inner(
         validate_porcelain_export_path(p).map_err(|e| (403, e))?;
     }
 
-    let co = Command::new("git")
+    let co = crate::no_window(&mut Command::new("git"))
         .arg("-C")
         .arg(&wd_canon)
         .args(["checkout", "-B", &branch])
@@ -465,7 +465,7 @@ fn export_worktree_inner(
     if !co.status.success() {
         return Err((500, format!("git checkout -B error: {}", String::from_utf8_lossy(&co.stderr).trim())));
     }
-    let add = Command::new("git")
+    let add = crate::no_window(&mut Command::new("git"))
         .arg("-C")
         .arg(&wd_canon)
         .args(["add", "-A"])
@@ -475,7 +475,7 @@ fn export_worktree_inner(
         return Err((500, format!("git add error: {}", String::from_utf8_lossy(&add.stderr).trim())));
     }
     let msg = format!("mission({mission_id}): {}", prompt_preview.replace('\n', " "));
-    let cm = Command::new("git")
+    let cm = crate::no_window(&mut Command::new("git"))
         .arg("-C")
         .arg(&wd_canon)
         .args([
@@ -488,7 +488,7 @@ fn export_worktree_inner(
     if !cm.status.success() {
         return Err((500, format!("git commit error: {}", String::from_utf8_lossy(&cm.stderr).trim())));
     }
-    let rev = Command::new("git")
+    let rev = crate::no_window(&mut Command::new("git"))
         .arg("-C")
         .arg(&wd_canon)
         .args(["rev-parse", "--short", "HEAD"])
