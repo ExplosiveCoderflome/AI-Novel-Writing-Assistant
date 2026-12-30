@@ -118,6 +118,15 @@ pub fn upsert_workspace_alias(
     Ok(entry)
 }
 
+fn strip_verbatim_prefix(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(stripped)
+    } else {
+        p.to_path_buf()
+    }
+}
+
 /// Fail-closed check rejecting traversal, symlinks, `eval/`, `.ga-data/`, Windows system dirs, and secrets.
 pub fn validate_alias_path(raw: &str, data_dir: &Path) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
@@ -170,9 +179,7 @@ pub struct PreparedWorkspace {
     pub workdir: PathBuf,
     pub mode: String, // "isolated" | "ro" | "worktree"
     pub alias: String,
-    #[allow(dead_code)]
     pub source_root: Option<PathBuf>,
-    pub prompt_prefix: String,
 }
 
 /// Prepare an isolated workspace for a mission according to optional alias (`ro` or `worktree`).
@@ -192,7 +199,6 @@ pub fn prepare_mission_workspace(
             mode: "isolated".into(),
             alias: String::new(),
             source_root: None,
-            prompt_prefix: String::new(),
         });
     }
     if alias_clean.contains("..") || alias_clean.contains('/') || alias_clean.contains('\\') {
@@ -204,7 +210,7 @@ pub fn prepare_mission_workspace(
         .into_iter()
         .find(|a| a.alias == alias_clean)
         .ok_or_else(|| format!("unknown workspace alias '@{alias_clean}'"))?;
-    let src_canon = validate_alias_path(&entry.path, data_dir)?;
+    let src_canon = strip_verbatim_prefix(&validate_alias_path(&entry.path, data_dir)?);
 
     if entry.mode == "worktree" && src_canon.join(".git").exists() {
         let wt_dir = base_dir.join("worktree");
@@ -228,22 +234,16 @@ pub fn prepare_mission_workspace(
             mode: "worktree".into(),
             alias: alias_clean,
             source_root: Some(src_canon),
-            prompt_prefix: "[Workspace: detached git worktree isolation. Never touch eval/ or delete historical data.]\n".into(),
         });
     }
 
     // Default safe path: read-only reference root + isolated output directory.
     fs::create_dir_all(&iso_dir).map_err(|e| format!("create ro output dir: {e}"))?;
-    let prefix = format!(
-        "[Read-Only Reference Source: {} | NEVER modify or delete files in that source directory; write all output files into the current working directory.]\n",
-        src_canon.display()
-    );
     Ok(PreparedWorkspace {
         workdir: iso_dir,
         mode: "ro".into(),
         alias: alias_clean,
         source_root: Some(src_canon),
-        prompt_prefix: prefix,
     })
 }
 
