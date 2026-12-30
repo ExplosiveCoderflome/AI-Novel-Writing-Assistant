@@ -44,12 +44,13 @@ export default function TitleStudioPage() {
   );
 
   return (
-    <div className="flex min-h-full w-full flex-1 flex-col gap-5">
+    <div className="flex min-h-full w-full flex-1 flex-col gap-5 lg:h-full lg:min-h-0">
       <AssetLibraryHeader
         icon={PenLine}
         context={uiI18n.t("headerContext", { ns: "titles" })}
         title={uiI18n.t("titleWorkshop", { ns: "titles" })}
         description={uiI18n.t("generateCandidatesFromProjectDetailsAStoryBriefOr", { ns: "titles" })}
+        className="shrink-0"
       />
 
       <TitleFactoryPanel

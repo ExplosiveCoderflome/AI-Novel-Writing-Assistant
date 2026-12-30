@@ -98,8 +98,8 @@ export default function TitleLibraryPanel({
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
-      <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_168px_140px]">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid shrink-0 gap-2.5 sm:grid-cols-[minmax(0,1fr)_168px_140px]">
         <div className="relative">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
@@ -155,7 +155,7 @@ export default function TitleLibraryPanel({
       ) : null}
 
       {rows.length > 0 ? (
-        <div className="divide-y divide-border/50 border-y border-border/50">
+        <div className="min-h-0 flex-1 divide-y divide-border/50 border-y border-border/50 lg:overflow-y-auto lg:pr-1">
           {rows.map((entry) => {
             const subtitle = buildEntrySubtitle(entry.description, entry.keywords);
             const score = typeof entry.clickRate === "number" ? entry.clickRate : null;
@@ -273,7 +273,7 @@ export default function TitleLibraryPanel({
       ) : null}
 
       {pagination && pagination.totalPages > 1 ? (
-        <div className="flex items-center justify-between pt-2 text-sm">
+        <div className="flex shrink-0 items-center justify-between pt-2 text-sm">
           <div className="text-muted-foreground">
             <UiText
               namespace="titles"

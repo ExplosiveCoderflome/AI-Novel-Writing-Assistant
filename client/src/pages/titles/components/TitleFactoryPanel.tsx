@@ -208,7 +208,7 @@ export default function TitleFactoryPanel({
           setRightView("library");
         }
       }}
-      className="flex flex-col rounded-lg bg-muted/[0.28] p-4 sm:p-5"
+      className="flex min-h-0 flex-col rounded-lg bg-muted/[0.28] p-4 sm:p-5 lg:overflow-y-auto"
     >
       <div className="space-y-2.5">
         <TabsList className="grid h-9 w-full grid-cols-3 rounded-lg bg-muted/75 p-1">
@@ -419,8 +419,8 @@ export default function TitleFactoryPanel({
   );
 
   const resultsPane = (
-    <section className="flex min-w-0 flex-col space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
+    <section className="flex min-h-0 min-w-0 flex-col gap-4 lg:overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
         {libraryPanel ? (
           <div role="tablist" aria-label={t("titleWorkshop")} className="flex items-center gap-1">
             <button
@@ -478,18 +478,20 @@ export default function TitleFactoryPanel({
       {showingLibrary ? (
         libraryPanel
       ) : (
-        <TitleSuggestionList
-          layout="grid"
-          suggestions={suggestions}
-          selectedTitle={selectedTitle}
-          primaryActionLabel={mode === "novel" ? t("applyTitle") : t("presentation.copyTitle")}
-          primaryActionKind={mode === "novel" ? "custom" : "copy"}
-          onPrimaryAction={handlePrimaryAction}
-          onCopy={handleCopy}
-          onSave={(suggestion) => saveMutation.mutate(suggestion)}
-          savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
-          emptyMessage={uiI18n.t("presentation.readyToGenerate", { ns: "titles", mode: modeCopy.title })}
-        />
+        <div className="flex min-h-0 flex-1 flex-col lg:overflow-y-auto lg:pr-1">
+          <TitleSuggestionList
+            layout="grid"
+            suggestions={suggestions}
+            selectedTitle={selectedTitle}
+            primaryActionLabel={mode === "novel" ? t("applyTitle") : t("presentation.copyTitle")}
+            primaryActionKind={mode === "novel" ? "custom" : "copy"}
+            onPrimaryAction={handlePrimaryAction}
+            onCopy={handleCopy}
+            onSave={(suggestion) => saveMutation.mutate(suggestion)}
+            savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
+            emptyMessage={uiI18n.t("presentation.readyToGenerate", { ns: "titles", mode: modeCopy.title })}
+          />
+        </div>
       )}
     </section>
   );
@@ -498,7 +500,7 @@ export default function TitleFactoryPanel({
     <div className="flex min-h-0 flex-1 flex-col">
       <WorkspaceColumns
         layoutId="title-studio-factory"
-        className="grid flex-1 items-stretch gap-6 lg:workspace-split"
+        className="grid min-h-0 flex-1 items-stretch gap-6 lg:overflow-hidden lg:workspace-split"
         gap={24}
         minCenter={420}
         left={{ label: t("resizeSplitLabel"), initial: "420px", min: 340 }}
