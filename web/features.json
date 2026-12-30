@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.2.0",
+  "version": "v2.3.0",
   "updated_at": "2026-12-30",
   "categories": [
     {
@@ -681,8 +681,8 @@
       "since": "v1.0",
       "name": "Local Web Control Room & Native CLI",
       "name_zh": "本地网页控制台与命令行工具",
-      "summary": "Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) plus ga-cli.exe for scripting status, steer, halt, trace, verify-log, memory, autonomy, backup, and features.",
-      "summary_zh": "打开浏览器 http://127.0.0.1:18790 就能一屏看全状态、安全分、记忆、待批事项和日志；也支持命令行 ga-cli.exe 操作。",
+      "summary": "Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) featuring Morning Briefing & Gmail Triage/Draft, big-screen Brain Proposal fast-review with filters, Action Reflexes & read-only xagent Cognitive Experts workbench, plus ga-cli.exe.",
+      "summary_zh": "打开浏览器 http://127.0.0.1:18790 一屏看全：今日重点早报、邮件分诊与草稿箱、大脑提案大屏快审（含筛选与完整规则）、动作反射与认知专家工作台、多步任务、安全盾与定时任务。",
       "how_to_use": "Open http://127.0.0.1:18790 in a browser, or run ga-cli.exe status / halt / trace / features.",
       "how_to_use_zh": "浏览器打开 http://127.0.0.1:18790 即可；技术人员也可以用 target/release/ga-cli.exe。",
       "triggers": [
@@ -692,14 +692,20 @@
       ],
       "endpoints": [
         "GET /",
+        "GET /web/v23_panels.js",
+        "GET /briefings/latest",
+        "GET /mail/overview",
+        "POST /mail/draft",
         "GET /status",
         "GET /health",
         "POST /steer"
       ],
       "files": [
         "web/index.html",
+        "web/v23_panels.js",
         "crates/ga-daemon/src/ipc.rs",
         "crates/ga-daemon/src/ipc_auth.rs",
+        "crates/ga-daemon/src/ipc_v11.rs",
         "crates/ga-cli/src/main.rs"
       ]
     },

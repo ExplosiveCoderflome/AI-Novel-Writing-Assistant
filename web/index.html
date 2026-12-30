@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v2.1 · Always-On Control Room</h1>
+    <h1>GeneralAgent v2.3 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -51,6 +51,8 @@
     <button class="primary" onclick="resumeNow()">Resume</button>
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
+    <button onclick="openBriefingMailPanel()">☀️ 早报与邮件</button>
+    <button onclick="openReflexExpertPanel()">⚡ 反射与专家</button>
     <button onclick="openMissionsPanel()">🚀 多步任务</button>
     <button onclick="openBrainPanel()">🧠 大脑进化</button>
     <button onclick="openJobsPanel()">⏱️ 定时任务</button>
@@ -106,6 +108,54 @@
         <h2>Recent Security Alerts</h2>
         <div id="secAlerts" class="sub">No alerts.</div>
       </div>
+    </div>
+  </section>
+
+  <section id="briefingMailSection" class="two-col" style="margin-bottom:14px;">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <h2 style="margin:0;">☀️ 今日重点早报</h2>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span id="briefingMeta" class="sub">Loading...</span>
+          <button onclick="refreshLatestBriefing()">刷新</button>
+          <button class="primary" onclick="triggerMorningBriefNow(this)">立刻生成早报</button>
+        </div>
+      </div>
+      <div id="briefingBody" class="sub" style="max-height:360px;overflow:auto;">Loading...</div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <h2 style="margin:0;">📬 邮件分诊与草稿（绝不自动发送）</h2>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span id="mailMeta" class="sub">Loading...</span>
+          <button onclick="refreshMailOverview()">刷新</button>
+        </div>
+      </div>
+      <div id="mailOverviewBody" class="sub" style="max-height:360px;overflow:auto;">Loading...</div>
+    </div>
+  </section>
+
+  <section id="reflexExpertSection" class="two-col" style="margin-bottom:14px;">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <h2 style="margin:0;">⚡ 动作条件反射（ReflexPack v1）</h2>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span id="reflexMeta" class="sub">Loading...</span>
+          <button onclick="verifyReflexesFromUi(this)">一键自检</button>
+        </div>
+      </div>
+      <div id="reflexVerifyOut" class="sub" style="margin-bottom:4px;"></div>
+      <div id="reflexListBox" class="sub">Loading...</div>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;">🧭 xagent 认知专家诊断（只读）</h2>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
+        <select id="expertSelect" onchange="onExpertSelectChange()" style="flex:1;min-width:180px;"></select>
+        <button class="primary" onclick="runExpertFromUi(this)">运行诊断</button>
+      </div>
+      <div id="expertDesc" class="sub" style="margin-bottom:6px;"></div>
+      <textarea id="expertInput" rows="2" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;font-family:inherit;font-size:12px;" placeholder="示例：The careless engineer forgot to check config. SLO 99.9% error rate 1.44%."></textarea>
+      <div id="expertOutput" class="sub" style="margin-top:6px;max-height:220px;overflow:auto;"></div>
     </div>
   </section>
 
@@ -455,54 +505,9 @@ async function triggerJobAndInspect(id) {
   await jpost('/autonomy/trigger', { target_id: id });
   await refreshJobs();
 }
-function openBrainPanel() {
-  refreshBrain();
-  document.getElementById('brainSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-async function refreshBrain() {
-  const meta = document.getElementById('brainMeta');
-  const alertsEl = document.getElementById('brainAlerts');
-  const box = document.getElementById('brainProposals');
-  try {
-    const b = await jget('/brain/status');
-    if (!b.available) {
-      meta.textContent = '未检测到 my-agent-brain';
-      box.textContent = '本机未安装 C:\\Users\\lilin\\my-agent-brain。';
-      return;
-    }
-    const mach = (b.machines || []).map(m => `${esc(m.machine)}(${esc(m.last_age)})`).join(' · ');
-    meta.textContent = `v${b.manifest_version || 0} · 基因 ${b.genes_count || 0} · 暂存 ${b.staging_count || 0} · 待审 ${b.pending_proposals || 0}（陈旧 ${b.stale_proposals || 0}） · ${mach}`;
-    const pa = b.peer_alerts || [];
-    alertsEl.innerHTML = pa.length
-      ? pa.map(a => `<div class="badge halt" style="display:inline-block;margin:2px 6px 2px 0;">⚠️ ${esc(a.machine)}: ${esc(a.message)}</div>`).join('')
-      : '';
-    const props = b.proposals || [];
-    if (!props.length) {
-      box.textContent = '当前没有待审提案。';
-      return;
-    }
-    box.innerHTML = props.map(p => {
-      const stale = p.is_stale ? `<span class="badge" style="background:rgba(210,153,34,.18);color:var(--warn);">stale</span>` : '';
-      const appLbl = p.is_advisory ? '✅ 确认知晓' : '✅ 批准';
-      return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:10px 0;">` +
-        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
-        `<div><b>${esc(p.title)}</b> <span class="sub">(${esc(p.kind)} · ${esc(p.scope)})</span> ${stale}</div></div>` +
-        `<div style="color:var(--text);">${esc(p.incoming_text || '')}</div>` +
-        (p.reason ? `<div class="sub">依据：${esc(p.reason)}</div>` : '') +
-        `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
-        `<button class="ok" onclick="reviewBrainProposal('${esc(p.short_id)}','approve')">${appLbl}</button>` +
-        `<button class="danger" onclick="reviewBrainProposal('${esc(p.short_id)}','reject')">❌ 拒绝</button>` +
-        `<button onclick="reviewBrainProposal('${esc(p.short_id)}','defer')">⏳ 推迟7天</button></div></div>`;
-    }).join('');
-  } catch (e) {
-    meta.textContent = '加载失败';
-    box.textContent = '无法读取 my-agent-brain 状态。';
-  }
-}
-async function reviewBrainProposal(shortId, decision) {
-  await jpost('/brain/review', { proposal_id: shortId, decision });
-  refreshBrain();
-}
+function openBrainPanel() { document.getElementById('brainSection').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+async function refreshBrain() {}
+async function reviewBrainProposal(shortId, decision) { await jpost('/brain/review', { proposal_id: shortId, decision }); refreshBrain(); }
 window.__FEATURES_DATA__ = null;
 window.__FEATURES_CAT__ = '';
 async function loadFeaturesOnce() {
@@ -654,11 +659,11 @@ async function cancelMissionNow(id) {
 refreshAll();
 loadFeaturesOnce();
 refreshJobs();
-refreshBrain();
 refreshMissions();
 setInterval(refreshAll, 5000);
 setInterval(refreshJobs, 15000);
 setInterval(refreshMissions, 5000);
 </script>
+<script src="/web/v23_panels.js"></script>
 </body>
 </html>
