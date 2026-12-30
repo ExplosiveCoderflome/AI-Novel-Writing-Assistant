@@ -73,6 +73,7 @@ function evaluatePreflightCandidate({
 function runFastDesktopGuards(root) {
   const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   for (const args of [
+    ["--filter", "@ai-novel/shared", "build"],
     ["--filter", "@ai-novel/desktop", "build"],
     ["test:release-guards"],
   ]) {

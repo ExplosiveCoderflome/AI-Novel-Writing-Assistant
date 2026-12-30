@@ -805,3 +805,12 @@ test("publish verifies all remote draft assets and never replaces an existing pu
   assert.throws(() => publishDraft("v1.2.3", plan, execute), /Draft verification failed/);
   assert.ok(!calls.some(args => args[1] === "edit"));
 });
+
+test("same-SHA preflight reuse builds @ai-novel/shared before @ai-novel/desktop", () => {
+  const reuseSrc = fs.readFileSync(path.resolve(__dirname, "../desktop-release/reuse-verified-checks.cjs"), "utf8");
+  const sharedBuildIdx = reuseSrc.indexOf('["--filter", "@ai-novel/shared", "build"]');
+  const desktopBuildIdx = reuseSrc.indexOf('["--filter", "@ai-novel/desktop", "build"]');
+  assert.ok(sharedBuildIdx !== -1, "reuse-verified-checks must build @ai-novel/shared before desktop");
+  assert.ok(desktopBuildIdx !== -1, "reuse-verified-checks must build @ai-novel/desktop");
+  assert.ok(sharedBuildIdx < desktopBuildIdx, "@ai-novel/shared build must precede @ai-novel/desktop build");
+});

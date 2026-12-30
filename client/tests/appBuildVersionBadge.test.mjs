@@ -199,12 +199,12 @@ test("beta, release, and dev builds render expected version badges while preserv
   assert.ok(betaWeb.panel.includes(`v${desktopPackageVersion} (beta · 2ee2deb6)`));
   assert.ok(betaWeb.panel.includes(`v${nextMockAvailableVersion}`));
   assert.ok(!betaWeb.panel.includes(`v${nextMockAvailableVersion} (`));
-  if (desktopPackageVersion === "0.9.12") {
+  if (desktopPackageVersion === "0.9.13") {
     const creditsText = betaWeb.releaseNotesCredits.join("\n");
-    for (const handle of ["@Evanchy88", "@juhuakaipingagier", "@adminckfjadkfja", "@Aotola", "@supermiee"]) {
-      assert.ok(creditsText.includes(handle), `in-app v0.9.12 release notes missing ${handle}`);
+    for (const handle of ["@Evanchy88", "@juhuakaipingagier", "@adminckfjadkfja", "@Aotola", "@supermiee", "@xellossrobin"]) {
+      assert.ok(creditsText.includes(handle), `in-app v0.9.13 release notes missing ${handle}`);
     }
-    assert.ok(!creditsText.includes("@ducnt3"), "in-app v0.9.12 release notes must not include v0.9.11 credits");
+    assert.ok(!creditsText.includes("@ducnt3"), "in-app v0.9.13 release notes must not include v0.9.11 credits");
   }
 
   const betaDesktop = await renderScenario({

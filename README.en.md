@@ -47,7 +47,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-30 · v0.9.12
+### 2026-12-30 · v0.9.13
 
 This major feature and workflow release introduces an end-to-end independent cold-reading and manuscript revision loop, a unified prose workspace with a context-aware AI Writing Assistant, cross-chapter focused review and Project Time Machine, multimodal assistant sessions, per-model context and output limit controls, model routing presets, and opt-in diagnostics, alongside broad stability, book analysis, knowledge-base, and security fixes.
 
@@ -70,6 +70,7 @@ This major feature and workflow release introduces an end-to-end independent col
 - Fixed `404 Collection doesn't exist` errors after switching same-dimension Embedding models or changing Qdrant URLs by keying collection verification on full endpoint, collection name, and dimension with automatic recovery.
 - Fixed unset or blank book-analysis and timeout environment variables being parsed as `0` and clamped to minimums (such as 5000ms), raised default book-analysis stream idle timeout to 180s, added automatic split/compact retry for truncated analysis notes and style extraction, and added mode-aware validation with abort handling for creative carryover plans.
 - Fixed cross-chapter focused review context isolation and exposed enum labels, second-draft concurrent lock protection, rapid checkbox save conflicts, categorized undo staleness invalidation, stream abort misclassification, transport error categorization, candidate-stage model-switch races, query/one-shot param preservation on redirects, dialog search dropdown focus, and idle director summary polling.
+- Fixed Anthropic-compatible provider endpoints (such as `https://api.deepseek.com/anthropic`) passing connection tests while still failing with 404 in AI Book Opening or producing empty short-story outputs, adding explicit Anthropic protocol selection, one-time migration for existing configurations, protocol-mismatch hints, isolated structured-output strategies, and legacy capability profile compatibility (#718).
 
 #### Acknowledgments
 
@@ -78,10 +79,11 @@ This major feature and workflow release introduces an end-to-end independent col
 - Thanks to @adminckfjadkfja for suggesting enhanced assistant capabilities (#508), driving unified multi-session management, context compression, and document/image multimodal support across all three assistants.
 - Thanks to @Aotola for proposing safe whole-chapter rewriting in the Director workspace (#647), leading to diff-previewed, impact-checked, and undoable AI chapter rewriting.
 - Thanks to @supermiee for the thorough root-cause report on blank environment variables being parsed as `0` and clamped to 5000ms timeouts in book analysis (#721), helping verify and complete default timeout/concurrency fallbacks across settings.
+- Thanks to @xellossrobin for reporting and sharing reproduction details for Anthropic-compatible endpoints returning 404 in AI Book Opening and empty short-story outputs (#718), helping drive protocol selection, automatic migration, and structured-output isolation fixes.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.12** availability on each platform. `v0.9.11`, `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.13** availability on each platform. `v0.9.12` was tagged but its release check stopped before publishing so it has no installers; `v0.9.11`, `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
