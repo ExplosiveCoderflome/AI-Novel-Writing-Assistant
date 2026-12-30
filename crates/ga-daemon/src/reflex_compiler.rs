@@ -238,11 +238,19 @@ pub fn heal_reflex(state: &Arc<ControlState>, payload: &Value) -> Result<Value, 
         return Err((429, format!("daily reflex heal quota exceeded ({used}/{MAX_HEALS_PER_DAY})")));
     }
 
-    let candidate_code = payload
-        .get("candidate_code")
-        .and_then(|v| v.as_str())
-        .map(ToString::to_string)
-        .unwrap_or_else(|| fs::read_to_string(&pack.code_path).unwrap_or_default());
+    let candidate_code = if let Some(explicit) = payload.get("candidate_code").and_then(|v| v.as_str()) {
+        explicit.to_string()
+    } else if payload.get("use_agy").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let cur_code = fs::read_to_string(&pack.code_path).unwrap_or_default();
+        let tests_txt = fs::read_to_string(&pack.tests_path).unwrap_or_default();
+        let err_hint = payload.get("error_hint").and_then(|v| v.as_str()).unwrap_or("fix drift while preserving all golden cases");
+        let prompt = format!(
+            "Repair this deterministic Python reflex (<=5KB, stdlib only, NO network/subprocess/eval/delete). Output ONLY a ```python ... ``` block.\nGoal: {err_hint}\nCurrent code.py:\n```python\n{cur_code}\n```\nGolden tests:\n{tests_txt}"
+        );
+        synthesize_code_with_agy(&state.halted, &prompt, 90).map_err(|e| (502, e))?
+    } else {
+        fs::read_to_string(&pack.code_path).unwrap_or_default()
+    };
     let inv_override = payload.get("invariants_py").and_then(|v| v.as_str());
     let new_case = payload.get("new_case");
 
@@ -275,9 +283,89 @@ pub fn heal_reflex(state: &Arc<ControlState>, payload: &Value) -> Result<Value, 
                 &slug, pack.spec.version + 1, "refuted_hypothesis", &sha256_bytes(candidate_code.as_bytes()),
                 candidate_code.len() as i64, 0, 0, 0.0, 1.0, Some(pack.spec.version), &msg[..msg.len().min(160)],
             );
+            // Auto-quarantine after 2 consecutive failed heal attempts (safe LLM fallback).
+            let recent = store.list_reflex_versions(&slug, 2).unwrap_or_default();
+            let quarantined = recent.len() >= 2 && recent.iter().all(|v| v.status == "refuted_hypothesis");
+            if quarantined {
+                let mut qspec = pack.spec.clone();
+                qspec.status = ga_core::reflex::ReflexStatus::Quarantined;
+                let _ = fs::write(pack_dir.join("spec_or_rules.json"), serde_json::to_string_pretty(&qspec).unwrap());
+                let _ = store.upsert_compiled_reflex(&slug, "action", qspec.version, "quarantined", &pack.code_sha256, pack.code_bytes as i64, &qspec.source_recipe_name);
+                let alert = format!("🛡️ 条件反射「{slug}」连续 2 次自愈失败，已自动隔离并回退大模型兜底。");
+                let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &alert, Some(&state.control_token), None);
+            }
             Err((code, msg))
         }
     }
+}
+
+fn extract_python_block(text: &str) -> String {
+    if let Some(start) = text.find("```python") {
+        let rest = &text[start + "```python".len()..];
+        if let Some(end) = rest.find("```") {
+            return rest[..end].trim().to_string();
+        }
+    }
+    if let Some(start) = text.find("```") {
+        let rest = &text[start + 3..];
+        if let Some(end) = rest.find("```") {
+            return rest[..end].trim().to_string();
+        }
+    }
+    text.trim().to_string()
+}
+
+pub fn synthesize_code_with_agy(
+    halted: &std::sync::atomic::AtomicBool,
+    prompt: &str,
+    timeout_secs: i64,
+) -> Result<String, String> {
+    let tmp = std::env::temp_dir().join(format!("ga-agy-rfx-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let out = crate::mission_workers::run_agy_worker(prompt, &tmp, timeout_secs, &cancel, halted);
+    let _ = fs::remove_dir_all(&tmp);
+    if out.status != "completed" {
+        return Err(format!("agy synthesis failed ({}): {}", out.status, out.error));
+    }
+    let code = extract_python_block(&out.stdout);
+    if code.is_empty() {
+        return Err("agy returned empty python code".into());
+    }
+    Ok(code)
+}
+
+/// Record shadow-canary comparison result; auto-promotes `shadow -> active` after 2 clean matches.
+pub fn record_shadow_result(state: &ControlState, slug_raw: &str, matched: bool) -> Result<Value, (u16, String)> {
+    let slug = sanitize_slug(slug_raw).map_err(|e| (400, e))?;
+    let pack_dir = compiled_root(&state.repo_root).join(&slug);
+    let pack = load_reflex_pack_dir(&pack_dir).map_err(|e| (404, e))?;
+    let store = DurableStore::open(&state.data_dir.join("control.sqlite")).map_err(|e| (500, e.to_string()))?;
+    let _ = store.upsert_compiled_reflex(
+        &slug, "action", pack.spec.version,
+        crate::reflex_runtime::status_str(pack.spec.status),
+        &pack.code_sha256, pack.code_bytes as i64, &pack.spec.source_recipe_name,
+    );
+    let outcome = if matched { "shadow_match" } else { "shadow_mismatch" };
+    let _ = store.increment_reflex_stats(&slug, outcome, 0, 0);
+    let rec = store.get_compiled_reflex(&slug).map_err(|e| (500, e.to_string()))?.ok_or_else(|| (404, "reflex missing".into()))?;
+    let mut promoted = false;
+    if pack.spec.status == ga_core::reflex::ReflexStatus::Shadow && rec.shadow_matches >= 2 && rec.fail_count == 0 {
+        let mut spec = pack.spec.clone();
+        spec.status = ga_core::reflex::ReflexStatus::Active;
+        let _ = fs::write(pack_dir.join("spec_or_rules.json"), serde_json::to_string_pretty(&spec).unwrap());
+        let _ = store.upsert_compiled_reflex(&slug, "action", spec.version, "active", &pack.code_sha256, pack.code_bytes as i64, &spec.source_recipe_name);
+        {
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut lr) = FlightRecorder::open(&state.ledger_path) {
+                let _ = lr.append(&slug, "reflex_auto_promoted", "reflex_compiler", json!({"shadow_matches": rec.shadow_matches, "version": spec.version}));
+            }
+        }
+        let msg = format!("⚡ 条件反射「{slug}」影子试跑连续 {} 次一致，已自动转正上线！", rec.shadow_matches);
+        let _ = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &msg, Some(&state.control_token), None);
+        promoted = true;
+    }
+    Ok(json!({"slug": slug, "matched": matched, "shadow_matches": rec.shadow_matches, "fail_count": rec.fail_count, "auto_promoted": promoted}))
 }
 
 /// Non-destructive rollback restoring the archived `versions/v{N-1}/code.py` (never deletes `v{N}`).
@@ -336,5 +424,11 @@ mod tests {
         assert_eq!(verify["golden_total"], 2);
         assert!(pack_dir.join("versions").join("v1").join("code.py").is_file());
         let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn extract_python_block_strips_markdown_fences() {
+        let raw = "Sure!\n```python\nimport json\nprint('{}')\n```\nDone.";
+        assert_eq!(extract_python_block(raw), "import json\nprint('{}')");
     }
 }

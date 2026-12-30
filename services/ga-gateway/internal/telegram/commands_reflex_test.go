@@ -16,7 +16,11 @@ func TestReflexCommands(t *testing.T) {
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/reflexes":
-			_, _ = w.Write([]byte(`{"count":2,"reflexes":[{"slug":"nl-intent-router","version":1,"status":"active","code_bytes":3200,"hit_count":5,"abstain_count":1,"fail_count":0,"avg_latency_ms":24,"tokens_saved_est":2100}]}`))
+			_, _ = w.Write([]byte(`{"count":2,"cognitive_count":3,"reflexes":[{"slug":"nl-intent-router","version":1,"status":"active","code_bytes":3200,"hit_count":5,"abstain_count":1,"fail_count":0,"avg_latency_ms":24,"tokens_saved_est":2100}]}`))
+		case "/experts":
+			_, _ = w.Write([]byte(`{"count":1,"experts":[{"expert_id":"sre_google","title":"Google SRE Expert","books_count":2}]}`))
+		case "/experts/run":
+			_, _ = w.Write([]byte(`{"expert_id":"sre_google","invariant_ok":true,"latency_ms":19,"analysis":{"slo_burn_rate":{"burn_rate":14.4}},"out_of_scope_boundaries":["Ch 8 unavailable"]}`))
 		case "/reflexes/compile":
 			_, _ = w.Write([]byte(`{"compiled":true,"slug":"daily-digest","version":1,"status":"shadow"}`))
 		case "/reflexes/heal":
@@ -46,7 +50,7 @@ func TestReflexCommands(t *testing.T) {
 		DaemonAddr:  strings.TrimPrefix(daemon.URL, "http://"),
 	})
 
-	for _, txt := range []string{"条件反射", "/compile daily-digest", "/heal nl-intent-router"} {
+	for _, txt := range []string{"条件反射", "/compile daily-digest", "/heal nl-intent-router", "专家列表", "/expert sre_google SLO 99.9% error rate 1.44%"} {
 		if _, _, err := cli.HandleUpdate(Update{UpdateID: 1, Message: &Message{MessageID: 1, Chat: Chat{ID: 123}, Text: txt}}); err != nil {
 			t.Fatalf("%s failed: %v", txt, err)
 		}
@@ -54,7 +58,7 @@ func TestReflexCommands(t *testing.T) {
 	mu.Lock()
 	joined := strings.Join(sent, "\n")
 	mu.Unlock()
-	for _, want := range []string{"nl-intent-router", "2100 tok", "daily-digest", "v1 → v2"} {
+	for _, want := range []string{"nl-intent-router", "2100 tok", "daily-digest", "v1 → v2", "sre_google", "14.4"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in:\n%s", want, joined)
 		}

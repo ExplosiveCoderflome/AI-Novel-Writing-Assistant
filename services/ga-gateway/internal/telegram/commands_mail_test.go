@@ -43,6 +43,8 @@ func TestMailCommandsAndCallbacks(t *testing.T) {
 			missionCalled = true
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"accepted":true,"mission":{"id":"msn-mail01","worker":"hermes"}}`))
+		case "/reflexes/run":
+			_, _ = w.Write([]byte(`{"outcome":"hit","output":{"items":[{"category":"cloud_billing_alert"}]}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -89,7 +91,7 @@ func TestMailCommandsAndCallbacks(t *testing.T) {
 	if !dOk || !mOk {
 		t.Fatalf("expected draftCalled=%v missionCalled=%v", dOk, mOk)
 	}
-	for _, want := range []string{"Pricing Update", "已存入 Gmail 草稿箱", "msn-mail01"} {
+	for _, want := range []string{"💰[云账单]", "Pricing Update", "已存入 Gmail 草稿箱", "msn-mail01"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in:\n%s", want, joined)
 		}

@@ -423,9 +423,9 @@ func (c *Client) routeOwnerCommandWithButtons(env envelope.Envelope) (string, []
 func (c *Client) routeStandardOwnerCommand(cmd, text string, fields []string, env envelope.Envelope) (string, error) {
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v2.0.0 在线。\n" +
+		return "GeneralAgent Always-On v2.1.0 在线。\n" +
 			"直接说人话优先走毫秒级条件反射（0 Token），拿不准自动切回本地大模型。\n" +
-			"条件反射：/reflex | /compile <配方名> | /heal <反射名>\n" +
+			"条件反射与专家：/reflex | /compile <配方> | /heal <反射> | /expert [专家ID 内容]\n" +
 			"邮件助理：/mail [all]（或「看邮件」） | /draft <邮箱|#编号> <要点>（只写草稿绝不发送）\n" +
 			"多步任务：/do [@工作区] [hermes|agy] <任务> | /missions [id] | /cancel <id>\n" +
 			"配方与定时：/recipe | /run <配方名> | /schedule <配方名> [daily|weekly|12h] | /unschedule <配方名>\n" +
