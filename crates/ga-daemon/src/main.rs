@@ -27,6 +27,7 @@ mod mission_ux;
 mod mission_workers;
 mod mission_workspace;
 mod model_adapter;
+mod morning_brief;
 mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;

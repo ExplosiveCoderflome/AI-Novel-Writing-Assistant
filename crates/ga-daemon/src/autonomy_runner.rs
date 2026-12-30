@@ -277,46 +277,10 @@ pub fn run_target_cycle_with_source(
                 );
                 return Ok(res);
             }
-            let kb_docs = ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
-                .ok()
-                .and_then(|i| i.active_doc_count().ok())
-                .unwrap_or(0);
-            let pending = store.list_decision_gates(Some("pending")).unwrap_or_default().len();
-            let completed_missions = store
-                .list_mission_runs(20)
-                .map(|rows| rows.iter().filter(|m| m.status == "completed").count())
-                .unwrap_or(0);
-            let posture_score = state
-                .security
-                .lock()
-                .map(|sec| sec.posture.score)
-                .unwrap_or(0);
-            let mail_line = {
-                let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(2)).build();
-                let mut req = agent.get("http://127.0.0.1:18792/mail/recent?limit=5");
-                if !state.control_token.is_empty() {
-                    req = req.set("X-GA-Token", &state.control_token);
-                }
-                match req.call().ok().and_then(|r| r.into_json::<Value>().ok()) {
-                    Some(v) if v.get("imap_enabled").and_then(|b| b.as_bool()).unwrap_or(false) => {
-                        let cnt = v.get("count").and_then(|n| n.as_u64()).unwrap_or(0);
-                        format!(" | 外部邮件：{cnt} 封")
-                    }
-                    _ => String::new(),
-                }
-            };
-            let digest = format!(
-                "【GeneralAgent 每日简报】\n运行状态：正常 | 安全评分：{posture_score}/100 | 待确认：{pending} 项\n记忆知识库：xagent {kb_docs} 篇 | 已完成多步任务：{completed_missions} 项{mail_line}\n累计自主巡检：{} 轮\n（免打扰时段 {qs}:00-{qe}:00 不打扰）",
-                state.autonomy.cycles_completed.load(Ordering::SeqCst)
-            );
-            let sent = if dry_run {
-                false
-            } else {
-                notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &digest, Some(&state.control_token), None)
-            };
+            let (sent, res) = crate::morning_brief::run_morning_brief(state, &cfg_val, dry_run);
             run_status = if sent { "sent" } else { "dry_or_offline" }.into();
             mark_run(&run_status);
-            json!({"sent": sent, "digest": digest})
+            res
         }
         "web_kb_curator" => {
             let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;

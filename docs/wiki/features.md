@@ -5,7 +5,7 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v2.1.0`
+- **Catalog Version**: `v2.2.0`
 - **Last Updated**: `2026-12-30`
 - **Categories**: `8`
 - **Features**: `36` total (`35` active, `1` standby)
@@ -120,7 +120,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **4-Source Daily Web Curator** | Active | `v1.4` | Fetches fresh content daily from arXiv, Hugging Face, GitHub, and x.com (via bg-feeds), distills summaries locally with RTX 4090 gemma4:e4b, and files structured notes into xagent\kb. | Runs automatically (daily-web-kb-curator), or trigger manually with /autonomy run daily-web-kb-curator. | `POST /autonomy/trigger`, `scripts/ga_web_curator.py`, `scripts/ga_web_distill.py`, `crates/ga-daemon/src/web_research.rs` |
 | **Knowledge-RSI & 1-Tap Utility Feedback** | Active | `v1.4` | Captures owner 👍/👎 clicks on curated digest cards to adjust source weights and suppress noise, feeding weekly Knowledge-RSI synthesis reports. | Tap 👍 or 👎 buttons directly on Telegram digest cards. Weekly synthesis runs automatically via weekly-knowledge-rsi. | `POST /kb/feedback`, `scripts/ga_knowledge_rsi.py`, `services/ga-gateway/internal/telegram/commands_v11.go` |
-| **Daily Owner Brief & Read-Only Social Sync** | Active | `v1.1` | Generates a concise daily brief from read-only observers (bg-feeds/RSS) while purifying untrusted text and quarantining prompt-injection attempts into quarantine_observations.jsonl. | Send /brief for the latest digest or /social to poll feeds right now. Quarantined items are viewable via GET /quarantine. | `GET /quarantine`, `POST /quarantine/mark-fp`, `services/ga-gateway/internal/channels/bgfeeds_observer.go`, `services/ga-gateway/internal/channels/purify.go` |
+| **Daily Morning Briefing & Safe Auto-Draft** | Active | `v1.1` | Delivers a daily morning briefing combining triaged urgent/billing emails (with idempotent draft-only replies, never sent), Top 5 curated xagent intel highlights, security/brain status, and a full clickable Markdown attachment. | Runs daily via daily-owner-brief outside quiet hours; send /brief for observer digest or trigger via POST /autonomy/trigger. | `GET /quarantine`, `POST /quarantine/mark-fp`, `services/ga-gateway/internal/channels/bgfeeds_observer.go`, `services/ga-gateway/internal/channels/purify.go` |
 
 ### 5. Always-On Control & Emergency Stop
 

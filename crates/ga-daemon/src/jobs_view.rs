@@ -71,11 +71,11 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             script_or_module: "crates/ga-daemon/src/autonomy.rs + memory".into(),
         },
         "daily_brief" => KindDescriptor {
-            title_zh: "每日主人简报推送",
-            title: "Daily Owner Brief",
-            what_it_runs_zh: "汇总系统运行状态、待拍板事项数量、xagent 知识库篇数与累计巡检轮数并推送到 Telegram（23:00–08:00 自动免打扰）。",
-            what_it_runs: "Summarizes runtime status, pending gates, KB count, and cycles completed, delivering via Telegram outside quiet hours.",
-            script_or_module: "crates/ga-daemon/src/autonomy.rs".into(),
+            title_zh: "每日重点早报与邮件自动起草",
+            title: "Daily Morning Briefing & Safe Auto-Draft",
+            what_it_runs_zh: "分诊紧急/账单邮件并安全预起草回复（绝不发送），精选 xagent 最新 Top 5 高分知识，汇总安全与待审状态，推送 Telegram 摘要卡并附上带链接的完整 Markdown 早报。",
+            what_it_runs: "Triages urgent/billing emails (safe draft-only replies, never sent), selects Top 5 xagent intel highlights, summarizes security/gates/brain status, and delivers Telegram card + full .md archive.",
+            script_or_module: "crates/ga-daemon/src/morning_brief.rs".into(),
         },
         "web_kb_curator" => KindDescriptor {
             title_zh: "4 源每日自动读书与提炼",
