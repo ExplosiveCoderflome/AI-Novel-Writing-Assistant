@@ -8,6 +8,16 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
+/**
+ * Checks whether a manuscript review task was paused due to a server restart
+ * and is waiting for the author to resume it. Isolated from auto-director status derivation.
+ */
+export function isManuscriptReviewRestartPaused(
+  task: Pick<ManuscriptReviewTaskView, "pendingManualRecovery" | "pauseReason"> | null | undefined,
+): boolean {
+  return Boolean(task?.pendingManualRecovery && task.pauseReason === "server_restarted");
+}
+
 export async function planNovelFocusedReview(
   novelId: string,
   payload: {

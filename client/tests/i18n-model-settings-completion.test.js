@@ -31,7 +31,7 @@ test("language changes re-render saved provider tests, receipts and event option
     IS_REACT_ACT_ENVIRONMENT: true,
     ResizeObserver: dom.window.ResizeObserver,
   };
-  for (const name of ["HTMLElement", "HTMLFormElement", "HTMLSelectElement", "HTMLButtonElement", "SVGElement", "Node", "Element", "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver"]) {
+  for (const name of ["HTMLElement", "HTMLFormElement", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "SVGElement", "Node", "Element", "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver"]) {
     globals[name] = dom.window[name];
   }
   for (const [name, value] of Object.entries(globals)) {

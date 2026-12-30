@@ -391,6 +391,7 @@ function installPipelineStubs() {
     loaded: true,
     exports: {
       resolveGeneratedImagesRoot: () => state.generatedImagesRoot,
+      resolveLogsRoot: () => path.join(state.generatedImagesRoot, "logs"),
     },
   };
 

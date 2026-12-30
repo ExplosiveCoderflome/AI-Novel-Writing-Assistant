@@ -27,3 +27,12 @@ export {
   type StartDirectorTaskInput,
   type StartDirectorTaskOptions,
 } from "./currentDirectorTask";
+export {
+  FOUNDATION_BRIEF_MAX_CHARS,
+  buildFoundationBrief,
+  extractFoundationBriefFromSeedPayload,
+  extractFoundationSnapshotFromSeedPayload,
+  mergeFoundationIntoSeedPayload,
+  readNovelManualFoundationBrief,
+  type ManualCreateFoundationSnapshot,
+} from "./foundationBrief";

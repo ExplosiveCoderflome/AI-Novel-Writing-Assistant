@@ -255,20 +255,37 @@ function runTestGroup(group, mode = "fast", runTmpDir) {
 function runTestGroupAsync(group, mode, runTmpDir, onChild) {
   const testArgs = testGroupArgs(group, mode);
   if (!testArgs) return Promise.resolve({ status: 1 });
+  const useProcessGroup = process.platform !== "win32";
   return new Promise((resolve) => {
     const child = spawn(process.execPath, testArgs, {
       cwd: serverRoot,
       env: groupEnv(runTmpDir),
       stdio: "inherit",
+      detached: useProcessGroup,
     });
     onChild(child);
     let spawnError = null;
     child.once("error", (error) => { spawnError = error; });
     child.once("close", (status, signal) => {
       onChild(null);
-      resolve({ status, signal, error: spawnError });
+      resolve({ status, signal, error: spawnError, pid: child.pid });
     });
   });
+}
+
+function signalTestChildTree(child, signal) {
+  if (!child || typeof child.pid !== "number") return;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch (error) {
+      if (error && error.code === "ESRCH") return;
+    }
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill(signal); } catch {}
+  }
 }
 
 function resolveGroups(requestedMode) {
@@ -346,9 +363,7 @@ async function mainAsync() {
     const handler = () => {
       if (receivedSignal) return;
       receivedSignal = signal;
-      if (activeChild && activeChild.exitCode === null && activeChild.signalCode === null) {
-        activeChild.kill(signal);
-      }
+      signalTestChildTree(activeChild, signal);
     };
     signalHandlers.set(signal, handler);
     process.on(signal, handler);
@@ -357,7 +372,23 @@ async function mainAsync() {
     for (const group of groups) {
       if (receivedSignal) break;
       const result = await runTestGroupAsync(group, requestedMode, runTmpDir, (child) => { activeChild = child; });
+      const finishedChildPid = result.pid;
       activeChild = null;
+      if (receivedSignal && process.platform !== "win32" && typeof finishedChildPid === "number") {
+        // Ensure any isolated test subprocess still in the child's process group exits before cleanup.
+        try { process.kill(-finishedChildPid, receivedSignal); } catch {}
+        const deadline = Date.now() + 2000;
+        while (Date.now() < deadline) {
+          try {
+            process.kill(-finishedChildPid, 0);
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          } catch (error) {
+            if (error && error.code === "ESRCH") break;
+            break;
+          }
+        }
+        try { process.kill(-finishedChildPid, "SIGKILL"); } catch {}
+      }
       if (result.error) {
         console.error(`Unable to start tests: ${result.error.message}`);
       }
