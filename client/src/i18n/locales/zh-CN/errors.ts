@@ -15,6 +15,7 @@ export default {
   serviceUnavailable: "无法连接创作服务，请检查地址后重试。",
   tokenRequired: "请输入有效的访问令牌。",
   bodyTooLarge: "请求体过大，请缩短文本或分段上传。",
+  invalidJson: "请求体不是合法的 JSON。",
   serverError: "服务器错误，请稍后重试。",
   validationFailed: "请求参数校验失败。",
   requestFailed: "请求失败。",

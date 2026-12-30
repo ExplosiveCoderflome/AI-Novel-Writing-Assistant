@@ -139,3 +139,18 @@ test('both locales distinguish exclusive and inclusive numeric limits', async t 
     }
   }
 });
+
+test('malformed JSON errors localize in both languages via descriptor, code, and legacy text (#749)', async t => {
+  const {setLocale} = await import('../src/i18n/index.ts');
+  const {localizeMessage, presentApiError} = await import('../src/i18n/messages.ts');
+  t.after(() => setLocale('zh-CN'));
+
+  await setLocale('en');
+  assert.equal(localizeMessage({key: 'errors:invalidJson'}, '请求体不是合法的 JSON。'), 'The request body is not valid JSON.');
+  assert.equal(presentApiError(400, {code: 'INVALID_JSON', error: '请求体不是合法的 JSON。', uiMessage: {key: 'errors:invalidJson'}}).title, 'The request body is not valid JSON.');
+  assert.equal(presentApiError(400, {code: 'INVALID_JSON'}).title, 'The request body is not valid JSON.');
+
+  await setLocale('zh-CN');
+  assert.equal(localizeMessage({key: 'errors:invalidJson'}, 'fallback'), '请求体不是合法的 JSON。');
+  assert.equal(presentApiError(400, {code: 'INVALID_JSON', uiMessage: {key: 'errors:invalidJson'}}).title, '请求体不是合法的 JSON。');
+});

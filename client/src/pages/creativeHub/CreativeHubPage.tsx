@@ -113,6 +113,10 @@ export default function CreativeHubPage() {
   const novels = (novelsQuery.data?.data?.items ?? []).map((item) => ({
     id: item.id,
     title: item.title,
+    narrativeForm: item.narrativeForm,
+    creationExperience: item.creationExperience,
+    workspaceSourceRoute: item.workspaceSourceRoute,
+    directorVersion: item.directorVersion,
   }));
 
   useEffect(() => {

@@ -163,3 +163,63 @@ test('application errors retain localized details across HTTP and streaming with
   assert.deepEqual(body.uiDetails,details);
   assert.deepEqual(body.uiMessage,descriptor);
 });
+
+test('malformed JSON request bodies return 400 INVALID_JSON without server exception capture (#749)', async () => {
+  const express = require('express');
+  const { serverDiagnosticsRuntime } = require('../dist/platform/diagnostics');
+  const originalCapture = serverDiagnosticsRuntime.captureServerException.bind(serverDiagnosticsRuntime);
+  const originalConsoleError = console.error;
+  const captured = [];
+  const logged = [];
+  serverDiagnosticsRuntime.captureServerException = (...args) => { captured.push(args); };
+  console.error = (...args) => { logged.push(args); };
+
+  try {
+    const app = express();
+    app.use(express.json());
+    app.post('/api/novels', (_req, res) => res.json({ success: true }));
+    app.post('/api/settings/custom-providers', (_req, res) => res.json({ success: true }));
+    app.post('/api/llm/test', (_req, res) => res.json({ success: true }));
+    app.use(errorHandler);
+
+    const server = await new Promise((resolve) => {
+      const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+    });
+    try {
+      const { port } = server.address();
+      for (const path of ['/api/novels', '/api/settings/custom-providers', '/api/llm/test']) {
+        const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{"title": "broken-secret-token"',
+        });
+        const payload = await response.json();
+        assert.equal(response.status, 400);
+        assert.equal(payload.success, false);
+        assert.equal(payload.code, 'INVALID_JSON');
+        assert.equal(payload.error, '请求体不是合法的 JSON。');
+        assert.deepEqual(payload.uiMessage, { key: 'errors:invalidJson' });
+        assert.equal(typeof payload.requestId, 'string');
+        assert.doesNotMatch(JSON.stringify(payload), /broken-secret-token|model_request_rejected/);
+      }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    assert.equal(captured.length, 0);
+    assert.equal(logged.length, 0);
+
+    // Upstream model 400 errors must still map to 502 model_request_rejected.
+    const upstream400 = handle(Object.assign(new Error('invalid model parameter'), { status: 400 }));
+    assert.equal(upstream400.status, 502);
+    assert.equal(upstream400.body.code, 'model_request_rejected');
+    assert.equal(captured.length, 1);
+
+    // Request body too large must still return 413 REQUEST_BODY_TOO_LARGE.
+    const tooLarge = handle({ type: 'entity.too.large' });
+    assert.equal(tooLarge.status, 413);
+    assert.equal(tooLarge.body.code, 'REQUEST_BODY_TOO_LARGE');
+  } finally {
+    serverDiagnosticsRuntime.captureServerException = originalCapture;
+    console.error = originalConsoleError;
+  }
+});

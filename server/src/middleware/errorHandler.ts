@@ -76,6 +76,18 @@ function logServerError(req: Request, error: unknown): void {
   console.error(`[error] requestId=${req.res?.locals.requestId ?? "unavailable"} ${req.method} ${req.originalUrl}`, error);
 }
 
+function isMalformedJsonBodyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const candidate = error as { type?: unknown; status?: unknown; statusCode?: unknown };
+  if (candidate.type === "entity.parse.failed") {
+    return true;
+  }
+  const status = candidate.status ?? candidate.statusCode;
+  return error instanceof SyntaxError && status === 400 && "body" in error;
+}
+
 export function errorHandler(
   error: unknown,
   req: Request,
@@ -97,6 +109,18 @@ export function errorHandler(
       error: "请求体过大，请缩短文本或分段上传。",
       code: "REQUEST_BODY_TOO_LARGE",
       uiMessage: {key: "errors:bodyTooLarge"},
+      requestId,
+    });
+    return;
+  }
+
+  if (isMalformedJsonBodyError(error)) {
+    setRequestErrorMessage(res, "请求体不是合法的 JSON。");
+    res.status(400).json({
+      success: false,
+      error: "请求体不是合法的 JSON。",
+      code: "INVALID_JSON",
+      uiMessage: {key: "errors:invalidJson"},
       requestId,
     });
     return;
