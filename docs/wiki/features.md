@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.9.0`
-- **Last Updated**: `2026-12-29`
+- **Catalog Version**: `v1.10.0`
+- **Last Updated**: `2026-12-30`
 - **Categories**: `8`
-- **Features**: `33` total (`32` active, `1` standby)
+- **Features**: `34` total (`33` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -126,6 +126,7 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Read-Only Gmail Assistant & Draft-Only Reply Bot** | Active | `v1.10.0` | Activates uncleclaw56@gmail.com via Constitution-3 read-only IMAP (EXAMINE + BODY.PEEK snippet sanitizer, zero mark-read/delete/SMTP), authenticated GET /mail/recent and /mail/item (quarantine-filtered), owner-only new-mail Telegram push with 1-tap AI draft and mission buttons, /mail and /draft commands, and enriched morning brief. | Send /mail (or /mail all) or '看邮件' in Telegram; tap buttons to draft a reply in [Gmail]/Drafts or spin up a summary mission; or use /draft <#1\|email> <points>. | `GET /mail/recent`, `GET /mail/item`, `POST /draft/email`, `services/ga-gateway/internal/channels/imap_readonly.go`, `services/ga-gateway/internal/telegram/commands_mail.go`, `docs/wiki/v1.10-gmail-assistant-plan.md` |
 | **Win32 Tray Watchdog, Autostart & Emergency Hotkey** | Active | `v1.1` | Native lightweight tray app supervising ga-daemon, presidio-worker, and ga-gateway via Startup .lnk. Rolls back to .lkg.exe after 3 crashes in 30s and binds global Ctrl+Alt+Shift+H for <10ms emergency halt. | Runs automatically at Windows logon. Press Ctrl+Alt+Shift+H anytime for emergency stop, or right-click the tray icon. | `GET /health`, `POST /halt`, `POST /resume`, `crates/ga-tray/src/main.rs`, `crates/ga-tray/src/watchdog.rs`, `crates/ga-tray/src/autostart.rs` |
 | **Local Web Control Room & Native CLI** | Active | `v1.0` | Authenticated loopback dashboard at http://127.0.0.1:18790 (protected by X-GA-Token, Host, and Origin checks) plus ga-cli.exe for scripting status, steer, halt, trace, verify-log, memory, autonomy, backup, and features. | Open http://127.0.0.1:18790 in a browser, or run ga-cli.exe status / halt / trace / features. | `GET /`, `GET /status`, `GET /health`, `POST /steer`, `web/index.html`, `crates/ga-daemon/src/ipc.rs`, `crates/ga-daemon/src/ipc_auth.rs` |
 | **Telegram Owner Remote Control** | Active | `v1.0` | Owner-only bot (@winnerineast_bot) with strict chat ID allowlist, plain-Chinese natural replies, 1-tap InlineKeyboardMarkup decision cards, and quick commands (/status, /steer, /halt, /resume, /approve, /reject). | Open @winnerineast_bot in Telegram. Send /help for commands or reply directly to buttons/prompts. | `POST /steer`, `POST /halt`, `POST /resume`, `POST /autonomy/decide`, `services/ga-gateway/internal/telegram/client.go`, `services/ga-gateway/internal/telegram/commands_v11.go` |

@@ -350,7 +350,7 @@ def main() -> int:
     p_sync = sub.add_parser("sync", parents=[common])
     p_sync.add_argument("--dry-run", action="store_true")
     p_sync.add_argument("--no-distill", action="store_true")
-    p_sync.add_argument("--timeout", type=int, default=240)
+    p_sync.add_argument("--timeout", type=int, default=420)
 
     p_dream = sub.add_parser("dream", parents=[common])
     p_dream.add_argument("--dry-run", action="store_true")
