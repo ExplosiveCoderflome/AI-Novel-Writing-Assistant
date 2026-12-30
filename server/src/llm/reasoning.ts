@@ -45,7 +45,7 @@ export function supportsProviderReasoningEffort(
   if (requestProtocol === "openai_responses") {
     return true;
   }
-  const profile = resolveCapability({ provider, baseURL, model });
+  const profile = resolveCapability({ provider, baseURL, model, requestProtocol });
   if (profile.family === "ollama") {
     return false;
   }

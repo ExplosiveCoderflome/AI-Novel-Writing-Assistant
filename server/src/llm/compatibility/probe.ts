@@ -51,10 +51,11 @@ function isRetryableProbeError(error: unknown): boolean {
 export async function probeModel(input: ModelIdentity, options: { allowNetwork: boolean; requestDelayMs?: number }): Promise<ModelCapabilityProfile> {
   if (!options.allowNetwork) throw new Error("Compatibility probes require explicit network opt-in.");
   const requestDelayMs = options.requestDelayMs ?? PROBE_REQUEST_DELAY_MS;
-  const previous = await loadObservedCapability(input);
   const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
     requestProtocol: input.requestProtocol ?? (input.provider === "anthropic" ? "anthropic" : undefined),
     maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false }));
+  const resolvedIdentity: ModelIdentity = { ...input, requestProtocol: base.requestProtocol };
+  const previous = await loadObservedCapability(resolvedIdentity);
   // LangChain drops vendor reasoning fields unless the original delta is retained.
   base.includeRawResponse = true;
   let observedReasoningField = previous.reasoningField;
@@ -155,7 +156,7 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   }
   const structuredModes = (["json_schema", "json_object", "tool_calling"] as const).filter((mode) => supported.includes(mode)) as StructuredMode[];
   structuredModes.push("prompt_only");
-  return saveCapability(input, { ...previous, source: "probed", structuredModes, failedModes: failed,
+  return saveCapability(resolvedIdentity, { ...previous, source: "probed", structuredModes, failedModes: failed,
     reasoningField: observedReasoningField,
     reasoningRequired: reasoningChars > 2 ? true : undefined,
     thinkingToggle: { ...toggle, supported: toggle.control !== "none" && reasoningChars <= 2 },
@@ -179,8 +180,12 @@ export async function startProbe(input: ModelIdentity, allowNetwork: boolean): P
 }
 export async function probeIfEnabled(input: ModelIdentity): Promise<void> {
   if (await autoProbeEnabled(input.provider)) {
-    const resolved = await resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL });
-    await startProbe({ ...input, model: resolved.model, baseURL: resolved.baseURL }, true);
+    const resolved = await resolveLLMClientOptions(input.provider, {
+      model: input.model,
+      baseURL: input.baseURL,
+      requestProtocol: input.requestProtocol,
+    });
+    await startProbe({ ...input, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol }, true);
   }
 }
 

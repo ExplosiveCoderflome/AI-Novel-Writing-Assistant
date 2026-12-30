@@ -412,3 +412,58 @@ test("settings endpoints require network consent, resolve the configured host an
   assert.deepEqual(updated.structuredModes, ["prompt_only"]);
   assert.deepEqual(compat.resolveCapability(input).structuredModes, ["prompt_only"]);
 });
+
+test("capability cache isolates openai_compatible, openai_responses, and anthropic on the same host", async (t) => {
+  const { deleteProviderCapabilities } = require("../dist/llm/compatibility/probing.js");
+  const provider = "custom_protocol_iso_host";
+  const model = "shared-model";
+  const baseV1 = { provider, model, baseURL: "https://shared-host.invalid/v1", requestProtocol: "openai_compatible" };
+  const baseResponses = { provider, model, baseURL: "https://shared-host.invalid/v1", requestProtocol: "openai_responses" };
+  const baseAnthropic = { provider, model, baseURL: "https://shared-host.invalid/anthropic", requestProtocol: "anthropic" };
+  const hostlessOpenAI = { provider, model, requestProtocol: "openai_compatible" };
+
+  t.after(async () => {
+    await deleteProviderCapabilities(provider);
+  });
+
+  assert.notEqual(compat.identityKey(baseV1), compat.identityKey(baseResponses));
+  assert.notEqual(compat.identityKey(baseV1), compat.identityKey(baseAnthropic));
+  assert.notEqual(compat.identityKey(baseResponses), compat.identityKey(baseAnthropic));
+  // Omitting requestProtocol on /v1 stays backward-compatible with openai_compatible 3-tuple key.
+  assert.equal(
+    compat.identityKey({ provider, model, baseURL: "https://shared-host.invalid/v1" }),
+    compat.identityKey(baseV1),
+  );
+  // Omitting requestProtocol on /anthropic resolves to the anthropic key.
+  assert.equal(
+    compat.identityKey({ provider, model, baseURL: "https://shared-host.invalid/anthropic" }),
+    compat.identityKey(baseAnthropic),
+  );
+
+  await saveModes(baseV1, ["json_object", "tool_calling", "prompt_only"], "probed");
+  await compat.recordFailedMode(baseV1, "json_object");
+  await saveModes(baseResponses, ["json_schema", "prompt_only"], "probed");
+  await saveModes(hostlessOpenAI, ["tool_calling", "prompt_only"], "user_override");
+
+  assert.deepEqual(compat.resolveCapability(baseV1).structuredModes, ["tool_calling", "prompt_only"]);
+  assert.deepEqual(compat.resolveCapability(baseResponses).structuredModes, ["json_schema", "prompt_only"]);
+  assert.deepEqual(compat.resolveCapability(baseResponses).failedModes, []);
+  assert.equal(compat.resolveCapability(baseAnthropic).source, "builtin_default");
+  assert.deepEqual(compat.resolveCapability(baseAnthropic).structuredModes, ["prompt_only"]);
+  assert.deepEqual(compat.resolveCapability(baseAnthropic).failedModes, []);
+
+  // Hostless override on openai_compatible must not leak to anthropic or openai_responses.
+  assert.equal(
+    compat.resolveCapability({ provider, model, baseURL: "https://other.invalid/anthropic" }).source,
+    "builtin_default",
+  );
+  assert.equal(
+    compat.resolveCapability({ provider, model, baseURL: "https://other.invalid/v1", requestProtocol: "openai_responses" }).source,
+    "builtin_default",
+  );
+
+  await deleteProviderCapabilities(provider);
+  assert.equal(compat.storedCapability(baseV1), undefined);
+  assert.equal(compat.storedCapability(baseResponses), undefined);
+  assert.equal(compat.storedCapability(baseAnthropic), undefined);
+});

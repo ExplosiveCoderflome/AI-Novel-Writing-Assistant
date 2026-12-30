@@ -1,19 +1,22 @@
 import { prisma } from "../../db/prisma";
 import { builtinCapability } from "./defaults";
-import { capabilityProfileSchema, identityKey, type ModelCapabilityProfile, type ModelIdentity, type StructuredMode } from "./profile";
+import { capabilityProfileSchema, identityKey, normalizeCapabilityProtocol, type ModelCapabilityProfile, type ModelIdentity, type StructuredMode } from "./profile";
 
 const prefix = "modelCompatibility.v1.";
 const cache = new Map<string, { probed?: ModelCapabilityProfile; user_override?: ModelCapabilityProfile }>();
 const loads = new Map<string, Promise<void>>();
 let writes: Promise<unknown> = Promise.resolve();
+function genericIdentity(input: ModelIdentity): ModelIdentity {
+  return { ...input, baseURL: undefined, requestProtocol: normalizeCapabilityProtocol(input) };
+}
 export function storedCapability(input: ModelIdentity): ModelCapabilityProfile | undefined {
   const exact = cache.get(identityKey(input));
-  const generic = cache.get(identityKey({ ...input, baseURL: undefined }));
+  const generic = cache.get(identityKey(genericIdentity(input)));
   return exact?.user_override ?? generic?.user_override ?? exact?.probed ?? generic?.probed;
 }
 export function resolveCapability(input: ModelIdentity): ModelCapabilityProfile { return storedCapability(input) ?? builtinCapability(input); }
 export async function loadCapability(input: ModelIdentity): Promise<ModelCapabilityProfile> {
-  for (const identity of [input, { ...input, baseURL: undefined }]) {
+  for (const identity of [input, genericIdentity(input)]) {
     const id = identityKey(identity);
     if (!loads.has(id)) loads.set(id, (async () => {
       const rows = await prisma.appSetting.findMany({ where: { key: { in: [prefix + id + ".probed", prefix + id + ".user_override"] } } });
@@ -31,14 +34,14 @@ export async function loadCapability(input: ModelIdentity): Promise<ModelCapabil
 export async function loadObservedCapability(input: ModelIdentity): Promise<ModelCapabilityProfile> {
   await loadCapability(input);
   return cache.get(identityKey(input))?.probed
-    ?? cache.get(identityKey({ ...input, baseURL: undefined }))?.probed
+    ?? cache.get(identityKey(genericIdentity(input)))?.probed
     ?? builtinCapability(input);
 }
 
 export async function clearCapabilityOverride(input: ModelIdentity): Promise<void> {
   await loadCapability(input);
   // Both identities participate in override resolution for this provider/model.
-  const ids = new Set([identityKey(input), identityKey({ ...input, baseURL: undefined })]);
+  const ids = new Set([identityKey(input), identityKey(genericIdentity(input))]);
   await prisma.appSetting.deleteMany({ where: { key: { in: [...ids].map(id => prefix + id + ".user_override") } } });
   for (const id of ids) {
     cache.delete(id);

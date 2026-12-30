@@ -359,10 +359,15 @@ test("connectivity reports protocol mismatch honestly and exposes fields through
   assert.match(body.data.configuredProtocolError, /404/);
 });
 
-test("modelCatalog adds anthropic-version header when protocol is anthropic", () => {
+test("modelCatalog adds anthropic-version header when protocol is anthropic including keyless custom providers", () => {
   const headers = buildProviderModelHeaders("deepseek", "sk-test", "bearer", "anthropic");
   assert.equal(headers.Authorization, "Bearer sk-test");
   assert.ok(headers["anthropic-version"]);
+
+  const keylessHeaders = buildProviderModelHeaders("custom_anthropic_relay", undefined, "none", "anthropic");
+  assert.equal(keylessHeaders.Authorization, undefined);
+  assert.equal(keylessHeaders["x-api-key"], undefined);
+  assert.equal(keylessHeaders["anthropic-version"], process.env.ANTHROPIC_VERSION ?? "2023-06-01");
 });
 
 test("QuickSetup probes with auto protocol and saves anthropic even if prior protocol was openai_responses", async (t) => {
@@ -642,7 +647,7 @@ test("resolveDefaultProviderProtocol and factory override handle Anthropic URLs 
   assert.equal(defaultFromUrl.requestProtocol, "anthropic");
 });
 
-test("connectivity detects mismatch for openai_responses on /anthropic URLs and prefers saved anthropic on auto", async (t) => {
+test("connectivity never silently falls back for explicit openai_responses on /anthropic URLs and prefers saved anthropic on auto", async (t) => {
   const seen = [];
   t.mock.method(factory, "resolveLLMClientOptions", async (provider, options) => ({
     provider,
@@ -660,17 +665,18 @@ test("connectivity detects mismatch for openai_responses on /anthropic URLs and 
     },
   }));
 
-  const responsesMismatch = await llmConnectivityService.testConnection({
+  const responsesOnAnthropic = await llmConnectivityService.testConnection({
     provider: "deepseek",
     model: "deepseek-chat",
     baseURL: "https://api.deepseek.com/anthropic",
     requestProtocol: "openai_responses",
     probeMode: "plain",
   });
-  assert.equal(responsesMismatch.ok, true);
-  assert.equal(responsesMismatch.protocolMismatch, true);
-  assert.equal(responsesMismatch.recommendedProtocol, "anthropic");
-  assert.deepEqual(seen, ["openai_responses", "anthropic"]);
+  assert.equal(responsesOnAnthropic.ok, false);
+  assert.equal(responsesOnAnthropic.protocolMismatch, false);
+  assert.equal(responsesOnAnthropic.recommendedProtocol, null);
+  assert.deepEqual(seen, ["openai_responses"]);
+  assert.match(responsesOnAnthropic.error ?? "", /Anthropic 兼容（\/v1\/messages）/);
 
   seen.length = 0;
   const origFindUnique = prisma.appSetting.findUnique;
@@ -804,4 +810,62 @@ test("GET /settings/model-compat/:provider and POST /llm/model-routes/preflight 
   assert.equal(preflightBody.data.compatibility.capabilities.structuredOutput.jsonSchema, "unsupported");
   assert.equal(preflightBody.data.compatibility.compatible, false);
   assert.equal(preflightBody.data.effectiveSummary.requestProtocol, "anthropic");
+
+  // Auto and omitted requestProtocol with an Anthropic baseURL override resolve to "anthropic".
+  prisma.aPIKey.findUnique = async () => ({
+    provider: "deepseek",
+    baseURL: "https://api.deepseek.com/v1",
+    authMode: "bearer",
+    isActive: true,
+  });
+  for (const requestProtocol of ["auto", undefined]) {
+    const autoRes = await fetch(`http://127.0.0.1:${server.address().port}/llm/model-routes/preflight`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        taskType: "planner",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        baseURL: "https://api.deepseek.com/anthropic",
+        ...(requestProtocol ? { requestProtocol } : {}),
+        structuredResponseFormat: "json_schema",
+      }),
+    });
+    assert.equal(autoRes.status, 200);
+    const autoBody = await autoRes.json();
+    assert.equal(autoBody.data.effectiveSummary.requestProtocol, "anthropic");
+    assert.equal(autoBody.data.compatibility.compatible, false);
+    assert.equal(autoBody.data.compatibility.capabilities.structuredOutput.preferredStrategy, "prompt_json");
+  }
+
+  // PUT /settings/model-compat/:provider scopes override and clear to the resolved protocol key only.
+  const openAiIdentity = { ...input, baseURL: "https://api.deepseek.com/v1", requestProtocol: "openai_compatible" };
+  await compat.saveCapability(openAiIdentity, {
+    ...compat.builtinCapability(openAiIdentity),
+    source: "probed",
+    structuredModes: ["json_object", "prompt_only"],
+    failedModes: [],
+  });
+  const overridePayload = {
+    ...compat.builtinCapability({ ...input, requestProtocol: "anthropic" }),
+    structuredModes: ["prompt_only"],
+  };
+  const putOverrideRes = await fetch(`http://127.0.0.1:${server.address().port}/settings/model-compat/deepseek`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ override: overridePayload }),
+  });
+  assert.equal(putOverrideRes.status, 200);
+  assert.equal(compat.resolveCapability({ ...input, requestProtocol: "anthropic" }).source, "user_override");
+  assert.equal(compat.resolveCapability(openAiIdentity).source, "probed");
+  assert.deepEqual(compat.resolveCapability(openAiIdentity).structuredModes, ["json_object", "prompt_only"]);
+
+  const clearOverrideRes = await fetch(`http://127.0.0.1:${server.address().port}/settings/model-compat/deepseek`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ override: null }),
+  });
+  assert.equal(clearOverrideRes.status, 200);
+  assert.equal(compat.resolveCapability(openAiIdentity).source, "probed");
+  assert.deepEqual(compat.resolveCapability(openAiIdentity).structuredModes, ["json_object", "prompt_only"]);
 });

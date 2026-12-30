@@ -86,6 +86,7 @@ export function formatConnectivityDiagnosticHint(
   error: unknown,
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
+  baseURL?: string | null,
 ): string | null {
   const raw = error instanceof Error ? error.message : String(error ?? "");
   const status = typeof error === "object" && error !== null && "status" in error
@@ -100,6 +101,9 @@ export function formatConnectivityDiagnosticHint(
       || /404\b|not found|unknown url|\/responses\b.*not supported|invalid url/i.test(lower)
     )
   ) {
+    if (isLikelyAnthropicBaseUrl(baseURL)) {
+      return "当前接口地址看起来是 Anthropic 兼容路径，不支持 Responses API（/v1/responses）。建议将请求协议切换为「Anthropic 兼容（/v1/messages）」。";
+    }
     return "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。";
   }
 
@@ -120,8 +124,9 @@ function toErrorMessage(
   error: unknown,
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
+  baseURL?: string | null,
 ): string {
-  const hint = formatConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort);
+  const hint = formatConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL);
   const explanation = formatModelError(error);
   const base = explanation || (error instanceof Error && error.message.trim() ? error.message.trim() : "连接测试失败。");
   return hint ? `${hint}（原始错误：${base}）` : base;
@@ -133,9 +138,7 @@ function getProtocolCandidates(
   savedProtocol?: ProviderRequestProtocol,
 ): ProviderRequestProtocol[] {
   if (preferred === "openai_responses") {
-    return isLikelyAnthropicBaseUrl(baseURL)
-      ? ["openai_responses", "anthropic"]
-      : ["openai_responses"];
+    return ["openai_responses"];
   }
   if (preferred === "openai_compatible" || preferred === "anthropic") {
     return [preferred, preferred === "anthropic" ? "openai_compatible" : "anthropic"];
@@ -181,6 +184,7 @@ async function testPlainConnection(input: {
   reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
   let startedAt: number | null = null;
+  let resolvedBaseURL: string | null | undefined = input.baseURL;
   try {
     const probeOptions = {
       apiKey: input.apiKey,
@@ -200,6 +204,7 @@ async function testPlainConnection(input: {
       ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     };
     const resolved = await resolveLLMClientOptions(input.provider, probeOptions);
+    resolvedBaseURL = resolved.baseURL;
     const llm = await getLLM(input.provider, {
       ...probeOptions,
       model: resolved.model,
@@ -248,7 +253,7 @@ async function testPlainConnection(input: {
       ok: false,
       latency: startedAt == null ? null : Date.now() - startedAt,
       error: describeOllamaConnectionError(input.provider, error)
-        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort),
+        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL),
       requestProtocol: input.requestProtocol ?? null,
     };
     return {
@@ -278,6 +283,7 @@ async function testStructuredConnection(input: {
   structuredResponseFormat?: ModelRouteStructuredResponseFormat;
   reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
+  let resolvedBaseURL: string | null | undefined = input.baseURL;
   try {
     const resolved = await resolveLLMClientOptions(input.provider, {
       apiKey: input.apiKey,
@@ -291,6 +297,7 @@ async function testStructuredConnection(input: {
       structuredStrategy: toStructuredOutputStrategy(input.structuredResponseFormat ?? "auto") ?? undefined,
       executionMode: "plain",
     });
+    resolvedBaseURL = resolved.baseURL;
     const startedAt = Date.now();
     const result = await invokeStructuredLlmDetailed({
       provider: resolved.provider,
@@ -350,7 +357,7 @@ async function testStructuredConnection(input: {
       ok: false,
       latency: null,
       error: describeOllamaConnectionError(input.provider, error)
-        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort),
+        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL),
       requestProtocol: input.requestProtocol ?? null,
       strategy: null,
       reasoningForcedOff: false,

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { explainModelError } from "@ai-novel/shared/errors";
 import { probeIfEnabled } from "../llm/compatibility/probing";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
-import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
+import { isLikelyAnthropicBaseUrl, PROVIDER_AUTH_MODES, REASONING_EFFORTS, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
@@ -256,9 +256,21 @@ router.post(
       const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";
       const strictJsonSchema = body.structuredResponseFormat === "json_schema";
 
-      const effectiveRequestProtocol = body.requestProtocol && body.requestProtocol !== "auto"
-        ? body.requestProtocol
-        : await getProviderRequestProtocol(body.provider, effectiveBaseUrl);
+      const explicitBaseUrlOverride = Boolean(
+        body.baseURL && body.baseURL.trim() !== activeProviderKey?.baseURL?.trim(),
+      );
+      let effectiveRequestProtocol: ProviderRequestProtocol;
+      if (body.requestProtocol && body.requestProtocol !== "auto") {
+        effectiveRequestProtocol = body.requestProtocol;
+      } else if (
+        explicitBaseUrlOverride
+        && isLikelyAnthropicBaseUrl(effectiveBaseUrl)
+        && !isLikelyAnthropicBaseUrl(activeProviderKey?.baseURL)
+      ) {
+        effectiveRequestProtocol = "anthropic";
+      } else {
+        effectiveRequestProtocol = await getProviderRequestProtocol(body.provider, effectiveBaseUrl);
+      }
       const compatibility = checkModelRouteCompatibility({
         provider: body.provider,
         model: body.model,

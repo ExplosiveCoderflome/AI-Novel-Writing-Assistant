@@ -48,11 +48,11 @@ export function registerModelCompatibilityRoutes(router: Router): void {
     try {
       const provider = params.parse(req.params).provider;
       const resolved = await resolveLLMClientOptions(provider);
+      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol };
       if (req.body.autoProbe !== undefined) {
         await setAutoProbe(provider, req.body.autoProbe);
-        if (req.body.autoProbe) await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL }, true);
+        if (req.body.autoProbe) await startProbe(identity, true);
       }
-      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL };
       if (req.body.override === null) await clearCapabilityOverride(identity);
       else if (req.body.override) await saveCapability(identity, { ...req.body.override, source: "user_override" });
       res.json({ success: true });

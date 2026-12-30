@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { isLikelyAnthropicBaseUrl, type LLMProvider, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 
 export const structuredModeSchema = z.enum(["json_schema", "json_object", "tool_calling", "prompt_only"]);
@@ -21,9 +21,22 @@ export type ModelCapabilityProfile = z.infer<typeof capabilityProfileSchema>;
 export interface ModelIdentity { provider: LLMProvider; model?: string; baseURL?: string; requestProtocol?: ModelRouteRequestProtocol }
 export function modelId(model?: string): string { return (model ?? "").trim().toLowerCase().split("/").at(-1) ?? ""; }
 export function modelHost(baseURL?: string): string { return baseURL ? new URL(baseURL).host.toLowerCase() : ""; }
+export function normalizeCapabilityProtocol(
+  input: Pick<ModelIdentity, "provider" | "baseURL" | "requestProtocol">,
+): ProviderRequestProtocol {
+  if (input.requestProtocol === "anthropic") return "anthropic";
+  if (input.requestProtocol === "openai_responses") return "openai_responses";
+  if (input.requestProtocol === "openai_compatible") return "openai_compatible";
+  if (input.provider === "anthropic" || isLikelyAnthropicBaseUrl(input.baseURL)) return "anthropic";
+  return "openai_compatible";
+}
 export function providerIdentityPrefix(provider: string): string {
   return encodeURIComponent(JSON.stringify([provider]).slice(0, -1) + ",");
 }
 export function identityKey(input: ModelIdentity): string {
-  return encodeURIComponent(JSON.stringify([input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL)]));
+  const protocol = normalizeCapabilityProtocol(input);
+  const parts = protocol === "openai_compatible"
+    ? [input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL)]
+    : [input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL), protocol];
+  return encodeURIComponent(JSON.stringify(parts));
 }

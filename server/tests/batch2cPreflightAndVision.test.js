@@ -212,7 +212,7 @@ test("Batch 2C: checkModelRouteCompatibility and POST /llm/model-routes/prefligh
     body.data.compatibility.warningUiMessages[0].key,
     "settingsPages:modelManagement.routePreflight.warnings.strictJsonSchemaUnknown",
   );
-  assert.equal(body.data.effectiveSummary.requestProtocol, "auto");
+  assert.equal(body.data.effectiveSummary.requestProtocol, "openai_compatible");
   assert.equal(body.data.effectiveSummary.authMode, "bearer");
 });
 

@@ -424,11 +424,6 @@ export async function resolveLLMClientOptions(
   }
   const capabilityProvider = demo ? resolveDemoCapabilityProvider(capabilityBaseURL, resolvedProvider) : resolvedProvider;
 
-  const capability = await loadCapability({ provider: capabilityProvider, model, baseURL: capabilityBaseURL });
-  const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
-  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
-  const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
-  const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
   const explicitBaseUrlOverride = Boolean(options.baseURL && options.baseURL.trim() !== dbSecret?.baseURL?.trim());
   let providerDefaultProtocol: ProviderRequestProtocol = dbSecret?.requestProtocol
     ?? (demo ? "openai_compatible" : await getProviderRequestProtocol(resolvedProvider, baseURL));
@@ -447,6 +442,12 @@ export async function resolveLLMClientOptions(
         : options.requestProtocol === "openai_compatible"
           ? "openai_compatible"
           : providerDefaultProtocol;
+
+  const capability = await loadCapability({ provider: capabilityProvider, model, baseURL: capabilityBaseURL, requestProtocol });
+  const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
+  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
+  const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
+  const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
   const structuredStrategy = options.structuredStrategy;
   const executionMode = options.executionMode ?? "plain";
   const structuredProfile = executionMode === "structured"

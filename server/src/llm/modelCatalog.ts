@@ -214,18 +214,18 @@ export function buildProviderModelHeaders(
     Accept: "application/json",
   };
 
-  if (!apiKey) {
+  if (provider === "anthropic" || protocol === "anthropic") {
+    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+  }
+
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
     return headers;
   }
 
   if (provider === "anthropic") {
-    headers["x-api-key"] = apiKey;
-    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+    headers["x-api-key"] = trimmedKey;
     return headers;
-  }
-
-  if (protocol === "anthropic") {
-    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
   }
 
   if (!isBuiltInProvider(provider) && authMode === "none") {
@@ -233,11 +233,11 @@ export function buildProviderModelHeaders(
   }
 
   if (!isBuiltInProvider(provider) && authMode === "x-api-key") {
-    headers["x-api-key"] = apiKey;
+    headers["x-api-key"] = trimmedKey;
     return headers;
   }
 
-  headers.Authorization = `Bearer ${apiKey}`;
+  headers.Authorization = `Bearer ${trimmedKey}`;
   return headers;
 }
 

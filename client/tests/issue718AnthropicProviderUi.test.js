@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { setLocale } from "../src/i18n/index.ts";
 import {
   formatProviderProtocolLabel,
@@ -8,7 +12,14 @@ import {
   inferSuggestedProtocolFromBaseUrl,
   presentProviderTest,
 } from "../src/pages/settings/models/providerPresentation.ts";
+import {
+  getStructuredResponseFormatOptions,
+  resolveEffectiveRouteProtocol,
+} from "../src/pages/settings/modelRoutes.utils.ts";
 import { mountEnvironment } from "./support/strictComponentHarness.js";
+
+const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+const clientDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 test("issue718 provider presentation infers anthropic URLs and warns on protocol mismatch in zh-CN and en", async (t) => {
   t.after(() => setLocale("zh-CN"));
@@ -234,5 +245,294 @@ test("issue718 SettingsPage exposes Anthropic protocol, auto-detects /anthropic,
   } finally {
     await act(() => root.unmount());
     cache.clear();
+  }
+});
+
+test("issue718 route utils resolve effective protocol and structured format options for auto routes", () => {
+  const anthropicDeepseek = { provider: "deepseek", requestProtocol: "anthropic" };
+  const openaiCompatibleDeepseek = { provider: "deepseek", requestProtocol: "openai_compatible" };
+
+  assert.equal(resolveEffectiveRouteProtocol("auto", anthropicDeepseek, "deepseek"), "anthropic");
+  assert.equal(resolveEffectiveRouteProtocol("openai_compatible", anthropicDeepseek, "deepseek"), "openai_compatible");
+  assert.equal(resolveEffectiveRouteProtocol("auto", undefined, "anthropic"), "anthropic");
+  assert.equal(resolveEffectiveRouteProtocol("auto", openaiCompatibleDeepseek, "deepseek"), "openai_compatible");
+  assert.equal(resolveEffectiveRouteProtocol("auto", undefined, "deepseek"), "auto");
+
+  assert.deepEqual(
+    getStructuredResponseFormatOptions("auto", anthropicDeepseek, "deepseek"),
+    ["prompt_json"],
+  );
+  assert.deepEqual(
+    getStructuredResponseFormatOptions("openai_compatible", anthropicDeepseek, "deepseek"),
+    ["auto", "json_schema", "json_object", "tool_calling", "prompt_json"],
+  );
+  assert.deepEqual(
+    getStructuredResponseFormatOptions("auto", undefined, "anthropic"),
+    ["prompt_json"],
+  );
+  assert.deepEqual(
+    getStructuredResponseFormatOptions("anthropic"),
+    ["prompt_json"],
+  );
+  assert.deepEqual(
+    getStructuredResponseFormatOptions("auto", openaiCompatibleDeepseek, "deepseek"),
+    ["auto", "json_schema", "json_object", "tool_calling", "prompt_json"],
+  );
+});
+
+test("issue718 ModelRouteRow and ModelRouteFields follow provider effectiveProtocol when draft protocol is auto", async () => {
+  const dom = new JSDOM("<!doctype html><html><body><main></main></body></html>", { url: "http://localhost/" });
+  const restore = [];
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    Node: dom.window.Node,
+    Element: dom.window.Element,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    HTMLSelectElement: dom.window.HTMLSelectElement,
+    Event: dom.window.Event,
+    MouseEvent: dom.window.MouseEvent,
+    KeyboardEvent: dom.window.KeyboardEvent,
+    localStorage: dom.window.localStorage,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    restore.push(() => (old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]));
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+  }
+
+  const output = path.join(clientDir, "tests", `.issue718-route-forms-${process.pid}.mjs`);
+  let cleanup;
+  try {
+    const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+    await build({
+      stdin: {
+        resolveDir: clientDir,
+        loader: "tsx",
+        contents: `
+          import React, { act } from "react";
+          import { createRoot } from "react-dom/client";
+          import { i18n, setLocale } from "./src/i18n";
+          import ModelRouteFields from "./src/pages/settings/ModelRouteFields";
+          import { ModelRouteRow } from "./src/pages/settings/models/routes/ModelRouteRow";
+
+          export async function mountForms() {
+            await setLocale("zh-CN");
+            const providerConfigs = [
+              {
+                provider: "deepseek",
+                kind: "builtin",
+                name: "DeepSeek",
+                displayName: "DeepSeek",
+                currentModel: "deepseek-chat",
+                currentBaseURL: "https://api.deepseek.com/anthropic",
+                requestProtocol: "anthropic",
+                models: ["deepseek-chat"],
+                isConfigured: true,
+                isActive: true,
+              },
+              {
+                provider: "openai",
+                kind: "builtin",
+                name: "OpenAI",
+                displayName: "OpenAI",
+                currentModel: "gpt-5",
+                currentBaseURL: "https://api.openai.com/v1",
+                requestProtocol: "openai_compatible",
+                models: ["gpt-5"],
+                isConfigured: true,
+                isActive: true,
+              },
+            ];
+            const draft = {
+              provider: "deepseek",
+              model: "deepseek-chat",
+              temperature: "0.7",
+              maxTokens: "",
+              requestProtocol: "auto",
+              structuredResponseFormat: "auto",
+              reasoningEffort: "high",
+            };
+            const fieldPatches = [];
+            const rowPatches = [];
+            const root = createRoot(document.querySelector("main"));
+            const flush = (fn) => act(async () => { await fn?.(); await new Promise((r) => setTimeout(r, 20)); });
+            await flush(() => root.render(
+              <div>
+                <section data-testid="fields">
+                  <ModelRouteFields
+                    draft={draft}
+                    providerConfigs={providerConfigs}
+                    providerOptions={["deepseek", "openai"]}
+                    onPatch={(patch) => fieldPatches.push(patch)}
+                    temperaturePlaceholder="0.7"
+                    maxTokensPlaceholder=""
+                    modelEmptyText="empty"
+                    manualModelPlaceholder=""
+                    useProviderDefaultOutputLimit
+                  />
+                </section>
+                <section data-testid="row">
+                  <ModelRouteRow
+                    taskType="planner"
+                    title="故事规划"
+                    description="规划"
+                    draft={draft}
+                    defaultTemperature={0.3}
+                    useProviderDefaultOutputLimit
+                    providerConfigs={providerConfigs}
+                    providerOptions={["deepseek", "openai"]}
+                    providerName="DeepSeek"
+                    isUsingDefaultRoute={false}
+                    isDirty={false}
+                    isSaving={false}
+                    connectivityState="idle"
+                    matchesTest={false}
+                    justCheckedDefault={false}
+                    renderPreflight={() => null}
+                    onPatch={(patch) => rowPatches.push(patch)}
+                    onSave={() => {}}
+                  />
+                </section>
+              </div>
+            ));
+            // Switch draft to openai first so we can verify switching back to deepseek (anthropic) resets fields.
+            const rerenderWithOpenAI = () => flush(() => root.render(
+              <div>
+                <section data-testid="fields">
+                  <ModelRouteFields
+                    draft={{ ...draft, provider: "openai", model: "gpt-5" }}
+                    providerConfigs={providerConfigs}
+                    providerOptions={["deepseek", "openai"]}
+                    onPatch={(patch) => fieldPatches.push(patch)}
+                    temperaturePlaceholder="0.7"
+                    maxTokensPlaceholder=""
+                    modelEmptyText="empty"
+                    manualModelPlaceholder=""
+                    useProviderDefaultOutputLimit
+                  />
+                </section>
+                <section data-testid="row">
+                  <ModelRouteRow
+                    taskType="planner"
+                    title="故事规划"
+                    description="规划"
+                    draft={{ ...draft, provider: "openai", model: "gpt-5" }}
+                    defaultTemperature={0.3}
+                    useProviderDefaultOutputLimit
+                    providerConfigs={providerConfigs}
+                    providerOptions={["deepseek", "openai"]}
+                    providerName="OpenAI"
+                    isUsingDefaultRoute={false}
+                    isDirty={false}
+                    isSaving={false}
+                    connectivityState="idle"
+                    matchesTest={false}
+                    justCheckedDefault={false}
+                    renderPreflight={() => null}
+                    onPatch={(patch) => rowPatches.push(patch)}
+                    onSave={() => {}}
+                  />
+                </section>
+              </div>
+            ));
+            return {
+              fieldPatches,
+              rowPatches,
+              flush,
+              rerenderWithOpenAI,
+              t: (key) => i18n.t(key, { ns: "settingsPages" }),
+              cleanup: async () => { await flush(() => root.unmount()); },
+            };
+          }
+        `,
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      packages: "external",
+      jsx: "automatic",
+      alias: { "@": path.join(clientDir, "src") },
+      define: { "import.meta.env": "{}" },
+      outfile: output,
+      logLevel: "silent",
+      plugins: [
+        {
+          name: "ignore-styles",
+          setup(builder) {
+            builder.onResolve({ filter: /\.css$/ }, (args) => ({ path: args.path, namespace: "css" }));
+            builder.onLoad({ filter: /.*/, namespace: "css" }, () => ({ contents: "", loader: "js" }));
+          },
+        },
+        {
+          name: "ui-stubs-718",
+          setup(builder) {
+            builder.onResolve({ filter: /^react(?:\/jsx-runtime)?$/ }, (args) => ({ path: args.path, external: true }));
+            builder.onResolve({ filter: /^@\/components\/ui\/select$/ }, () => ({ path: "select", namespace: "stub" }));
+            builder.onResolve({ filter: /^@\/components\/common\/SearchableSelect$/ }, () => ({ path: "search", namespace: "stub" }));
+            builder.onLoad({ filter: /.*/, namespace: "stub" }, ({ path: stub }) => ({
+              loader: "jsx",
+              contents: stub === "select"
+                ? 'import React from "react"; export function Select({value,onValueChange,disabled,children}){return <select value={value} disabled={disabled} onChange={e=>onValueChange(e.target.value)}>{children}</select>;} export const SelectTrigger=()=>null,SelectValue=()=>null; export function SelectContent({children}){return <>{children}</>;} export function SelectItem({value,children}){return <option value={value}>{children}</option>;}'
+                : 'import React from "react"; export default function Search({value,onValueChange,options,placeholder,disabled}){return <select value={value??""} disabled={disabled} onChange={e=>onValueChange(e.target.value)}><option value="">{placeholder}</option>{options.map(o=><option key={o.value} value={o.value}>{o.label??o.value}</option>)}</select>;}',
+            }));
+          },
+        },
+      ],
+    });
+
+    const { mountForms } = await import(pathToFileURL(output).href);
+    const h = await mountForms();
+    cleanup = h.cleanup;
+
+    // 1. ModelRouteFields with draft.requestProtocol="auto" and provider.requestProtocol="anthropic"
+    const fieldsEl = document.querySelector('[data-testid="fields"]');
+    const fieldSelects = fieldsEl.querySelectorAll("select");
+    // [0]=provider, [1]=model, [2]=requestProtocol, [3]=structuredResponseFormat, [4]=reasoningEffort
+    assert.equal(fieldSelects[3].value, "prompt_json");
+    assert.deepEqual([...fieldSelects[3].querySelectorAll("option")].map((opt) => opt.value), ["prompt_json"]);
+    assert.equal(fieldSelects[4].disabled, true);
+    assert.ok(
+      !fieldsEl.textContent.includes(h.t("routesProviderDefaultOutputFieldHelp")),
+      "ModelRouteFields must not show provider-default output limit help for effective Anthropic protocol",
+    );
+
+    // 2. Expand ModelRouteRow and verify same constraints
+    const rowEl = document.querySelector('[data-testid="row"]');
+    const expandBtn = [...rowEl.querySelectorAll("button")].find((el) => el.getAttribute("aria-expanded") !== null);
+    assert.ok(expandBtn);
+    await h.flush(() => expandBtn.click());
+    const rowSelects = rowEl.querySelectorAll("select");
+    // [0]=provider, [1]=model, [2]=requestProtocol, [3]=structuredResponseFormat, [4]=reasoningEffort
+    assert.equal(rowSelects[3].value, "prompt_json");
+    assert.deepEqual([...rowSelects[3].querySelectorAll("option")].map((opt) => opt.value), ["prompt_json"]);
+    assert.equal(rowSelects[4].disabled, true);
+    assert.ok(
+      !rowEl.textContent.includes(h.t("routesProviderDefaultOutputFieldHelp")),
+      "ModelRouteRow must not show provider-default output limit help for effective Anthropic protocol",
+    );
+
+    // 3. Switching provider from OpenAI to Anthropic-configured DeepSeek resets format & reasoningEffort
+    await h.rerenderWithOpenAI();
+    const fieldsAfter = document.querySelector('[data-testid="fields"]').querySelectorAll("select");
+    const rowAfter = document.querySelector('[data-testid="row"]').querySelectorAll("select");
+    await h.flush(() => {
+      fieldsAfter[0].value = "deepseek";
+      fieldsAfter[0].dispatchEvent(new window.Event("change", { bubbles: true }));
+      rowAfter[0].value = "deepseek";
+      rowAfter[0].dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    assert.equal(h.fieldPatches.at(-1).structuredResponseFormat, "prompt_json");
+    assert.equal(h.fieldPatches.at(-1).reasoningEffort, "");
+    assert.equal(h.rowPatches.at(-1).structuredResponseFormat, "prompt_json");
+    assert.equal(h.rowPatches.at(-1).reasoningEffort, "");
+  } finally {
+    if (cleanup) await cleanup();
+    restore.reverse().forEach((reset) => reset());
+    dom.window.close();
+    if (fs.existsSync(output)) fs.unlinkSync(output);
   }
 });
