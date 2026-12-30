@@ -32,6 +32,22 @@ export function isBuiltinLLMProvider(provider: string): provider is BuiltinLLMPr
   return (LLM_PROVIDERS as readonly string[]).includes(provider);
 }
 
+export function isLikelyAnthropicBaseUrl(baseURL?: string | null): boolean {
+  const trimmed = baseURL?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = parsed.pathname.replace(/\/+$/u, "");
+    return /(?:^|\.)api\.anthropic\.com$/i.test(parsed.hostname)
+      || /\/anthropic(?:\/v1(?:\/messages)?)?$/i.test(pathname)
+      || /\/messages$/i.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
 export interface ModelConfig {
   provider: LLMProvider;
   model: string;

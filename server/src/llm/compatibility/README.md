@@ -2,7 +2,8 @@
 
 本模块只描述模型接口能力，不识别创作意图，不决定业务任务走向。
 
-- `profile.ts`：Zod 合同和厂商／完整模型名／可选主机的身份键。模型家族识别去掉 `vendor/`，存储身份保留完整模型名，防止网关别名串用结果。
+- `profile.ts`：Zod 合同和厂商／完整模型名／可选主机／请求协议的身份键。模型家族识别去掉 `vendor/`，存储身份保留完整模型名，防止网关别名串用结果。`identityKey` 对各厂商的默认协议沿用旧三元组键（内置 `anthropic` 的默认协议为 `anthropic`，其余厂商为 `openai_compatible`），非默认协议附加协议段四元组隔离存储；`capacityIdentityKey` 用于 `.capacity_override`，按三元组 `[provider, model, host]` 跨协议共享。
+- `migration.ts`：一次性旧能力档案键迁移。综合厂商级 `provider.requestProtocol.*` 与模型路由级 `ModelRouteConfig.requestProtocol` 判断生效协议集合，避免单路由覆盖协议的旧档案被遗漏。坚持双向跨协议隔离：OpenAI 兼容画像绝不迁入 `anthropic`；Anthropic 专用探测画像及内置 `anthropic` 厂商的旧三元组画像绝不迁入 `openai_compatible`/`openai_responses`；同一旧三元组下的 `.probed`/`.user_override` 保持配对一致，且同一 `(provider, model)` 同时活跃于 `openai_compatible` 与 `openai_responses` 时保留在三元组键；`probe.*` 随对应 `.probed` 同步处理（无 `.probed` 的孤立 `probe.*` 仅在唯一活跃非默认协议为 `openai_responses` 时迁移）。在迁移或保留决定前，会将旧 `.user_override` 中缺失的 `maxContext`/`maxOutputTokens` 无损合并到跨协议共享的三元组 `.capacity_override`，不覆盖既有显式值。
 - `defaults.ts`：思考控制与保守能力默认值。DeepSeek 模型名只对内置厂商的官方端点提供思考控制默认值。官方 Flash/Pro 的结构化请求，以及调用方明确关闭思考的普通请求，始终发送 `thinking: { type: "disabled" }`，已保存探测或覆盖不能把这个参数拿掉。现有结构化输出的细分端点规则仍由 `structuredOutput.ts` 维护；后者先应用已加载档案，未探测的自定义端点默认关闭请求级思考，不要求先确认控制参数支持。
 - `store.ts`：通过 `appSetting` 保存探测和用户覆盖，覆盖优先；串行累计同进程的失败模式，成功写入后更新缓存。
 - `adapter.ts`：把结构化思考控制提示转换为请求参数。业务层不应按模型名拼参数。

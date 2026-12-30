@@ -36,6 +36,10 @@ import {
   assertProviderBaseUrlKeyGuard,
   loadProviderBaseUrlGuardRecord,
 } from "../services/settings/ProviderBaseUrlGuard";
+import {
+  listProviderRequestProtocols,
+  resolveEffectiveProviderProtocol,
+} from "../services/settings/ProviderProtocolSettingsService";
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
@@ -119,7 +123,10 @@ router.use(authMiddleware);
 
 router.get("/providers", async (_req, res, next) => {
   try {
-    const keys = await prisma.aPIKey.findMany({ orderBy: [{ createdAt: "asc" }] });
+    const [keys, protocolMap] = await Promise.all([
+      prisma.aPIKey.findMany({ orderBy: [{ createdAt: "asc" }] }),
+      listProviderRequestProtocols(),
+    ]);
     const keyMap = new Map(keys.map((item) => [item.provider, item]));
 
     const builtInEntries = await Promise.all(
@@ -131,6 +138,7 @@ router.get("/providers", async (_req, res, next) => {
         const models = filterHiddenModels(await getProviderModels(provider, {
           apiKey: keyConfig?.key ?? getProviderEnvApiKey(provider),
           baseURL: keyConfig?.baseURL ?? undefined,
+          requestProtocol: resolveEffectiveProviderProtocol(provider, protocolMap.get(provider), keyConfig?.baseURL ?? undefined),
           fallbackModel: currentModel,
           fallbackModels: [...config.models, currentModel],
         }), parseHiddenModels(keyConfig?.hiddenModels), currentModel);
@@ -151,6 +159,7 @@ router.get("/providers", async (_req, res, next) => {
             apiKey: item.key ?? undefined,
             baseURL: item.baseURL ?? undefined,
             authMode: item.authMode === "x-api-key" || item.authMode === "none" ? item.authMode : "bearer",
+            requestProtocol: resolveEffectiveProviderProtocol(item.provider, protocolMap.get(item.provider), item.baseURL ?? undefined),
             fallbackModel: currentModel,
             fallbackModels: [currentModel],
           }), parseHiddenModels(item.hiddenModels), currentModel);
@@ -534,6 +543,12 @@ function customConnectionHint(error: unknown, baseURL?: string): ConnectionHint 
   return undefined;
 }
 
+const CONNECTIVITY_DIAGNOSTIC_KEYS = new Set([
+  "serviceErrors:connectivityResponsesOnAnthropicUrl",
+  "serviceErrors:connectivityResponsesUnsupported",
+  "serviceErrors:connectivityReasoningEffortUnsupported",
+]);
+
 router.post(
   "/test",
   validate({ body: llmTestSchema }),
@@ -567,19 +582,42 @@ router.post(
             ? result.plain?.ok === false
             : result.plain?.ok === false && result.structured?.ok === false;
       if (shouldFail) {
-        const hint = !isBuiltInProvider(provider) ? customConnectionHint(result.error, baseURL) : undefined;
-        if (hint) throw connectionError(hint);
-        if (/API Key|未配置/.test(result.error ?? "")) {
-          next(new AppError(result.error ?? "未配置可用的模型连接。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
+        const failingProbe = probeMode === "structured"
+          ? result.structured
+          : probeMode === "plain"
+            ? result.plain
+            : result;
+        const failingError = failingProbe?.error ?? result.error;
+        const failingUiMessage = failingProbe?.errorUiMessage ?? result.errorUiMessage ?? null;
+        const hasConnectivityDiagnosticHint = Boolean(
+          failingUiMessage && CONNECTIVITY_DIAGNOSTIC_KEYS.has(failingUiMessage.key),
+        );
+        if (hasConnectivityDiagnosticHint && failingUiMessage) {
+          next(new AppError(failingError ?? "模型连通性测试失败。", 400, { uiMessage: failingUiMessage }));
           return;
         }
-        next(new AppError(result.error ?? "模型连通性测试失败。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:connectionTestFailed" } }));
+        const hint = !isBuiltInProvider(provider) ? customConnectionHint(failingError, baseURL) : undefined;
+        if (hint) throw connectionError(hint);
+        if (failingUiMessage) {
+          next(new AppError(failingError ?? "模型连通性测试失败。", 400, { uiMessage: failingUiMessage }));
+          return;
+        }
+        if (/API Key|未配置/.test(failingError ?? "")) {
+          next(new AppError(failingError ?? "未配置可用的模型连接。", 400, failingError != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
+          return;
+        }
+        next(new AppError(failingError ?? "模型连通性测试失败。", 400, failingError != null ? undefined : { uiMessage: { key: "serviceErrors:connectionTestFailed" } }));
         return;
       }
       const response: ApiResponse<{
         success: boolean;
         model: string;
         latency: number | null;
+        requestProtocol: typeof result.requestProtocol;
+        testedProtocol: typeof result.testedProtocol;
+        recommendedProtocol: typeof result.recommendedProtocol;
+        protocolMismatch: boolean;
+        configuredProtocolError: string | null;
         plain: typeof result.plain;
         structured: typeof result.structured;
       }> = {
@@ -588,6 +626,11 @@ router.post(
           success: result.ok || result.structured?.ok === true,
           model: result.model,
           latency: result.latency,
+          requestProtocol: result.requestProtocol,
+          testedProtocol: result.testedProtocol,
+          recommendedProtocol: result.recommendedProtocol,
+          protocolMismatch: result.protocolMismatch,
+          configuredProtocolError: result.configuredProtocolError,
           plain: result.plain,
           structured: result.structured,
         },

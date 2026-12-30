@@ -36,7 +36,6 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   const [statusNote, setStatusNote] = useState("");
   const [mode, setMode] = useState("");
   const [control, setControl] = useState("");
-
   const availableModels = useMemo(() => {
     const merged = [provider.currentModel, ...(provider.models ?? [])]
       .map((item) => item?.trim())
@@ -63,9 +62,9 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     setControl("");
     setStatusNote("");
     setError("");
-  }, [targetModel, provider.provider, setError]);
+  }, [targetModel, provider.provider, provider.requestProtocol, setError]);
 
-  const key = ["model-compat", provider.provider, targetModel, provider.currentBaseURL];
+  const key = ["model-compat", provider.provider, targetModel, provider.currentBaseURL, provider.requestProtocol];
   const baseUrl = `/settings/model-compat/${provider.provider}`;
   const getUrl = targetModel ? `${baseUrl}?model=${encodeURIComponent(targetModel)}` : baseUrl;
 

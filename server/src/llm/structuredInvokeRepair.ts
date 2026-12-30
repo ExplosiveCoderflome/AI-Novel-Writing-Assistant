@@ -366,7 +366,7 @@ async function repairWithLlmInScope<T>(
       const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
       throw new StructuredOutputError({
         message: `[${input.label}] ${failure.message}`, category: failure.category,
-        diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, executionMode: "structured" }),
+        diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, baseURL: resolved?.baseURL ?? input.baseURL, requestProtocol: resolved?.requestProtocol ?? input.requestProtocol, executionMode: "structured" }),
           reasoningForcedOff: false, fallbackAvailable: false, fallbackUsed: false, errorCategory: failure.category, response: evidence, tokenUsage: repairTokenUsage },
       });
     }

@@ -2,6 +2,7 @@ import { deleteProviderCapabilities, probeIfEnabled, setAutoProbe } from "../../
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
+  isLikelyAnthropicBaseUrl,
   PROVIDER_AUTH_MODES,
   PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
@@ -32,6 +33,7 @@ import {
 import {
   deleteProviderExplicitReasoningEffort,
   deleteProviderRequestProtocol,
+  resolveDefaultProviderProtocol,
   saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../../services/settings/ProviderProtocolSettingsService";
@@ -117,7 +119,7 @@ export function registerCustomProviderRoutes(router: Router): void {
           normalizeOptionalText(body.key),
           body.baseURL.trim(),
           body.authMode,
-          body.requestProtocol,
+          body.requestProtocol ?? (isLikelyAnthropicBaseUrl(body.baseURL) ? "anthropic" : undefined),
         );
         res.status(200).json({
           success: true,
@@ -164,7 +166,13 @@ export function registerCustomProviderRoutes(router: Router): void {
         let messageKey = "settingsPages:modelManagement.created";
 
         try {
-          const catalog = await refreshProviderModels(provider, apiKey, baseURL, authMode, body.requestProtocol);
+          const catalog = await refreshProviderModels(
+            provider,
+            apiKey,
+            baseURL,
+            authMode,
+            body.requestProtocol ?? (isLikelyAnthropicBaseUrl(baseURL) ? "anthropic" : undefined),
+          );
           models = catalog.models;
           baseURL = catalog.resolvedBaseURL;
           model = model ?? models[0];
@@ -179,7 +187,7 @@ export function registerCustomProviderRoutes(router: Router): void {
           messageKey = "settingsPages:modelManagement.createdWithoutModels";
         }
 
-        const requestProtocol: ProviderRequestProtocol = body.requestProtocol ?? "openai_compatible";
+        const requestProtocol: ProviderRequestProtocol = body.requestProtocol ?? resolveDefaultProviderProtocol(provider, baseURL);
         const initialReasoningEffort = normalizeOptionalReasoningEffort(body.reasoningEffort);
         const data = await secretStore.createProvider(provider, {
           displayName: body.name.trim(),

@@ -18,6 +18,7 @@ import type {
 } from "@ai-novel/shared/types/novel/executionPlan";
 import { getJsonCapability } from "./capabilities";
 import {
+  normalizeCapabilityProtocol,
   resolveCapability,
   storedCapability,
   storedCapacityOverride,
@@ -30,6 +31,7 @@ export interface ModelCapabilityQuery {
   provider: LLMProvider;
   model?: string;
   baseURL?: string;
+  requestProtocol?: ProviderRequestProtocol | "auto";
 }
 
 export type ModelCapabilityAdapter = (
@@ -204,11 +206,13 @@ export function resolveModelCapacitySummary(query: ModelCapabilityQuery): ModelC
     provider: query.provider,
     model,
     baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
   });
   const stored = storedCapability({
     provider: query.provider,
     model,
     baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
   });
 
   const resolveField = (
@@ -272,7 +276,12 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
   const model = (query.model ?? "").trim();
   const normalizedModel = model.toLowerCase();
   const capacity = resolveModelCapacitySummary(query);
-  const stored = storedCapability({ provider: query.provider, model, baseURL: query.baseURL });
+  const stored = storedCapability({
+    provider: query.provider,
+    model,
+    baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
+  });
   const hasUserCapacityOverride = capacity.contextWindow.source === "user_override"
     || capacity.maxOutputTokens.source === "user_override";
 
@@ -321,13 +330,16 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
 
   // 2. Unknown / custom relay / local models: preserve unknown state honestly, while honoring explicit user/probed capabilities!
   if (isLocal || isRelay) {
+    const isAnthropicProtocol = normalizeCapabilityProtocol(query) === "anthropic";
     const hasStoredProfile = stored?.source === "user_override" || stored?.source === "probed";
     const usableModes = hasStoredProfile
       ? stored.structuredModes.filter((mode) => !stored.failedModes.includes(mode))
       : [];
-    const preferredStrategy: ModelCapabilities["structuredOutput"]["preferredStrategy"] = hasStoredProfile
-      ? (usableModes[0] === "prompt_only" || !usableModes[0] ? "prompt_json" : usableModes[0])
-      : "prompt_json";
+    const preferredStrategy: ModelCapabilities["structuredOutput"]["preferredStrategy"] = isAnthropicProtocol
+      ? "prompt_json"
+      : hasStoredProfile
+        ? (usableModes[0] === "prompt_only" || !usableModes[0] ? "prompt_json" : usableModes[0])
+        : "prompt_json";
     const capabilitySource: ModelCapabilities["capabilitySource"] =
       (stored?.source === "user_override" || hasUserCapacityOverride)
         ? "user_override"
@@ -340,19 +352,26 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
       capabilitySource,
       contextWindow: capacity.contextWindow.value,
       maxOutputTokens: capacity.maxOutputTokens.value,
-      structuredOutput: hasStoredProfile
+      structuredOutput: isAnthropicProtocol
         ? {
-          jsonObject: usableModes.includes("json_object") ? "supported" : "unsupported",
-          jsonSchema: usableModes.includes("json_schema") ? "supported" : "unsupported",
-          toolCalling: usableModes.includes("tool_calling") ? "supported" : "unsupported",
-          preferredStrategy,
-        }
-        : {
-          jsonObject: "unknown",
-          jsonSchema: "unknown",
-          toolCalling: "unknown",
+          jsonObject: "unsupported",
+          jsonSchema: "unsupported",
+          toolCalling: hasStoredProfile ? "unsupported" : "unknown",
           preferredStrategy: "prompt_json",
-        },
+        }
+        : hasStoredProfile
+          ? {
+            jsonObject: usableModes.includes("json_object") ? "supported" : "unsupported",
+            jsonSchema: usableModes.includes("json_schema") ? "supported" : "unsupported",
+            toolCalling: usableModes.includes("tool_calling") ? "supported" : "unsupported",
+            preferredStrategy,
+          }
+          : {
+            jsonObject: "unknown",
+            jsonSchema: "unknown",
+            toolCalling: "unknown",
+            preferredStrategy: "prompt_json",
+          },
       reasoning: hasStoredProfile
         ? {
           supported: stored.thinkingToggle.supported || stored.reasoningRequired ? "supported" : "unknown",
@@ -363,9 +382,11 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
           toggleable: "unknown",
         },
       streaming: isLocal ? "supported" : "unknown",
-      toolCalling: hasStoredProfile
-        ? (usableModes.includes("tool_calling") ? "supported" : "unsupported")
-        : "unknown",
+      toolCalling: isAnthropicProtocol
+        ? (hasStoredProfile ? "unsupported" : "unknown")
+        : hasStoredProfile
+          ? (usableModes.includes("tool_calling") ? "supported" : "unsupported")
+          : "unknown",
       caching: { promptCache: "unknown" },
       modalities: ["text"],
     };
@@ -384,9 +405,10 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
     provider: query.provider,
     model,
     baseURL: query.baseURL,
+    requestProtocol: query.requestProtocol,
     executionMode: "structured",
   });
-  const jsonCap = getJsonCapability(query.provider, model, query.baseURL);
+  const jsonCap = getJsonCapability(query.provider, model, query.baseURL, query.requestProtocol);
   const catalog = buildKnownCloudCatalog(query.provider, normalizedModel);
   const capabilitySource: ModelCapabilities["capabilitySource"] =
     (stored?.source === "user_override" || hasUserCapacityOverride)
@@ -434,6 +456,7 @@ export function checkModelRouteCompatibility(input: {
   provider: LLMProvider;
   model?: string;
   baseURL?: string;
+  requestProtocol?: ProviderRequestProtocol | "auto";
   requirements: ModelCapabilityRequirement;
 }): ModelRouteCompatibilityCheckResult {
   const capabilities = resolveModelCapabilities(input);
@@ -580,11 +603,13 @@ export function buildEffectiveModelConfigSummary(input: {
     provider: input.provider,
     model: input.model,
     baseURL: input.baseURL,
+    requestProtocol: input.requestProtocol,
   });
   const capacity = resolveModelCapacitySummary({
     provider: input.provider,
     model: input.model,
     baseURL: input.baseURL,
+    requestProtocol: input.requestProtocol,
   });
 
   let budgetSource: EffectiveModelConfigSummary["budgetSource"] = "unknown";
@@ -729,6 +754,7 @@ export function filterCompatibleFallbackCandidates<
       provider: candidate.provider,
       model: candidate.model,
       baseURL: candidate.baseURL,
+      requestProtocol: candidate.requestProtocol,
       requirements,
     });
     if (!preflight.compatible) {

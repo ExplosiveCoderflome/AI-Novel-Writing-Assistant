@@ -2,9 +2,11 @@ import { prisma } from "../../db/prisma";
 import { builtinCapability } from "./defaults";
 import {
   capabilityProfileSchema,
+  capacityIdentityKey,
   capacityOverridePatchSchema,
   capacityOverrideSchema,
   identityKey,
+  normalizeCapabilityProtocol,
   type CapacityOverridePatch,
   type ModelCapabilityProfile,
   type ModelCapacityOverride,
@@ -16,11 +18,22 @@ const prefix = "modelCompatibility.v1.";
 interface CapabilityCacheEntry {
   probed?: ModelCapabilityProfile;
   user_override?: ModelCapabilityProfile;
-  capacity_override?: ModelCapacityOverride;
 }
 const cache = new Map<string, CapabilityCacheEntry>();
 const loads = new Map<string, Promise<void>>();
+const capacityCache = new Map<string, ModelCapacityOverride | undefined>();
+const capacityLoads = new Map<string, Promise<void>>();
 let writes: Promise<unknown> = Promise.resolve();
+
+function genericIdentity(input: ModelIdentity): ModelIdentity {
+  return { ...input, baseURL: undefined, requestProtocol: normalizeCapabilityProtocol(input) };
+}
+
+function genericCapacityIdentity(
+  input: Pick<ModelIdentity, "provider" | "model" | "baseURL">,
+): Pick<ModelIdentity, "provider" | "model" | "baseURL"> {
+  return { provider: input.provider, model: input.model, baseURL: undefined };
+}
 
 function getCacheEntries(input: ModelIdentity): {
   exact: CapabilityCacheEntry | undefined;
@@ -28,7 +41,17 @@ function getCacheEntries(input: ModelIdentity): {
 } {
   return {
     exact: cache.get(identityKey(input)),
-    generic: cache.get(identityKey({ ...input, baseURL: undefined })),
+    generic: cache.get(identityKey(genericIdentity(input))),
+  };
+}
+
+function getCapacityCacheEntries(input: Pick<ModelIdentity, "provider" | "model" | "baseURL">): {
+  exact: ModelCapacityOverride | undefined;
+  generic: ModelCapacityOverride | undefined;
+} {
+  return {
+    exact: capacityCache.get(capacityIdentityKey(input)),
+    generic: capacityCache.get(capacityIdentityKey(genericCapacityIdentity(input))),
   };
 }
 
@@ -37,13 +60,14 @@ export function storedCapacityOverride(input: ModelIdentity): {
   maxOutputTokens?: number;
   hasAny: boolean;
 } {
+  const { exact: exactCap, generic: genericCap } = getCapacityCacheEntries(input);
   const { exact, generic } = getCacheEntries(input);
-  const maxContext = exact?.capacity_override?.maxContext
-    ?? generic?.capacity_override?.maxContext
+  const maxContext = exactCap?.maxContext
+    ?? genericCap?.maxContext
     ?? exact?.user_override?.maxContext
     ?? generic?.user_override?.maxContext;
-  const maxOutputTokens = exact?.capacity_override?.maxOutputTokens
-    ?? generic?.capacity_override?.maxOutputTokens
+  const maxOutputTokens = exactCap?.maxOutputTokens
+    ?? genericCap?.maxOutputTokens
     ?? exact?.user_override?.maxOutputTokens
     ?? generic?.user_override?.maxOutputTokens;
   return {
@@ -57,12 +81,12 @@ function mergeCapacityFields(
   base: ModelCapabilityProfile,
   input: ModelIdentity,
 ): ModelCapabilityProfile {
-  const { exact, generic } = getCacheEntries(input);
-  const maxContext = exact?.capacity_override?.maxContext
-    ?? generic?.capacity_override?.maxContext
+  const { exact: exactCap, generic: genericCap } = getCapacityCacheEntries(input);
+  const maxContext = exactCap?.maxContext
+    ?? genericCap?.maxContext
     ?? base.maxContext;
-  const maxOutputTokens = exact?.capacity_override?.maxOutputTokens
-    ?? generic?.capacity_override?.maxOutputTokens
+  const maxOutputTokens = exactCap?.maxOutputTokens
+    ?? genericCap?.maxOutputTokens
     ?? base.maxOutputTokens;
   if (maxContext === base.maxContext && maxOutputTokens === base.maxOutputTokens) {
     return base;
@@ -90,7 +114,7 @@ export async function loadCapability(
   input: ModelIdentity,
   options?: { fresh?: boolean },
 ): Promise<ModelCapabilityProfile> {
-  const identities = [input, { ...input, baseURL: undefined }];
+  const identities = [input, genericIdentity(input)];
   const seenIds = new Set<string>();
   for (const identity of identities) {
     const id = identityKey(identity);
@@ -106,17 +130,12 @@ export async function loadCapability(
             in: [
               prefix + id + ".probed",
               prefix + id + ".user_override",
-              prefix + id + ".capacity_override",
             ],
           },
         },
       });
       const entry: CapabilityCacheEntry = {};
       for (const row of rows) {
-        if (row.key.endsWith(".capacity_override")) {
-          entry.capacity_override = capacityOverrideSchema.parse(JSON.parse(row.value));
-          continue;
-        }
         const profile = capabilityProfileSchema.parse(JSON.parse(row.value));
         if (profile.source !== "builtin_default") entry[profile.source] = profile;
       }
@@ -124,13 +143,37 @@ export async function loadCapability(
     })().catch((error) => { loads.delete(id); throw error; }));
     await loads.get(id);
   }
+
+  const capacityIdentities = [input, genericCapacityIdentity(input)];
+  const seenCapIds = new Set<string>();
+  for (const identity of capacityIdentities) {
+    const capId = capacityIdentityKey(identity);
+    if (seenCapIds.has(capId)) continue;
+    seenCapIds.add(capId);
+    if (options?.fresh) {
+      capacityLoads.delete(capId);
+    }
+    if (!capacityLoads.has(capId)) capacityLoads.set(capId, (async () => {
+      const rows = await prisma.appSetting.findMany({
+        where: {
+          key: {
+            in: [prefix + capId + ".capacity_override"],
+          },
+        },
+      });
+      const capRow = rows[0];
+      capacityCache.set(capId, capRow ? capacityOverrideSchema.parse(JSON.parse(capRow.value)) : undefined);
+    })().catch((error) => { capacityLoads.delete(capId); throw error; }));
+    await capacityLoads.get(capId);
+  }
+
   return resolveCapability(input);
 }
 
 export async function loadObservedCapability(input: ModelIdentity): Promise<ModelCapabilityProfile> {
   await loadCapability(input);
   return cache.get(identityKey(input))?.probed
-    ?? cache.get(identityKey({ ...input, baseURL: undefined }))?.probed
+    ?? cache.get(identityKey(genericIdentity(input)))?.probed
     ?? builtinCapability(input);
 }
 
@@ -140,15 +183,22 @@ export async function clearCapabilityOverride(
 ): Promise<void> {
   await loadCapability(input);
   // Both identities participate in override resolution for this provider/model.
-  const ids = new Set([identityKey(input), identityKey({ ...input, baseURL: undefined })]);
-  const keys = [...ids].flatMap((id) => [
-    prefix + id + ".user_override",
-    ...(options?.includeCapacity ? [prefix + id + ".capacity_override"] : []),
-  ]);
+  const ids = new Set([identityKey(input), identityKey(genericIdentity(input))]);
+  const capIds = options?.includeCapacity
+    ? new Set([capacityIdentityKey(input), capacityIdentityKey(genericCapacityIdentity(input))])
+    : new Set<string>();
+  const keys = [
+    ...[...ids].map((id) => prefix + id + ".user_override"),
+    ...[...capIds].map((id) => prefix + id + ".capacity_override"),
+  ];
   await prisma.appSetting.deleteMany({ where: { key: { in: keys } } });
   for (const id of ids) {
     cache.delete(id);
     loads.delete(id);
+  }
+  for (const capId of capIds) {
+    capacityCache.delete(capId);
+    capacityLoads.delete(capId);
   }
   await loadCapability(input);
 }
@@ -161,12 +211,14 @@ export async function saveCapacityOverride(
   const write = writes.catch(() => undefined).then(async () => {
     await loadCapability(input, { fresh: true });
     const exactId = identityKey(input);
-    const genericId = identityKey({ ...input, baseURL: undefined });
+    const genericId = identityKey(genericIdentity(input));
     const allIds = [...new Set([exactId, genericId])];
+    const exactCapId = capacityIdentityKey(input);
+    const genericCapId = capacityIdentityKey(genericCapacityIdentity(input));
     const now = new Date().toISOString();
 
-    // Update sparse capacity_override on exact identity
-    const existingExact = cache.get(exactId)?.capacity_override;
+    // Update sparse capacity_override on protocol-independent exact identity
+    const existingExact = capacityCache.get(exactCapId);
     const nextExact: Partial<ModelCapacityOverride> = {
       ...(existingExact?.maxContext !== undefined ? { maxContext: existingExact.maxContext } : {}),
       ...(existingExact?.maxOutputTokens !== undefined ? { maxOutputTokens: existingExact.maxOutputTokens } : {}),
@@ -180,12 +232,10 @@ export async function saveCapacityOverride(
       else nextExact.maxOutputTokens = patch.maxOutputTokens;
     }
 
-    const exactCapKey = prefix + exactId + ".capacity_override";
+    const exactCapKey = prefix + exactCapId + ".capacity_override";
     if (nextExact.maxContext === undefined && nextExact.maxOutputTokens === undefined) {
       await prisma.appSetting.deleteMany({ where: { key: exactCapKey } });
-      const currentEntry = { ...(cache.get(exactId) ?? {}) };
-      delete currentEntry.capacity_override;
-      cache.set(exactId, currentEntry);
+      capacityCache.set(exactCapId, undefined);
     } else {
       const parsed = capacityOverrideSchema.parse({ ...nextExact, updatedAt: now });
       await prisma.appSetting.upsert({
@@ -193,7 +243,7 @@ export async function saveCapacityOverride(
         create: { key: exactCapKey, value: JSON.stringify(parsed) },
         update: { value: JSON.stringify(parsed) },
       });
-      cache.set(exactId, { ...(cache.get(exactId) ?? {}), capacity_override: parsed });
+      capacityCache.set(exactCapId, parsed);
     }
 
     // When explicitly resetting a field to null, strip ONLY that field from generic capacity_override
@@ -203,17 +253,15 @@ export async function saveCapacityOverride(
     if (patch.maxOutputTokens === null) fieldsToClear.push("maxOutputTokens");
 
     if (fieldsToClear.length > 0) {
-      if (genericId !== exactId) {
-        const existingGeneric = cache.get(genericId)?.capacity_override;
+      if (genericCapId !== exactCapId) {
+        const existingGeneric = capacityCache.get(genericCapId);
         if (existingGeneric) {
           const nextGeneric: Partial<ModelCapacityOverride> = { ...existingGeneric };
           for (const field of fieldsToClear) delete nextGeneric[field];
-          const genericCapKey = prefix + genericId + ".capacity_override";
+          const genericCapKey = prefix + genericCapId + ".capacity_override";
           if (nextGeneric.maxContext === undefined && nextGeneric.maxOutputTokens === undefined) {
             await prisma.appSetting.deleteMany({ where: { key: genericCapKey } });
-            const entry = { ...(cache.get(genericId) ?? {}) };
-            delete entry.capacity_override;
-            cache.set(genericId, entry);
+            capacityCache.set(genericCapId, undefined);
           } else {
             const parsed = capacityOverrideSchema.parse({ ...nextGeneric, updatedAt: now });
             await prisma.appSetting.upsert({
@@ -221,7 +269,7 @@ export async function saveCapacityOverride(
               create: { key: genericCapKey, value: JSON.stringify(parsed) },
               update: { value: JSON.stringify(parsed) },
             });
-            cache.set(genericId, { ...(cache.get(genericId) ?? {}), capacity_override: parsed });
+            capacityCache.set(genericCapId, parsed);
           }
         }
       }
@@ -275,6 +323,8 @@ export async function recordFailedMode(input: ModelIdentity, mode: StructuredMod
 export function invalidateCapabilityCache(): void {
   cache.clear();
   loads.clear();
+  capacityCache.clear();
+  capacityLoads.clear();
 }
 
 export async function deleteCapabilityProfiles(start: string): Promise<void> {
@@ -285,6 +335,12 @@ export async function deleteCapabilityProfiles(start: string): Promise<void> {
     if (id.startsWith(start)) {
       cache.delete(id);
       loads.delete(id);
+    }
+  }
+  for (const capId of new Set([...capacityCache.keys(), ...capacityLoads.keys()])) {
+    if (capId.startsWith(start)) {
+      capacityCache.delete(capId);
+      capacityLoads.delete(capId);
     }
   }
 }

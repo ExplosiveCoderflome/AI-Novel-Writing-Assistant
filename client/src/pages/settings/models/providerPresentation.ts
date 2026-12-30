@@ -1,6 +1,8 @@
 import type { UiMessage } from "@ai-novel/shared/types/api";
+import { isLikelyAnthropicBaseUrl, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
+import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import type { testLLMConnection } from "../../../api/settings.ts";
-import { i18n, presentErrorMessage } from "../../../i18n/index.ts";
+import { i18n, localizeMessage, presentErrorMessage } from "../../../i18n/index.ts";
 import type modelManagement from "../../../i18n/locales/zh-CN/features/settingsPages/modelManagement.ts";
 
 type MessageKey = Exclude<keyof typeof modelManagement, "events">;
@@ -107,6 +109,29 @@ export function previewRequestMatches(
 type ProbeResponse = Awaited<ReturnType<typeof testLLMConnection>>;
 export type ProviderTestResult = { response: ProbeResponse } | { error: unknown } | null;
 
+export function inferSuggestedProtocolFromBaseUrl(baseURL: string): ProviderRequestProtocol | null {
+  return isLikelyAnthropicBaseUrl(baseURL) ? "anthropic" : null;
+}
+
+export function getRecommendedTestProtocol(result: ProviderTestResult): ProviderRequestProtocol | null {
+  if (!result || "error" in result) return null;
+  const data = result.response.data;
+  if (!data?.protocolMismatch || !data.recommendedProtocol) return null;
+  return data.recommendedProtocol;
+}
+
+export function hasProviderTestProtocolMismatch(result: ProviderTestResult): boolean {
+  return getRecommendedTestProtocol(result) !== null;
+}
+
+export function formatProviderProtocolLabel(protocol: ModelRouteRequestProtocol | null | undefined): string {
+  const t = i18n.getFixedT(null, "settingsPages");
+  if (protocol === "anthropic") return t("modelManagement.routePreflight.protocols.anthropic");
+  if (protocol === "openai_responses") return t("modelManagement.routePreflight.protocols.openai_responses");
+  if (protocol === "openai_compatible") return t("modelManagement.routePreflight.protocols.openai_compatible");
+  return t("modelManagement.routePreflight.protocols.auto");
+}
+
 export function isProviderTestFailure(result: ProviderTestResult): boolean {
   if (!result) return false;
   if ("error" in result) return true;
@@ -121,12 +146,12 @@ export function presentProviderTest(result: ProviderTestResult): string {
   if ("error" in result) {
     return result.error instanceof Error ? presentErrorMessage(result.error) : t("modelManagement.testFailed");
   }
-  const { plain, structured, latency } = result.response.data ?? {};
+  const { plain, structured, latency, protocolMismatch, testedProtocol, recommendedProtocol } = result.response.data ?? {};
   let chat: string = t("modelManagement.plainNotTested");
   if (plain) {
     chat = plain.ok
       ? t("routesChatConnectionPassed", { latency: plain.latency == null ? "" : t("routesMs", { latency: plain.latency }) })
-      : t("routesChatConnectionFailed", { error: plain.error ?? t("routesUnknownError") });
+      : t("routesChatConnectionFailed", { error: localizeMessage(plain.errorUiMessage ?? undefined, plain.error ?? t("routesUnknownError")) });
   }
   const details: string[] = [];
   if (!structured) {
@@ -138,11 +163,18 @@ export function presentProviderTest(result: ProviderTestResult): string {
   } else {
     details.push(t("modelManagement.structuredFailed"));
     if (structured.errorCategory) details.push(t("modelManagement.structuredCategory", { category: structured.errorCategory }));
-    if (structured.error) details.push(structured.error);
+    const structuredError = localizeMessage(structured.errorUiMessage ?? undefined, structured.error ?? "");
+    if (structuredError) details.push(structuredError);
   }
   const structuredSummary = details.join(" · ");
-  if (typeof latency === "number") {
-    return t("modelManagement.testSummary", { latency, plain: chat, structured: structuredSummary });
+  const summary = typeof latency === "number"
+    ? t("modelManagement.testSummary", { latency, plain: chat, structured: structuredSummary })
+    : t("modelManagement.testSummaryWithoutLatency", { plain: chat, structured: structuredSummary });
+  if (protocolMismatch && recommendedProtocol && testedProtocol) {
+    return `${summary} ${t("modelManagement.testProtocolMismatch", {
+      configured: formatProviderProtocolLabel(testedProtocol),
+      detected: formatProviderProtocolLabel(recommendedProtocol),
+    })}`;
   }
-  return t("modelManagement.testSummaryWithoutLatency", { plain: chat, structured: structuredSummary });
+  return summary;
 }

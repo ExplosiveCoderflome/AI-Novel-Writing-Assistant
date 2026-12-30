@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
+import { isLikelyAnthropicBaseUrl, MAX_MODEL_TOKEN_LIMIT, type LLMProvider, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 
 export const structuredModeSchema = z.enum(["json_schema", "json_object", "tool_calling", "prompt_only"]);
@@ -32,9 +32,30 @@ export type CapacityOverridePatch = z.infer<typeof capacityOverridePatchSchema>;
 export interface ModelIdentity { provider: LLMProvider; model?: string; baseURL?: string; requestProtocol?: ModelRouteRequestProtocol }
 export function modelId(model?: string): string { return (model ?? "").trim().toLowerCase().split("/").at(-1) ?? ""; }
 export function modelHost(baseURL?: string): string { return baseURL ? new URL(baseURL).host.toLowerCase() : ""; }
+export function normalizeCapabilityProtocol(
+  input: Pick<ModelIdentity, "provider" | "baseURL" | "requestProtocol">,
+): ProviderRequestProtocol {
+  if (input.requestProtocol === "anthropic") return "anthropic";
+  if (input.requestProtocol === "openai_responses") return "openai_responses";
+  if (input.requestProtocol === "openai_compatible") return "openai_compatible";
+  if (input.provider === "anthropic" || isLikelyAnthropicBaseUrl(input.baseURL)) return "anthropic";
+  return "openai_compatible";
+}
+export function defaultCapabilityProtocol(provider: LLMProvider): ProviderRequestProtocol {
+  return provider === "anthropic" ? "anthropic" : "openai_compatible";
+}
 export function providerIdentityPrefix(provider: string): string {
   return encodeURIComponent(JSON.stringify([provider]).slice(0, -1) + ",");
 }
-export function identityKey(input: ModelIdentity): string {
+export function capacityIdentityKey(
+  input: Pick<ModelIdentity, "provider" | "model" | "baseURL">,
+): string {
   return encodeURIComponent(JSON.stringify([input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL)]));
+}
+export function identityKey(input: ModelIdentity): string {
+  const protocol = normalizeCapabilityProtocol(input);
+  const parts = protocol === defaultCapabilityProtocol(input.provider)
+    ? [input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL)]
+    : [input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL), protocol];
+  return encodeURIComponent(JSON.stringify(parts));
 }

@@ -1,4 +1,5 @@
 import {
+  isLikelyAnthropicBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -82,13 +83,27 @@ export async function resolveEffectiveModelRoutePreflight(
       ? activeProviderKey.authMode
       : undefined);
 
-  const [providerDefaultProtocol, capability, useProviderDefaultSetting] = await Promise.all([
-    getProviderRequestProtocol(input.provider),
-    loadCapability({ provider: input.provider, model: input.model, baseURL: effectiveBaseUrl }, { fresh: true }),
+  const explicitBaseUrlOverride = Boolean(
+    input.baseURL && input.baseURL.trim() !== activeProviderKey?.baseURL?.trim(),
+  );
+  let providerDefaultProtocol = await getProviderRequestProtocol(input.provider, effectiveBaseUrl);
+  if (
+    explicitBaseUrlOverride
+    && isLikelyAnthropicBaseUrl(effectiveBaseUrl)
+    && !isLikelyAnthropicBaseUrl(activeProviderKey?.baseURL)
+  ) {
+    providerDefaultProtocol = "anthropic";
+  }
+  const effectiveProtocol = resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
+
+  const [capability, useProviderDefaultSetting] = await Promise.all([
+    loadCapability(
+      { provider: input.provider, model: input.model, baseURL: effectiveBaseUrl, requestProtocol: effectiveProtocol },
+      { fresh: true },
+    ),
     getUseProviderDefaultOutputLimit(),
   ]);
 
-  const effectiveProtocol = resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
   const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({
     demo: isDemoSandbox(),
     requestProtocol: effectiveProtocol,
@@ -102,6 +117,7 @@ export async function resolveEffectiveModelRoutePreflight(
     provider: input.provider,
     model: input.model,
     baseURL: effectiveBaseUrl,
+    requestProtocol: effectiveProtocol,
     requirements: {
       structuredOutput: requiresStructured,
       strictJsonSchema,
@@ -133,6 +149,7 @@ export async function resolveEffectiveModelRoutePreflight(
     provider: input.provider,
     model: input.model,
     baseURL: effectiveBaseUrl,
+    requestProtocol: effectiveProtocol,
   });
   if (
     !providerSetsLimit
@@ -253,8 +270,17 @@ export async function resolveConfiguredModelContextWindow(
   );
 
   try {
-    await loadCapability({ provider, model, baseURL: resolvedBaseURL }, { fresh: options?.fresh ?? true });
-    const override = storedCapacityOverride({ provider, model, baseURL: resolvedBaseURL });
+    const effectiveProtocol = await getProviderRequestProtocol(provider, resolvedBaseURL);
+    await loadCapability(
+      { provider, model, baseURL: resolvedBaseURL, requestProtocol: effectiveProtocol },
+      { fresh: options?.fresh ?? true },
+    );
+    const override = storedCapacityOverride({
+      provider,
+      model,
+      baseURL: resolvedBaseURL,
+      requestProtocol: effectiveProtocol,
+    });
     if (typeof override.maxContext === "number" && Number.isSafeInteger(override.maxContext) && override.maxContext > 0) {
       return override.maxContext;
     }

@@ -28,8 +28,11 @@ export function registerModelCompatibilityRoutes(router: Router): void {
       const provider = params.parse(req.params).provider;
       const requestedModel = querySchema.parse(req.query).model;
       const resolved = await resolveLLMClientOptions(provider, requestedModel ? { model: requestedModel } : {});
-      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL };
-      const profile = await loadCapability(identity, { fresh: true });
+      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol };
+      const loadedProfile = await loadCapability(identity, { fresh: true });
+      const profile = resolved.requestProtocol === "anthropic"
+        ? { ...loadedProfile, structuredModes: ["prompt_only" as const], failedModes: [] }
+        : loadedProfile;
       const capacity = resolveModelCapacitySummary(identity);
       res.json({
         success: true,
@@ -57,7 +60,7 @@ export function registerModelCompatibilityRoutes(router: Router): void {
         });
       }
       const resolved = await resolveLLMClientOptions(provider, { model: input.model, baseURL: input.baseURL });
-      await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL }, input.allowNetwork);
+      await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol }, input.allowNetwork);
       res.status(202).json({ success: true, data: { state: "running" } });
     } catch (error) { next(error); }
   });
@@ -66,7 +69,7 @@ export function registerModelCompatibilityRoutes(router: Router): void {
       const provider = params.parse(req.params).provider;
       const input = putBody.parse(req.body);
       const resolved = await resolveLLMClientOptions(provider, input.model ? { model: input.model } : {});
-      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL };
+      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL, requestProtocol: resolved.requestProtocol };
       if (input.autoProbe !== undefined) {
         await setAutoProbe(provider, input.autoProbe);
         if (input.autoProbe) await startProbe(identity, true);
@@ -76,7 +79,10 @@ export function registerModelCompatibilityRoutes(router: Router): void {
       if (input.capacityOverride !== undefined) {
         await saveCapacityOverride(identity, input.capacityOverride);
       }
-      const profile = await loadCapability(identity, { fresh: true });
+      const loadedProfile = await loadCapability(identity, { fresh: true });
+      const profile = resolved.requestProtocol === "anthropic"
+        ? { ...loadedProfile, structuredModes: ["prompt_only" as const], failedModes: [] }
+        : loadedProfile;
       const capacity = resolveModelCapacitySummary(identity);
       res.json({
         success: true,

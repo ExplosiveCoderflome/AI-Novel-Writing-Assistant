@@ -299,7 +299,7 @@ function buildBuiltInProviderStatus(
   const models = filterHiddenModels(fallbackModels, hiddenModels, currentModel);
   const currentImageModel = imageModel ?? getDefaultImageModel(provider) ?? null;
   const isConfigured = requiresApiKey ? Boolean(effectiveKey && currentModel) : Boolean(currentModel && currentBaseURL);
-  const requestProtocol = resolveEffectiveProviderProtocol(provider, savedRequestProtocol);
+  const requestProtocol = resolveEffectiveProviderProtocol(provider, savedRequestProtocol, currentBaseURL);
   const supportsReasoningEffort = supportsProviderReasoningEffort(provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel)
@@ -360,7 +360,7 @@ function buildCustomProviderStatus(item: {
     hiddenModels,
     currentModel,
   );
-  const requestProtocol = resolveEffectiveProviderProtocol(item.provider as LLMProvider, savedRequestProtocol);
+  const requestProtocol = resolveEffectiveProviderProtocol(item.provider as LLMProvider, savedRequestProtocol, currentBaseURL);
   const supportsReasoningEffort = supportsProviderReasoningEffort(item.provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel)
@@ -728,7 +728,7 @@ router.put(
         : undefined;
       const nextReasoningEnabled = body.reasoningEnabled ?? existingRecord?.reasoningEnabled ?? false;
       const [existingRequestProtocol, existingExplicitEffort] = await Promise.all([
-        getProviderRequestProtocol(provider),
+        getProviderRequestProtocol(provider, existingRecord?.baseURL),
         getProviderExplicitReasoningEffort(provider),
       ]);
       const isDeepSeekProvider = isDeepSeekThinkingModeProvider(
@@ -744,7 +744,7 @@ router.put(
           body.reasoningEffort !== undefined ? body.reasoningEffort : existingRecord?.reasoningEffort,
         )
         : nextExplicitEffort;
-      const nextRequestProtocol = resolveEffectiveProviderProtocol(provider, body.requestProtocol ?? existingRequestProtocol);
+      const nextRequestProtocol = resolveEffectiveProviderProtocol(provider, body.requestProtocol ?? existingRequestProtocol, nextBaseURL);
       const nextHiddenModels = body.hiddenModels ?? parseHiddenModels(existingRecord?.hiddenModels);
       const nextConcurrencyLimit = body.concurrencyLimit ?? normalizeProviderLimit(existingRecord?.concurrencyLimit);
       const nextRequestIntervalMs = body.requestIntervalMs ?? normalizeProviderLimit(existingRecord?.requestIntervalMs);
@@ -777,7 +777,7 @@ router.put(
       const change = classifyProviderChange({
         key: normalizeOptionalText(existingRecord?.key), model: normalizeOptionalText(existingRecord?.model),
         baseURL: normalizeOptionalText(existingRecord?.baseURL), authMode: normalizeProviderAuthMode(existingRecord?.authMode),
-        requestProtocol: resolveEffectiveProviderProtocol(provider, existingRequestProtocol),
+        requestProtocol: resolveEffectiveProviderProtocol(provider, existingRequestProtocol, existingRecord?.baseURL),
       }, { key: nextKey, model: nextModel, baseURL: nextBaseURL, authMode: nextAuthMode, requestProtocol: nextRequestProtocol },
       nextIsActive, body.refreshModels);
       const warnings: { key: string }[] = [];
@@ -988,7 +988,7 @@ router.post(
       const currentModel = normalizeOptionalText(keyConfig?.model)
         ?? getProviderEnvModel(provider)
         ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : "");
-      const requestProtocol = isBuiltInProvider(provider) ? undefined : await getProviderRequestProtocol(provider);
+      const requestProtocol = await getProviderRequestProtocol(provider, keyConfig?.baseURL);
       const catalog = await refreshProviderModels(
         provider,
         effectiveKey,

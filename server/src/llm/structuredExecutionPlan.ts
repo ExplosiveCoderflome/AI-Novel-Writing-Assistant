@@ -29,13 +29,15 @@ export function resolveStructuredTargetStrategyOrder<T>(input: {
   requestProtocol: ProviderRequestProtocol | ModelRouteRequestProtocol;
   preferredStrategy?: StructuredOutputStrategy | null;
 }): StructuredOutputStrategy[] {
+  if (input.requestProtocol === "anthropic") {
+    return ["prompt_json"];
+  }
   const sequence = structuredStrategySequence(input.profile, input.schema);
   const preferred = input.preferredStrategy ?? null;
   if (
     preferred
     && !schemaAllowsTopLevelArray(input.schema)
     && !input.profile.failedModes?.includes(preferred === "prompt_json" ? "prompt_only" : preferred)
-    && (input.requestProtocol !== "anthropic" || preferred === "prompt_json")
   ) {
     return [preferred, ...sequence.filter((strategy) => strategy !== preferred)];
   }

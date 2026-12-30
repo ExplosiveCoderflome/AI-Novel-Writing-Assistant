@@ -58,10 +58,27 @@ export function getModelOptions(providerConfigs: APIKeyStatus[], provider: strin
   return [...new Set([currentModel, ...models].filter(Boolean))];
 }
 
+export function resolveEffectiveRouteProtocol(
+  requestProtocol: ModelRouteRequestProtocol,
+  providerConfig?: Pick<APIKeyStatus, "provider" | "requestProtocol">,
+  provider?: string,
+): ModelRouteRequestProtocol {
+  if (requestProtocol !== "auto") {
+    return requestProtocol;
+  }
+  if (providerConfig?.requestProtocol) {
+    return providerConfig.requestProtocol;
+  }
+  return (providerConfig?.provider ?? provider) === "anthropic" ? "anthropic" : "auto";
+}
+
 export function getStructuredResponseFormatOptions(
   requestProtocol: ModelRouteRequestProtocol,
+  providerConfig?: Pick<APIKeyStatus, "provider" | "requestProtocol">,
+  provider?: string,
 ): ModelRouteStructuredResponseFormat[] {
-  return requestProtocol === "anthropic"
+  const effectiveProtocol = resolveEffectiveRouteProtocol(requestProtocol, providerConfig, provider);
+  return effectiveProtocol === "anthropic"
     ? ["prompt_json"]
     : ["auto", "json_schema", "json_object", "tool_calling", "prompt_json"];
 }

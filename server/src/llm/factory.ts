@@ -6,6 +6,7 @@ import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/ll
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import {
   DEFAULT_MODEL_OUTPUT_TOKENS,
+  isLikelyAnthropicBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -236,7 +237,7 @@ export async function loadProviderApiKeys(): Promise<void> {
     for (const item of keys) {
       providerSecrets.set(item.provider as LLMProvider, toProviderSecret({
         ...item,
-        requestProtocol: protocols.get(item.provider) ?? resolveDefaultProviderProtocol(item.provider as LLMProvider),
+        requestProtocol: protocols.get(item.provider) ?? resolveDefaultProviderProtocol(item.provider as LLMProvider, item.baseURL),
         reasoningEffort: resolvePersistedProviderReasoningEffort({
           provider: item.provider as LLMProvider,
           baseURL: item.baseURL,
@@ -289,15 +290,15 @@ export async function refreshRuntimeProviderSettings(): Promise<void> {
 }
 
 export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
-  const [secret, requestProtocol, explicitReasoningEffort] = await Promise.all([
-    secretStore.getProvider(provider),
-    getProviderRequestProtocol(provider),
-    getProviderExplicitReasoningEffort(provider),
-  ]);
+  const secret = await secretStore.getProvider(provider);
   if (!secret || !secret.isActive) {
     providerSecrets.delete(provider);
     return;
   }
+  const [requestProtocol, explicitReasoningEffort] = await Promise.all([
+    getProviderRequestProtocol(provider, secret.baseURL),
+    getProviderExplicitReasoningEffort(provider),
+  ]);
   providerSecrets.set(provider, toProviderSecret({
     ...secret,
     requestProtocol,
@@ -317,17 +318,17 @@ async function resolveProviderSecret(provider: LLMProvider, options?: { fresh?: 
     return cached;
   }
   try {
-    const [secret, requestProtocol, explicitReasoningEffort] = await Promise.all([
-      secretStore.getProvider(provider),
-      getProviderRequestProtocol(provider),
-      getProviderExplicitReasoningEffort(provider),
-    ]);
+    const secret = await secretStore.getProvider(provider);
     if (!secret || !secret.isActive) {
       if (!pinnedProviderSecrets.has(provider)) {
         providerSecrets.delete(provider);
       }
       return undefined;
     }
+    const [requestProtocol, explicitReasoningEffort] = await Promise.all([
+      getProviderRequestProtocol(provider, secret.baseURL),
+      getProviderExplicitReasoningEffort(provider),
+    ]);
     const value = toProviderSecret({
       ...secret,
       requestProtocol,
@@ -460,16 +461,16 @@ export async function resolveLLMClientOptions(
   }
   const capabilityProvider = demo ? resolveDemoCapabilityProvider(capabilityBaseURL, resolvedProvider) : resolvedProvider;
 
-  const capability = await loadCapability(
-    { provider: capabilityProvider, model, baseURL: capabilityBaseURL },
-    { fresh: options.fresh },
-  );
-  const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
-  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
-  const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
-  const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
-  const providerDefaultProtocol: ProviderRequestProtocol = dbSecret?.requestProtocol
-    ?? (demo ? "openai_compatible" : await getProviderRequestProtocol(resolvedProvider));
+  const explicitBaseUrlOverride = Boolean(options.baseURL && options.baseURL.trim() !== dbSecret?.baseURL?.trim());
+  let providerDefaultProtocol: ProviderRequestProtocol = dbSecret?.requestProtocol
+    ?? (demo ? "openai_compatible" : await getProviderRequestProtocol(resolvedProvider, baseURL));
+  if (
+    explicitBaseUrlOverride
+    && isLikelyAnthropicBaseUrl(baseURL)
+    && !isLikelyAnthropicBaseUrl(dbSecret?.baseURL)
+  ) {
+    providerDefaultProtocol = "anthropic";
+  }
   const requestProtocol: ProviderRequestProtocol =
     options.requestProtocol === "anthropic"
       ? "anthropic"
@@ -478,6 +479,15 @@ export async function resolveLLMClientOptions(
         : options.requestProtocol === "openai_compatible"
           ? "openai_compatible"
           : providerDefaultProtocol;
+
+  const capability = await loadCapability(
+    { provider: capabilityProvider, model, baseURL: capabilityBaseURL, requestProtocol },
+    { fresh: options.fresh },
+  );
+  const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
+  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
+  const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
+  const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
   const structuredStrategy = options.structuredStrategy;
   const executionMode = options.executionMode ?? "plain";
   const structuredProfile = executionMode === "structured"

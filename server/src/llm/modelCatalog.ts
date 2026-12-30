@@ -17,6 +17,7 @@ interface GetProviderModelsOptions {
   apiKey?: string;
   baseURL?: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
   forceRefresh?: boolean;
   isolated?: boolean;
   allowAnonymous?: boolean;
@@ -207,18 +208,23 @@ export function buildProviderModelHeaders(
   provider: LLMProvider,
   apiKey?: string,
   authMode: ProviderAuthMode = "bearer",
+  protocol?: ProviderRequestProtocol,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
 
-  if (!apiKey) {
+  if (provider === "anthropic" || protocol === "anthropic") {
+    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+  }
+
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
     return headers;
   }
 
   if (provider === "anthropic") {
-    headers["x-api-key"] = apiKey;
-    headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
+    headers["x-api-key"] = trimmedKey;
     return headers;
   }
 
@@ -227,11 +233,11 @@ export function buildProviderModelHeaders(
   }
 
   if (!isBuiltInProvider(provider) && authMode === "x-api-key") {
-    headers["x-api-key"] = apiKey;
+    headers["x-api-key"] = trimmedKey;
     return headers;
   }
 
-  headers.Authorization = `Bearer ${apiKey}`;
+  headers.Authorization = `Bearer ${trimmedKey}`;
   return headers;
 }
 
@@ -280,6 +286,7 @@ async function fetchProviderModels(
   apiKey?: string,
   customBaseURL?: string,
   authMode?: ProviderAuthMode,
+  protocol?: ProviderRequestProtocol,
 ): Promise<string[]> {
   const baseURL = resolveProviderBaseUrl(provider, customBaseURL, customBaseURL);
   if (!baseURL) {
@@ -291,7 +298,7 @@ async function fetchProviderModels(
 
   const payload = await fetchJson(resolveModelsEndpoint(baseURL), {
     method: "GET",
-    headers: buildProviderModelHeaders(provider, apiKey, authMode),
+    headers: buildProviderModelHeaders(provider, apiKey, authMode, protocol),
   });
 
   const models = uniqueModels(parseModelIds(payload));
@@ -321,7 +328,7 @@ export async function getProviderModels(
   }
 
   try {
-    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode);
+    const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode, options.requestProtocol);
     if (options.isolated) return models;
     return models.length > 0 ? setCachedModels(provider, models, options.baseURL) : fallback;
   } catch {
@@ -379,7 +386,7 @@ export async function refreshProviderModels(
     });
   }
   const attempt = async (resolvedBaseURL: string) => {
-    const models = await fetchProviderModels(provider, apiKey?.trim(), resolvedBaseURL, authMode);
+    const models = await fetchProviderModels(provider, apiKey?.trim(), resolvedBaseURL, authMode, protocol);
     return { models: setCachedModels(provider, models, resolvedBaseURL), resolvedBaseURL };
   };
 
