@@ -232,9 +232,39 @@ fn run_monitored_process(
     ProcOutcome { status, exit_code, stdout, stderr, error }
 }
 
+/// Prevent `git` from walking upward out of isolated/ro/custom mission dirs into the live repo.
+fn git_ceiling_for_non_worktree(workdir: &Path, workspace_mode: &str) -> Option<String> {
+    if workspace_mode == "worktree" {
+        return None;
+    }
+    let mut dirs = Vec::new();
+    if let Some(p1) = workdir.parent() {
+        dirs.push(p1.to_string_lossy().into_owned());
+        if let Some(p2) = p1.parent() {
+            dirs.push(p2.to_string_lossy().into_owned());
+        }
+    }
+    if dirs.is_empty() {
+        None
+    } else {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        Some(dirs.join(sep))
+    }
+}
+
+/// Least-privilege default Hermes toolsets by workspace mode.
+fn default_hermes_toolsets(workspace_mode: &str) -> &'static str {
+    match workspace_mode {
+        "ro" => "file",
+        "isolated" => "file,web",
+        _ => "file,terminal",
+    }
+}
+
 pub fn run_hermes_worker(
     prompt: &str,
     workdir: &Path,
+    workspace_mode: &str,
     max_turns: i64,
     timeout_secs: i64,
     cancel_flag: &AtomicBool,
@@ -276,8 +306,11 @@ pub fn run_hermes_worker(
     crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
-        .envs(safe_worker_env())
-        .args(["chat", "--cli", "--ignore-rules", "--ignore-user-config"]);
+        .envs(safe_worker_env());
+    if let Some(ceiling) = git_ceiling_for_non_worktree(workdir, workspace_mode) {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
+    cmd.args(["chat", "--cli", "--ignore-rules", "--ignore-user-config"]);
     if hermes_provider.eq_ignore_ascii_case("custom") {
         cmd.args(["--provider", "custom", "--base-url", &ollama_v1, "--api-key", "ollama"]);
     } else {
@@ -286,9 +319,10 @@ pub fn run_hermes_worker(
     if !hermes_model.eq_ignore_ascii_case("default") {
         cmd.arg("-m").arg(&hermes_model);
     }
-    if let Some(ref ts) = hermes_toolsets {
-        cmd.arg("-t").arg(ts);
-    }
+    let toolsets = hermes_toolsets
+        .as_deref()
+        .unwrap_or_else(|| default_hermes_toolsets(workspace_mode));
+    cmd.arg("-t").arg(toolsets);
     let qpath = env::temp_dir().join(format!("ga-hermes-q-{}.txt", uuid::Uuid::new_v4()));
     let qpath_ok = std::fs::write(&qpath, prompt.as_bytes()).is_ok();
     let qfile_arg = if qpath_ok {
@@ -381,6 +415,7 @@ pub fn run_agy_worker(
     prompt: &str,
     workdir: &Path,
     extra_read_dir: Option<&Path>,
+    workspace_mode: &str,
     timeout_secs: i64,
     cancel_flag: &AtomicBool,
     halted_flag: &AtomicBool,
@@ -398,8 +433,11 @@ pub fn run_agy_worker(
     crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
         .env_clear()
-        .envs(safe_worker_env())
-        .arg("--disable-slash-commands")
+        .envs(safe_worker_env());
+    if let Some(ceiling) = git_ceiling_for_non_worktree(workdir, workspace_mode) {
+        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    }
+    cmd.arg("--disable-slash-commands")
         .arg("--output-format")
         .arg("json")
         .arg("--effort")
@@ -508,5 +546,19 @@ mod tests {
         assert_eq!(strip_ansi(raw), "│ +hermes_ok_v17 \nhello_hermes.txt written.");
         let osc = "\x1b]0;Window Title\x07\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\";
         assert_eq!(strip_ansi(osc), "link");
+    }
+
+    #[test]
+    fn enforces_toolset_and_git_ceiling_boundaries() {
+        assert_eq!(default_hermes_toolsets("ro"), "file");
+        assert_eq!(default_hermes_toolsets("isolated"), "file,web");
+        assert_eq!(default_hermes_toolsets("worktree"), "file,terminal");
+        assert_eq!(default_hermes_toolsets("custom"), "file,terminal");
+
+        let wd = Path::new(r"C:\repo\.ga-data\missions\msn-123\workspace");
+        assert_eq!(git_ceiling_for_non_worktree(wd, "worktree"), None);
+        let ceiling = git_ceiling_for_non_worktree(wd, "ro").expect("ro ceiling");
+        assert!(ceiling.contains("msn-123"));
+        assert!(ceiling.contains("missions"));
     }
 }

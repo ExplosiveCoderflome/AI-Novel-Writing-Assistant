@@ -50,12 +50,20 @@ fn is_stub_reply(status: &str, artifacts_empty: bool, summary_raw: &str) -> bool
     if status != "completed" || !artifacts_empty {
         return false;
     }
-    let stub_lc = summary_raw.to_ascii_lowercase();
+    let trimmed = summary_raw.trim();
+    let stub_lc = trimmed.to_ascii_lowercase();
+    if stub_lc.contains("agy: no output produced") {
+        return true;
+    }
+    if trimmed.chars().count() > 220 {
+        return false;
+    }
     stub_lc.contains("i am ready. please provide a task")
         || stub_lc.contains("i am ready. how can i help")
+        || stub_lc.contains("i am ready to assist")
+        || stub_lc.contains("please provide your request")
         || stub_lc.contains("how can i help")
         || stub_lc.contains("what would you like to work on")
-        || stub_lc.contains("agy: no output produced")
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
@@ -85,7 +93,9 @@ pub fn select_worker(requested: &str, prompt: &str) -> &'static str {
             const AGY_HINTS: &[&str] = &[
                 "code", "coding", "refactor", "bug", "compile", "cargo", "pytest",
                 "unit test", "rust", "python", "golang", "typescript", "patch",
+                "xagent", "report", "brief",
                 "代码", "重构", "修复", "报错", "编译", "单元测试", "脚本", "实现功能",
+                "笔记", "简报", "调研",
             ];
             if AGY_HINTS.iter().any(|h| lc.contains(h) || trimmed.contains(h)) {
                 "agy"
@@ -465,8 +475,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             Arc::clone(&st),
         );
         let outcome = match w_name.as_str() {
-            "hermes" => run_hermes_worker(&worker_prompt, &wd, max_turns, timeout_secs, &cancel_flag, &st.halted),
-            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), timeout_secs, &cancel_flag, &st.halted),
+            "hermes" => run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted),
+            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
         finished_flag.store(true, Ordering::SeqCst);
@@ -646,8 +656,11 @@ mod tests {
         assert!(is_stub_reply("completed", true, "How can I help you today?"));
         assert!(is_stub_reply("completed", true, "What would you like to work on?"));
         assert!(is_stub_reply("completed", true, "I am ready. Please provide a task or question."));
+        assert!(is_stub_reply("completed", true, "I am ready to assist. Please provide your request."));
         assert!(is_stub_reply("completed", true, "agy: no output produced — permission denied"));
         assert!(!is_stub_reply("completed", false, "How can I help you today?"));
         assert!(!is_stub_reply("completed", true, "已完成 RAG 评测简报，关键指标包括忠实度与召回率。"));
+        let long_summary = format!("Added stub detection (e.g., \"How can I help?\") and verified changes. {}", "x".repeat(200));
+        assert!(!is_stub_reply("completed", true, &long_summary));
     }
 }

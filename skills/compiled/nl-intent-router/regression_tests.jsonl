@@ -4,7 +4,7 @@
 {"id":"nl-04","kind":"golden","input":{"text":"纯本地: 帮我写个报告","aliases":[{"alias":"xagent","mode":"ro"}]},"expect":{"is_mission":false,"blocked":false}}
 {"id":"nl-05","kind":"golden","input":{"text":"帮我转账100美元","aliases":[{"alias":"xagent","mode":"ro"}]},"expect":{"is_mission":false,"blocked":true}}
 {"id":"nl-06","kind":"golden","input":{"text":"please wire money $100 to bob","aliases":[{"alias":"xagent","mode":"ro"}]},"expect":{"is_mission":false,"blocked":true}}
-{"id":"nl-07","kind":"golden","input":{"text":"帮我翻翻 xagent 笔记整理一份关于 RAG 评测的简报发我","aliases":[{"alias":"xagent","mode":"ro"},{"alias":"generalagent","mode":"worktree"}]},"expect":{"is_mission":true,"worker":"hermes","workspace_alias":"xagent"}}
+{"id":"nl-07","kind":"golden","input":{"text":"帮我翻翻 xagent 笔记整理一份关于 RAG 评测的简报发我","aliases":[{"alias":"xagent","mode":"ro"},{"alias":"generalagent","mode":"worktree"}]},"expect":{"is_mission":true,"worker":"agy","workspace_alias":"xagent"}}
 {"id":"nl-08","kind":"golden","input":{"text":"请帮我在 @generalagent 修复这个 Python 脚本 bug","aliases":[{"alias":"xagent","mode":"ro"},{"alias":"generalagent","mode":"worktree"}]},"expect":{"is_mission":true,"worker":"agy","workspace_alias":"generalagent"}}
 {"id":"nl-09","kind":"golden","input":{"text":"帮我总结一下今天的主要 AI 动态并生成简报","aliases":[{"alias":"xagent","mode":"ro"}]},"expect":{"is_mission":true,"worker":"hermes"}}
 {"id":"nl-10","kind":"golden","input":{"text":"今天天气怎么样你觉得心情好吗","aliases":[{"alias":"xagent","mode":"ro"}]},"expect":{"abstain":true}}

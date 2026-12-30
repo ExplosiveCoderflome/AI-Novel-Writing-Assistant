@@ -55,7 +55,7 @@ def classify(payload):
     has_action = any(lc.startswith(p) or text.startswith(p) for p in ACTION_PREFIXES)
 
     if matched_alias and (has_research or has_code):
-        worker = "agy" if has_code else "hermes"
+        worker = "agy"
         mode = alias_map.get(matched_alias, "ro")
         return {
             "is_mission": True,
