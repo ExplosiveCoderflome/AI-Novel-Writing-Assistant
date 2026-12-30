@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.1.0",
+  "version": "v2.2.0",
   "updated_at": "2026-12-30",
   "categories": [
     {
@@ -627,12 +627,12 @@
       "category": "knowledge",
       "status": "active",
       "since": "v1.1",
-      "name": "Daily Owner Brief & Read-Only Social Sync",
-      "name_zh": "每日只读简报与注入隔离",
-      "summary": "Generates a concise daily brief from read-only observers (bg-feeds/RSS) while purifying untrusted text and quarantining prompt-injection attempts into quarantine_observations.jsonl.",
-      "summary_zh": "只读汇总外部动态生成每日简报；遇到疑似恶意诱导 AI 的外部文本会自动隔离，不污染你的简报。",
-      "how_to_use": "Send /brief for the latest digest or /social to poll feeds right now. Quarantined items are viewable via GET /quarantine.",
-      "how_to_use_zh": "Telegram 发 /brief 看最新简报；发 /social 立刻拉取一次只读动态。",
+      "name": "Daily Morning Briefing & Safe Auto-Draft",
+      "name_zh": "每日重点早报与邮件预起草",
+      "summary": "Delivers a daily morning briefing combining triaged urgent/billing emails (with idempotent draft-only replies, never sent), Top 5 curated xagent intel highlights, security/brain status, and a full clickable Markdown attachment.",
+      "summary_zh": "每日推送「今日重点早报」：汇总需处理/云账单邮件（自动预起草回复存草稿箱，绝不发送）、xagent Top 5 高分知识与安全/大脑状态，并附带链接完整 Markdown 版。",
+      "how_to_use": "Runs daily via daily-owner-brief outside quiet hours; send /brief for observer digest or trigger via POST /autonomy/trigger.",
+      "how_to_use_zh": "由 daily-owner-brief 每日自动推送（免打扰时段延后），也可在 Telegram 发 /brief 查看最新汇总。",
       "triggers": [
         "/brief",
         "/social",
