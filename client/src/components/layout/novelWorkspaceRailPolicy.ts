@@ -1,3 +1,8 @@
+export function resolveNovelEditTarget(detail?: { narrativeForm?: string | null } | null) {
+  if (!detail) return "unavailable";
+  return detail.narrativeForm === "short_story" ? "story" : "editor";
+}
+
 export function shouldMountNovelWorkspaceRail(input: {
   hasWorkspaceRoute: boolean;
   isEditRoute: boolean;
@@ -7,13 +12,8 @@ export function shouldMountNovelWorkspaceRail(input: {
   if (!input.hasWorkspaceRoute) {
     return false;
   }
-  if (input.narrativeForm === "short_story") {
-    return false;
-  }
-  if (input.isEditRoute && !input.isDetailResolved) {
-    return false;
-  }
-  return true;
+  if (!input.isEditRoute) return input.narrativeForm !== "short_story";
+  return resolveNovelEditTarget(input.isDetailResolved ? input : null) === "editor";
 }
 
 export function shouldQueryLongFormWorkspaceRailData(input: {
@@ -21,5 +21,5 @@ export function shouldQueryLongFormWorkspaceRailData(input: {
   isDetailResolved: boolean;
   narrativeForm?: string | null;
 }): boolean {
-  return Boolean(input.novelId) && input.isDetailResolved && input.narrativeForm !== "short_story";
+  return Boolean(input.novelId) && resolveNovelEditTarget(input.isDetailResolved ? input : null) === "editor";
 }

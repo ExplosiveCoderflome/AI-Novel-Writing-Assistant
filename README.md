@@ -51,7 +51,7 @@
 
 #### 修复
 
-- 修复短篇作品经直接编辑链接、预览页或创作中枢进入时，误触发长篇导演请求并残留「导演版本选择适用于长篇小说」报错与诊断引导的问题；现在会直接进入短篇工作台且不再产生误报错。
+- 从编辑链接、预览页或创作中枢打开短篇时，会直接进入短篇工作台。作品信息加载失败时可以重试，不会误进长篇编辑器或弹出导演报错。
 - 修复接口收到格式不合法的 JSON 请求体时被误报为模型服务参数错误（502）并记入异常诊断的问题；现在会明确返回 400 格式错误并提供对应中英文提示。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  resolveNovelEditTarget,
   shouldMountNovelWorkspaceRail,
   shouldQueryLongFormWorkspaceRailData,
 } from "../src/components/layout/novelWorkspaceRailPolicy.ts";
@@ -16,6 +17,14 @@ const clientSrcDir = path.resolve(__dirname, "../src");
 function readClientSrc(relativePath) {
   return fs.readFileSync(path.join(clientSrcDir, relativePath), "utf8");
 }
+
+test("a failed or empty detail request cannot open the long-form editor (#750)", () => {
+  assert.equal(resolveNovelEditTarget(undefined), "unavailable");
+  assert.equal(resolveNovelEditTarget(null), "unavailable");
+  assert.equal(resolveNovelEditTarget({ narrativeForm: "short_story" }), "story");
+  assert.equal(resolveNovelEditTarget({ narrativeForm: "long_novel" }), "editor");
+  assert.equal(resolveNovelEditTarget({ narrativeForm: null }), "editor");
+});
 
 test("workspace rail policy holds mounting on /edit until detail confirms a long-form novel (#750)", () => {
   // Fresh /novels/:id/edit load while novel detail is still pending: do not mount rail yet.
@@ -139,6 +148,8 @@ test("AppLayout, NarrativeFormNovelEditRoute, NovelWorkspaceRail, and desktop li
   assert.match(appLayout, /queryKeys\.novels\.detail\(editNovelId\)/);
   assert.match(appLayout, /shouldMountNovelWorkspaceRail/);
   assert.match(editRoute, /queryKeys\.novels\.detail\(novelId\)/);
+  assert.match(editRoute, /resolveNovelEditTarget\(query\.data\?\.data\)/);
+  assert.match(editRoute, /target === "unavailable"[\s\S]*query\.refetch\(\)[\s\S]*return <NovelEdit/);
   assert.doesNotMatch(editRoute, /narrative-form-route/);
 
   // NovelWorkspaceRail guards long-form queries (including auto-director & book-automation).

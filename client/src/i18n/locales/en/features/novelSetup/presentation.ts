@@ -10,6 +10,7 @@ export default {
   "createAndOpen": "Create and open project",
   "taskSaveFailed": "Could not save the book setup task. Try again.",
   "openingWork": "Opening your work…",
+  "openWorkFailed": "Couldn’t load your work. Please try again.",
   "compareWithReview": "Compare these directions. “Choose and prepare automatically” completes cast, world, volume, and chapter planning automatically without drafting prose yet, then stops in the director workspace for you to pick which chapters to write. “Choose and confirm each stage” pauses at key checkpoints such as cast and volume plans for your approval.",
   "compareDirections": "Compare the story directions. Once you choose one, AI will prepare the characters, world, volumes, and chapters.",
   "couldNotPrepareTheReferenceWritingStyle": "Could not prepare the reference writing style.",
