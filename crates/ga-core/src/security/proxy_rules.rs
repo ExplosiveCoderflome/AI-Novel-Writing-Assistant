@@ -227,7 +227,12 @@ pub fn check_outbound_body_dlp(
                 return Err(format!("outbound header '{k}' DLP blocked bound raw secret"));
             }
         }
-        if !v.contains(PLACEHOLDER_PREFIX) && !scan_deterministic_secret_spans(v).is_empty() {
+        // Hop-by-hop `Host` carries the local proxy loopback address (`127.0.0.1:18793`)
+        // and is stripped before forwarding; still enforce bound raw-secret checks above.
+        if !k.eq_ignore_ascii_case("host")
+            && !v.contains(PLACEHOLDER_PREFIX)
+            && !scan_deterministic_secret_spans(v).is_empty()
+        {
             return Err(format!("outbound header '{k}' DLP blocked raw secret/PII span"));
         }
     }
