@@ -3,7 +3,7 @@ import { formatNumber } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { createUiMessageError, presentErrorMessage } from "@/i18n";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Settings2, Sparkles } from "lucide-react";
@@ -24,9 +24,13 @@ import TitleSuggestionList from "./TitleSuggestionList";
 interface TitleFactoryPanelProps {
   genreTree: GenreTreeNode[];
   novels: NovelListResponse["items"];
+  libraryPanel?: ReactNode;
+  libraryCount?: number | null;
+  externalReference?: { title: string; nonce: number } | null;
 }
 
 type FactoryMode = "novel" | "brief" | "adapt";
+type RightPaneView = "library" | "candidates";
 
 const MODE_COPY: Record<FactoryMode, { title: string; description: string }> = {
   novel: {
@@ -50,7 +54,13 @@ function sortSuggestions<T extends { clickRate: number }>(items: T[]): T[] {
   return [...items].sort((left, right) => right.clickRate - left.clickRate);
 }
 
-export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPanelProps) {
+export default function TitleFactoryPanel({
+  genreTree,
+  novels,
+  libraryPanel,
+  libraryCount = null,
+  externalReference = null,
+}: TitleFactoryPanelProps) {
   const { t } = useUiTranslation("titles");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
@@ -67,6 +77,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
   const [rename, setRename] = useState<{ id: string; previous: string; title: string } | null>(null);
   const scope = JSON.stringify([mode, mode === "novel" ? selectedNovelId : null]);
   const [showModelSettings, setShowModelSettings] = useState(false);
+  const [rightView, setRightView] = useState<RightPaneView>(libraryPanel ? "library" : "candidates");
 
   const selectedNovel = useMemo(
     () => novels.find((item) => item.id === selectedNovelId) ?? null,
@@ -119,14 +130,26 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
     },
   });
 
+  useEffect(() => {
+    if (!externalReference) return;
+    generateMutation.reset();
+    setSelectedTitle("");
+    setMode("adapt");
+    setReferenceTitle(externalReference.title);
+  }, [externalReference]);
+
   // Per-request callbacks detach on reset, including when switching away and back.
-  const handleGenerate = () => generateMutation.mutate(undefined, {
-    onSuccess: ({ scope: requestScope, rows: next }) => {
-      if (requestScope !== scope) return;
-      setSelectedTitle(next[0]?.title ?? "");
-      toast.success(uiI18n.t("presentation.generatedCount", { ns: "titles", count: next.length, quantity: formatNumber(next.length) }));
-    },
-  });
+  const handleGenerate = () => {
+    setRightView("candidates");
+    generateMutation.mutate(undefined, {
+      onSuccess: ({ scope: requestScope, rows: next }) => {
+        if (requestScope !== scope) return;
+        setSelectedTitle(next[0]?.title ?? "");
+        setRightView("candidates");
+        toast.success(uiI18n.t("presentation.generatedCount", { ns: "titles", count: next.length, quantity: formatNumber(next.length) }));
+      },
+    });
+  };
 
   // A response arriving after a switch must never be adopted for another book.
   const suggestions = generateMutation.data?.scope === scope ? generateMutation.data.rows : [];
@@ -170,6 +193,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
   };
 
   const modeCopy = MODE_COPY[mode];
+  const showingLibrary = Boolean(libraryPanel) && rightView === "library";
 
   const setupPane = (
     <Tabs
@@ -180,6 +204,9 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
         setMode(value as FactoryMode);
         setTitleStyle("");
         setTitleAvoid("");
+        if (libraryPanel) {
+          setRightView("library");
+        }
       }}
       className="flex flex-col rounded-lg bg-muted/[0.28] p-4 sm:p-5"
     >
@@ -213,6 +240,9 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
               setSelectedNovelId(event.target.value);
               setTitleStyle("");
               setTitleAvoid("");
+              if (libraryPanel) {
+                setRightView("library");
+              }
             }}
           >
             <option value="">{uiI18n.t("chooseAProject", { ns: "titles" })}</option>
@@ -390,26 +420,77 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
 
   const resultsPane = (
     <section className="flex min-w-0 flex-col space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-3">
-        <h2 className="text-base font-semibold text-foreground">{uiI18n.t("titleCandidates", { ns: "titles" })}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
+        {libraryPanel ? (
+          <div role="tablist" aria-label={t("titleWorkshop")} className="flex items-center gap-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showingLibrary}
+              onClick={() => setRightView("library")}
+              className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${
+                showingLibrary
+                  ? "bg-muted/70 font-semibold text-foreground"
+                  : "font-medium text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+              }`}
+            >
+              <span>{t("titleLibrary")}</span>
+              {typeof libraryCount === "number" ? (
+                <span className="rounded bg-background/80 px-1.5 py-0.5 text-xs font-normal tabular-nums text-muted-foreground">
+                  {formatNumber(libraryCount)}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!showingLibrary}
+              onClick={() => setRightView("candidates")}
+              className={`relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors ${
+                !showingLibrary
+                  ? "bg-muted/70 font-semibold text-foreground"
+                  : "font-medium text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+              }`}
+            >
+              <span>{t("currentCandidates")}</span>
+              {suggestions.length > 0 ? (
+                <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs font-medium tabular-nums text-primary">
+                  {formatNumber(suggestions.length)}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        ) : (
+          <h2 className="text-base font-semibold text-foreground">{uiI18n.t("titleCandidates", { ns: "titles" })}</h2>
+        )}
+
         <div className="text-xs text-muted-foreground">
-          {suggestions.length > 0
-            ? uiI18n.t("presentation.candidateCount", { ns: "titles", count: suggestions.length, quantity: formatNumber(suggestions.length) })
-            : uiI18n.t("generatedResultsWillAppearHere", { ns: "titles" })}
+          {showingLibrary ? null : generateMutation.isPending ? (
+            t("generatingCandidatesHint")
+          ) : suggestions.length > 0 ? (
+            uiI18n.t("presentation.candidateCount", { ns: "titles", count: suggestions.length, quantity: formatNumber(suggestions.length) })
+          ) : (
+            uiI18n.t("generatedResultsWillAppearHere", { ns: "titles" })
+          )}
         </div>
       </div>
-      <TitleSuggestionList
-        layout="grid"
-        suggestions={suggestions}
-        selectedTitle={selectedTitle}
-        primaryActionLabel={mode === "novel" ? t("applyTitle") : t("presentation.copyTitle")}
-        primaryActionKind={mode === "novel" ? "custom" : "copy"}
-        onPrimaryAction={handlePrimaryAction}
-        onCopy={handleCopy}
-        onSave={(suggestion) => saveMutation.mutate(suggestion)}
-        savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
-        emptyMessage={uiI18n.t("presentation.readyToGenerate", { ns: "titles", mode: modeCopy.title })}
-      />
+
+      {showingLibrary ? (
+        libraryPanel
+      ) : (
+        <TitleSuggestionList
+          layout="grid"
+          suggestions={suggestions}
+          selectedTitle={selectedTitle}
+          primaryActionLabel={mode === "novel" ? t("applyTitle") : t("presentation.copyTitle")}
+          primaryActionKind={mode === "novel" ? "custom" : "copy"}
+          onPrimaryAction={handlePrimaryAction}
+          onCopy={handleCopy}
+          onSave={(suggestion) => saveMutation.mutate(suggestion)}
+          savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
+          emptyMessage={uiI18n.t("presentation.readyToGenerate", { ns: "titles", mode: modeCopy.title })}
+        />
+      )}
     </section>
   );
 

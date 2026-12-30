@@ -3,7 +3,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bookmark, Check, Copy, Trash2 } from "lucide-react";
+import { Bookmark, Check, Copy, Sparkles, Trash2 } from "lucide-react";
 import { buildTitleLibraryListKey, deleteTitleLibraryEntry, listTitleLibrary, markTitleLibraryUsed } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
 import { AssetLibraryEmptyState } from "@/components/assetLibrary";
@@ -15,11 +15,17 @@ import { truncateText } from "../titleStudio.shared";
 
 interface TitleLibraryPanelProps {
   genreOptions: Array<{ id: string; label: string; path: string }>;
+  onTotalChange?: (total: number) => void;
+  onUseAsReference?: (title: string) => void;
 }
 
 const selectTriggerClassName = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelProps) {
+export default function TitleLibraryPanel({
+  genreOptions,
+  onTotalChange,
+  onUseAsReference,
+}: TitleLibraryPanelProps) {
   useUiTranslation("titles");
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -48,6 +54,15 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
     queryFn: () => listTitleLibrary(listParams),
   });
 
+  const rows = libraryQuery.data?.data?.items ?? [];
+  const pagination = libraryQuery.data?.data;
+
+  useEffect(() => {
+    if (typeof pagination?.total === "number" && !search && !genreId) {
+      onTotalChange?.(pagination.total);
+    }
+  }, [genreId, onTotalChange, pagination?.total, search]);
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteTitleLibraryEntry(id),
     onSuccess: async () => {
@@ -69,14 +84,11 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
     toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", { ns: "titles" }));
   };
 
-  const rows = libraryQuery.data?.data?.items ?? [];
-  const pagination = libraryQuery.data?.data;
-
   return (
-    <div className="flex flex-1 flex-col gap-5">
-      <div className="grid gap-3 border-b border-border/60 pb-4 md:grid-cols-[minmax(0,1fr)_220px_180px]">
-        <label className="space-y-1.5 text-sm">
-          <span className="block font-medium text-foreground">{uiI18n.t("search", { ns: "titles" })}</span>
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_170px_145px]">
+        <label className="space-y-1 text-xs">
+          <span className="block font-medium text-muted-foreground">{uiI18n.t("search", { ns: "titles" })}</span>
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -84,8 +96,8 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
             className="h-9 bg-background"
           />
         </label>
-        <label className="space-y-1.5 text-sm">
-          <span className="block font-medium text-foreground">{uiI18n.t("typeFilterLabel", { ns: "titles" })}</span>
+        <label className="space-y-1 text-xs">
+          <span className="block font-medium text-muted-foreground">{uiI18n.t("typeFilterLabel", { ns: "titles" })}</span>
           <SelectControl
             className={selectTriggerClassName}
             value={genreId}
@@ -99,8 +111,8 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
             ))}
           </SelectControl>
         </label>
-        <label className="space-y-1.5 text-sm">
-          <span className="block font-medium text-foreground">{uiI18n.t("sort", { ns: "titles" })}</span>
+        <label className="space-y-1 text-xs">
+          <span className="block font-medium text-muted-foreground">{uiI18n.t("sort", { ns: "titles" })}</span>
           <SelectControl
             className={selectTriggerClassName}
             value={sort}
@@ -130,7 +142,7 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
       ) : null}
 
       {rows.length > 0 ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 xl:grid-cols-2 2xl:grid-cols-3">
           {rows.map((entry) => (
             <article
               key={entry.id}
@@ -169,11 +181,23 @@ export default function TitleLibraryPanel({ genreOptions }: TitleLibraryPanelPro
                 ) : null}
               </div>
 
-              <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
+              <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-4">
                 <Button type="button" size="sm" className="gap-1.5" onClick={() => void handleCopy(entry.title)}>
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   {uiI18n.t("copy", { ns: "titles" })}
                 </Button>
+                {onUseAsReference ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => onUseAsReference(entry.title)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {uiI18n.t("useAsReference", { ns: "titles" })}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"

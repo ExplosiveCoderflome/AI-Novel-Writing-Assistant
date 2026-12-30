@@ -6,15 +6,14 @@ import { resolve } from "node:path";
 const clientRoot = resolve(import.meta.dirname, "..");
 const read = (relativePath) => readFileSync(resolve(clientRoot, relativePath), "utf8");
 
-test("title studio aligns with asset library header, full-width layout, and resizable factory workspace", () => {
+test("title studio unifies factory and title library in a full-width resizable workspace", () => {
   const page = read("src/pages/titles/TitleStudioPage.tsx");
   const factory = read("src/pages/titles/components/TitleFactoryPanel.tsx");
 
   assert.match(page, /AssetLibraryHeader/);
   assert.doesNotMatch(page, /max-w-6xl/);
   assert.doesNotMatch(page, /rounded-full/);
-  assert.match(page, /TabsTrigger value="factory"/);
-  assert.match(page, /TabsTrigger value="library"/);
+  assert.match(page, /libraryPanel=\{libraryPanel\}/);
   assert.match(factory, /WorkspaceColumns/);
   assert.match(factory, /layoutId="title-studio-factory"/);
   assert.match(factory, /lg:workspace-split/);
@@ -39,8 +38,9 @@ test("title suggestions use studio grid cards without changing embedded lists an
   assert.doesNotMatch(suggestions, /rounded-3xl/);
   assert.doesNotMatch(suggestions, /rounded-full/);
   assert.match(library, /AssetLibraryEmptyState/);
-  assert.match(library, /grid gap-3 md:grid-cols-2/);
+  assert.match(library, /grid gap-3 xl:grid-cols-2/);
   assert.match(library, /markUsedMutation\.mutate/);
   assert.match(library, /deleteMutation\.mutate/);
+  assert.match(library, /onUseAsReference/);
   assert.doesNotMatch(library, /rounded-full/);
 });

@@ -65,4 +65,7 @@ export default {
   "generateCandidatesFromProjectDetailsAStoryBriefOr": "用项目资料、作品简报或参考标题生成候选；看中的标题可以复制，也可以沉淀到标题库里反复使用。",
   "generateCandidates": "生成候选",
   "titleLibrary": "标题库",
+  "currentCandidates": "本次候选",
+  "useAsReference": "参考改编",
+  "generatingCandidatesHint": "正在生成新一批标题候选...",
 } as const;
