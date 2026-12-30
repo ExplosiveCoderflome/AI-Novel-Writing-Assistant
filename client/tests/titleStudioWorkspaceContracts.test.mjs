@@ -15,8 +15,9 @@ test("title studio aligns with asset library header, full-width layout, and resi
   assert.doesNotMatch(page, /rounded-full/);
   assert.match(page, /TabsTrigger value="factory"/);
   assert.match(page, /TabsTrigger value="library"/);
-  assert.match(factory, /ResizableWorkspace/);
-  assert.match(factory, /id="title-studio-factory-layout"/);
+  assert.match(factory, /WorkspaceColumns/);
+  assert.match(factory, /layoutId="title-studio-factory"/);
+  assert.match(factory, /lg:workspace-split/);
   assert.match(factory, /TabsTrigger value="novel"/);
   assert.doesNotMatch(factory, /rounded-full/);
   assert.doesNotMatch(factory, /rounded-3xl/);

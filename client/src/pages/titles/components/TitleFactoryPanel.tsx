@@ -13,7 +13,7 @@ import { createTitleLibraryEntry, generateTitleIdeas } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
 import LLMSelector from "@/components/common/LLMSelector";
 import SelectControl from "@/components/common/SelectControl";
-import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
+import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -181,17 +181,17 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
         setTitleStyle("");
         setTitleAvoid("");
       }}
-      className="flex flex-col rounded-lg bg-muted/[0.24] p-4 sm:p-5"
+      className="flex flex-col rounded-lg bg-muted/[0.28] p-4 sm:p-5"
     >
       <div className="space-y-2.5">
-        <TabsList className="grid h-9 w-full grid-cols-3 rounded-md bg-background/80 p-1">
-          <TabsTrigger value="novel" className="rounded-sm text-xs font-medium">
+        <TabsList className="grid h-9 w-full grid-cols-3 rounded-lg bg-muted/75 p-1">
+          <TabsTrigger value="novel" className="rounded-md text-xs font-medium">
             {uiI18n.t("fromANovel", { ns: "titles" })}
           </TabsTrigger>
-          <TabsTrigger value="brief" className="rounded-sm text-xs font-medium">
+          <TabsTrigger value="brief" className="rounded-md text-xs font-medium">
             {uiI18n.t("freeWorkshop", { ns: "titles" })}
           </TabsTrigger>
-          <TabsTrigger value="adapt" className="rounded-sm text-xs font-medium">
+          <TabsTrigger value="adapt" className="rounded-md text-xs font-medium">
             {uiI18n.t("fromAReference", { ns: "titles" })}
           </TabsTrigger>
         </TabsList>
@@ -389,7 +389,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
   );
 
   const resultsPane = (
-    <section className="flex min-h-full flex-col space-y-4">
+    <section className="flex min-w-0 flex-col space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-3">
         <h2 className="text-base font-semibold text-foreground">{uiI18n.t("titleCandidates", { ns: "titles" })}</h2>
         <div className="text-xs text-muted-foreground">
@@ -415,18 +415,16 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ResizableWorkspace
-        id="title-studio-factory-layout"
-        label={t("resizeSplitLabel")}
-        defaultLeft={38}
-        minLeft={320}
-        minRight={400}
-        breakpoint={960}
-        anchorSide="left"
-        className="flex-1"
-        left={setupPane}
-        right={resultsPane}
-      />
+      <WorkspaceColumns
+        layoutId="title-studio-factory"
+        className="grid items-stretch gap-6 lg:workspace-split"
+        gap={24}
+        minCenter={420}
+        left={{ label: t("resizeSplitLabel"), initial: "420px", min: 340 }}
+      >
+        {setupPane}
+        {resultsPane}
+      </WorkspaceColumns>
 
       <Dialog
         open={Boolean(rename)}
