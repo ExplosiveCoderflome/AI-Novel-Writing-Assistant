@@ -356,6 +356,15 @@ pub fn try_handle_v11(
             200,
             crate::brain_bridge::get_brain_status(state),
         )),
+        ("GET", "/briefings/latest") => Some(write_json(stream, 200, load_latest_briefing(state))),
+        ("GET", "/mail/overview") => Some(write_json(stream, 200, load_mail_overview(state))),
+        ("POST", "/mail/draft") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match save_mail_draft_via_gateway(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
         ("POST", "/brain/review") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
             match crate::brain_bridge::handle_brain_review(state, &val) {
@@ -547,6 +556,104 @@ pub fn load_and_filter_features(repo_root: &std::path::Path, query: &str) -> Res
         "categories": root.get("categories").cloned().unwrap_or_else(|| json!([])),
         "features": matched,
     }))
+}
+
+fn load_latest_briefing(state: &ControlState) -> Value {
+    let dir = state.data_dir.join("briefings");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with("daily_brief_") && name.ends_with(".md") { Some(name) } else { None }
+        })
+        .collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.truncate(7);
+    let Some(latest) = files.first().cloned() else {
+        return json!({"available": false, "files": []});
+    };
+    let md = std::fs::read_to_string(dir.join(&latest)).unwrap_or_default();
+    json!({"available": true, "filename": latest, "markdown": md, "files": files})
+}
+
+fn load_mail_overview(state: &ControlState) -> Value {
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(6)).build();
+    let mut req = agent.get("http://127.0.0.1:18792/mail/recent?limit=8");
+    if !state.control_token.is_empty() {
+        req = req.set("X-GA-Token", &state.control_token);
+    }
+    let Some(v) = req.call().ok().and_then(|r| r.into_json::<Value>().ok()) else {
+        return json!({"imap_enabled": false, "items": [], "error": "gateway unreachable"});
+    };
+    let imap_enabled = v.get("imap_enabled").and_then(|b| b.as_bool()).unwrap_or(false);
+    let account = v.get("account").and_then(|s| s.as_str()).unwrap_or("").to_string();
+    let raw_items = v.get("items").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+    let t_input: Vec<Value> = raw_items
+        .iter()
+        .map(|it| json!({
+            "sender": it.get("sender").and_then(|x| x.as_str()).unwrap_or(""),
+            "subject": it.get("subject").and_then(|x| x.as_str()).unwrap_or(""),
+            "snippet": it.get("snippet").and_then(|x| x.as_str()).unwrap_or(""),
+            "self_addr": account,
+        }))
+        .collect();
+    let triaged = match crate::reflex_runtime::try_execute_active_reflex(
+        state,
+        "gmail-triage-digest",
+        &json!({"items": t_input}),
+        "active",
+    ) {
+        crate::reflex_runtime::ReflexExecOutcome::Hit { output, .. } => {
+            output.get("items").and_then(|a| a.as_array()).cloned().unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let drafted_ids = crate::morning_brief::load_drafted_ids(
+        &state.data_dir.join("briefings").join("drafted_mail_ids.json"),
+    );
+    let items: Vec<Value> = raw_items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| {
+            let sid = it.get("short_id").and_then(|x| x.as_str()).unwrap_or("");
+            let sender = it.get("sender").and_then(|x| x.as_str()).unwrap_or("");
+            let raw_subj = it.get("subject").and_then(|x| x.as_str()).unwrap_or("");
+            let tr = triaged.get(i);
+            let subject = tr.and_then(|r| r.get("subject")).and_then(|x| x.as_str()).filter(|s| !s.is_empty()).unwrap_or(raw_subj);
+            json!({
+                "short_id": sid,
+                "sender": sender,
+                "subject": subject,
+                "snippet": it.get("snippet").and_then(|x| x.as_str()).unwrap_or(""),
+                "category": tr.and_then(|r| r.get("category")).and_then(|x| x.as_str()).unwrap_or("newsletter"),
+                "urgent": tr.and_then(|r| r.get("urgent")).and_then(|x| x.as_bool()).unwrap_or(false),
+                "drafted": !sid.is_empty() && drafted_ids.contains(sid),
+                "noreply": crate::morning_brief::is_noreply_sender(sender),
+            })
+        })
+        .collect();
+    json!({"imap_enabled": imap_enabled, "account": account, "count": items.len(), "items": items})
+}
+
+fn save_mail_draft_via_gateway(state: &ControlState, val: &Value) -> Result<Value, (u16, String)> {
+    let to = val.get("to").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let subject = val.get("subject").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let body = val.get("body").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if to.is_empty() || subject.is_empty() || body.is_empty() {
+        return Err((400, "to, subject, and body are required".into()));
+    }
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(12)).build();
+    let mut req = agent.post("http://127.0.0.1:18792/draft/email");
+    if !state.control_token.is_empty() {
+        req = req.set("X-GA-Token", &state.control_token);
+    }
+    let resp = req
+        .send_json(json!({"to": to, "subject": subject, "body": body}))
+        .map_err(|e| (502, format!("gateway draft error: {e}")))?;
+    resp.into_json::<Value>().map_err(|e| (502, format!("invalid gateway response: {e}")))
 }
 
 #[cfg(test)]
