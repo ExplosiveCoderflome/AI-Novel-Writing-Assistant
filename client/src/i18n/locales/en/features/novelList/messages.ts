@@ -97,6 +97,7 @@ export default {
   "clearShelfFilters": "Clear filters",
   "draftDownloadStarted": "Your prose backup download has started.",
   "draftDownloadFailed": "Unable to download your prose backup. Try again.",
+  "exportFormatHint": "TXT and ZIP export prose manuscripts only; Markdown and JSON include full project data and saved prose.",
   "sampleNovelBadge": "Sample",
   "moreCreateWays": "More ways to start",
   "allStatuses": "All statuses",

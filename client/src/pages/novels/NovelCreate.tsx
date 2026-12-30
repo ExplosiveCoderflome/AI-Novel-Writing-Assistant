@@ -281,6 +281,9 @@ export default function NovelCreate() {
     restoreWorkflowMutation.mutate();
   }, [workflowTaskIdFromQuery, workflowMode]);
 
+  const submitLockRef = useRef(false);
+  const [isSubmittingNavigation, setIsSubmittingNavigation] = useState(false);
+
   const createNovelMutation = useMutation({
     mutationFn: async () => {
       const taskId = workflowTaskIdFromQuery || submittingTask.current || `manual-create-${Array.from(
@@ -311,7 +314,11 @@ export default function NovelCreate() {
       );
     },
     onSuccess: async (response) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
+      try {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
+      } catch {
+        // Keep navigation resilient even if list cache invalidation fails transiently.
+      }
       if (response.data?.id) {
         const directorHref = getDirectorWorkspaceHref(response.data);
         if (directorHref) {
@@ -326,9 +333,25 @@ export default function NovelCreate() {
         const search = new URLSearchParams();
         search.set("stage", "basic");
         navigate(`/novels/${response.data.id}/edit?${search.toString()}`);
+        return;
       }
+      submitLockRef.current = false;
+      setIsSubmittingNavigation(false);
+    },
+    onError: () => {
+      submitLockRef.current = false;
+      setIsSubmittingNavigation(false);
     },
   });
+
+  const handleCreateSubmit = () => {
+    if (submitLockRef.current || createNovelMutation.isPending || isSubmittingNavigation) {
+      return;
+    }
+    submitLockRef.current = true;
+    setIsSubmittingNavigation(true);
+    createNovelMutation.mutate();
+  };
 
   return (
     <div className="mx-auto max-w-5xl space-y-7 px-3 py-4 sm:px-4 lg:px-0">
@@ -420,8 +443,8 @@ export default function NovelCreate() {
               return next;
             });
           }}
-          onSubmit={() => createNovelMutation.mutate()}
-          isSubmitting={createNovelMutation.isPending}
+          onSubmit={handleCreateSubmit}
+          isSubmitting={createNovelMutation.isPending || isSubmittingNavigation}
           submitLabel={t("presentation.createAndOpen")}
           showPublicationStatus={false}
           framingQuickFill={(

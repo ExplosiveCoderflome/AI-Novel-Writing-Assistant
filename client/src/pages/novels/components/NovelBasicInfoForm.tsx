@@ -583,7 +583,10 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
 
       <div className="flex justify-end">
         <Button
-          onClick={onSubmit}
+          onClick={() => {
+            if (isSubmitting) return;
+            onSubmit();
+          }}
           disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
         >
           {isSubmitting ? uiI18n.t("submitting", {ns: "novelBasicInfoForm"}) : submitLabel}

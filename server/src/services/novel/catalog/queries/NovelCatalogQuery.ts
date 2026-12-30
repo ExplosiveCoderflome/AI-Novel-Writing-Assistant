@@ -1,4 +1,8 @@
 import type { NovelAutoDirectorTaskSummary } from "@ai-novel/shared/types/novel";
+import {
+  aggregateNovelWorkbenchSummary,
+  type NovelListWorkbenchSummary,
+} from "@ai-novel/shared/types/novelListSummary";
 import { prisma } from "../../../../db/prisma";
 import { mapNovelAutoDirectorTaskSummary } from "../../../task/novelWorkflowTaskSummary";
 import { getArchivedTaskIdSet } from "../../../task/taskArchive";
@@ -6,7 +10,11 @@ import { listNovelTokenUsageByNovelIds } from "../../novelTokenUsageSummary";
 import { toImageAsset } from "../../../image/imageGenerationMappers";
 import { normalizeNovelOutput, type PaginationInput } from "../../novelCoreShared";
 import { catalogSearch, rankBySavedProse, savedProseRatio } from "./NovelCatalogOrder";
-import {readNovelBookProgress} from "./NovelBookProgressQuery";
+import {
+  readBatchNovelBookDirectors,
+  readBatchShortStoryProgress,
+  readNovelBookProgress,
+} from "./NovelBookProgressQuery";
 
 export async function listNovels({ page, limit, search, status, narrativeForm, writingMode, sort = "updated" }: PaginationInput) {
   const normalizedSearch = search?.trim();
@@ -119,38 +127,92 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
     if (task.novelId && !coverTaskByNovelId.has(task.novelId)) coverTaskByNovelId.set(task.novelId, task);
   }
 
+  const mappedItems = items.map((item) => {
+    const activeCount=activeManuscriptCounts.get(item.id);
+    const { shortStoryPlan, ...book } = item;
+    const normalized = normalizeNovelOutput(activeCount===undefined?book:{...book,_count:{...item._count,chapters:activeCount}});
+    const world = normalized.world ?? (normalized.novelWorld
+      ? {
+        id: normalized.novelWorld.sourceWorld?.id ?? normalized.novelWorld.id,
+        name: normalized.novelWorld.sourceWorld?.name ?? normalized.novelWorld.title ?? "本书世界",
+        worldType: normalized.novelWorld.sourceWorld?.worldType ?? null,
+      }
+      : null);
+    return {
+      ...normalized,
+      world,
+      latestAutoDirectorTask: item.directorVersion === "v2" || bookProgress.get(item.id)?.director
+        ? null : latestAutoDirectorTaskByNovelId.get(item.id) ?? null,
+      bookProgress: bookProgress.get(item.id)!,
+      completionRatio: savedProseRatio(item, bookProgress.get(item.id)!),
+      latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(item.id) ?? null,
+      tokenUsage: tokenUsageByNovelId.get(item.id) ?? null,
+      primaryCover: primaryCoverByNovelId.get(item.id) ?? null,
+      coverGeneration: coverTaskByNovelId.has(item.id)
+        ? { taskId: coverTaskByNovelId.get(item.id)!.id, status: coverTaskByNovelId.get(item.id)!.status }
+        : null,
+    };
+  });
+
+  const workbenchSummary: NovelListWorkbenchSummary = total <= mappedItems.length
+    ? aggregateNovelWorkbenchSummary(mappedItems)
+    : await computeCatalogWorkbenchSummary(where);
+
   return {
-    items: items.map((item) => {
-      const activeCount=activeManuscriptCounts.get(item.id);
-      const { shortStoryPlan, ...book } = item;
-      const normalized = normalizeNovelOutput(activeCount===undefined?book:{...book,_count:{...item._count,chapters:activeCount}});
-      const world = normalized.world ?? (normalized.novelWorld
-        ? {
-          id: normalized.novelWorld.sourceWorld?.id ?? normalized.novelWorld.id,
-          name: normalized.novelWorld.sourceWorld?.name ?? normalized.novelWorld.title ?? "本书世界",
-          worldType: normalized.novelWorld.sourceWorld?.worldType ?? null,
-        }
-        : null);
-      return {
-        ...normalized,
-        world,
-        latestAutoDirectorTask: item.directorVersion === "v2" || bookProgress.get(item.id)?.director
-          ? null : latestAutoDirectorTaskByNovelId.get(item.id) ?? null,
-        bookProgress: bookProgress.get(item.id)!,
-        completionRatio: savedProseRatio(item, bookProgress.get(item.id)!),
-        latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(item.id) ?? null,
-        tokenUsage: tokenUsageByNovelId.get(item.id) ?? null,
-        primaryCover: primaryCoverByNovelId.get(item.id) ?? null,
-        coverGeneration: coverTaskByNovelId.has(item.id)
-          ? { taskId: coverTaskByNovelId.get(item.id)!.id, status: coverTaskByNovelId.get(item.id)!.status }
-          : null,
-      };
-    }),
+    items: mappedItems,
     page,
     limit,
     total,
     totalPages: Math.max(1, Math.ceil(total / limit)),
+    workbenchSummary,
   };
+}
+
+async function computeCatalogWorkbenchSummary(where: Record<string, unknown>): Promise<NovelListWorkbenchSummary> {
+  const allMatchingBooks = await prisma.novel.findMany({
+    where,
+    select: {
+      id: true,
+      narrativeForm: true,
+      directorVersion: true,
+      directorEpoch: true,
+    },
+  });
+  if (allMatchingBooks.length === 0) {
+    return { running: 0, waiting: 0, ready: 0, issue: 0 };
+  }
+  const shortStoryIds = allMatchingBooks
+    .filter((book) => book.narrativeForm === "short_story")
+    .map((book) => book.id);
+  const v1LongIds = allMatchingBooks
+    .filter((book) => book.narrativeForm !== "short_story" && book.directorVersion !== "v2")
+    .map((book) => book.id);
+
+  const [directorsByNovelId, shortStoryProgress, latestAutoDirectorTaskByNovelId, latestCreationStudioTaskByNovelId] = await Promise.all([
+    readBatchNovelBookDirectors(allMatchingBooks),
+    readBatchShortStoryProgress(shortStoryIds),
+    listLatestVisibleAutoDirectorTasksByNovelIds(v1LongIds),
+    listLatestCreationStudioTasksByNovelIds(shortStoryIds),
+  ]);
+
+  return aggregateNovelWorkbenchSummary(
+    allMatchingBooks.map((book) => {
+      const director = directorsByNovelId.get(book.id) ?? null;
+      const shortProgress = shortStoryProgress.get(book.id);
+      return {
+        narrativeForm: book.narrativeForm,
+        directorVersion: book.directorVersion,
+        bookProgress: {
+          director,
+          ...(shortProgress ? { shortStoryCompleted: shortProgress.shortStoryCompleted } : {}),
+        },
+        latestAutoDirectorTask: book.directorVersion === "v2" || director
+          ? null
+          : latestAutoDirectorTaskByNovelId.get(book.id) ?? null,
+        latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(book.id) ?? null,
+      };
+    }),
+  );
 }
 
 export async function listLatestCreationStudioTasksByNovelIds(

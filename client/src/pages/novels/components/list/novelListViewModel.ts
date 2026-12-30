@@ -4,6 +4,12 @@ import type {
   NovelAutoDirectorTaskSummary,
   ProjectProgressStatus,
 } from "@ai-novel/shared/types/novel";
+import {
+  aggregateNovelWorkbenchSummary,
+  classifyNovelWorkbenchBucket,
+  type NovelListWorkbenchSummary,
+  type NovelWorkbenchBucket,
+} from "@ai-novel/shared/types/novelListSummary";
 import { getNovelWorkflowAttention, type NovelListResponse } from "@/api/novel/shared";
 import {
   canContinueChapterBatchAutoExecution,
@@ -105,28 +111,21 @@ export function formatTokenCount(value?: number | null): string {
   return new Intl.NumberFormat(getLocale()).format(normalized);
 }
 
-export function buildNovelListSummary(novels: NovelListItem[]): NovelListSummaryItem[] {
-  const running = novels.filter((novel) => {
-    const task = getNovelWorkflowTask(novel);
-    return task?.status === "queued" || task?.status === "running";
-  }).length;
-  const waiting = novels.filter((novel) => getNovelWorkflowTask(novel)?.status === "waiting_approval").length;
-  const ready = novels.filter((novel) => (
-    novel.narrativeForm === "short_story"
-      ? getNovelWorkflowTask(novel)?.status === "succeeded"
-      : canEnterChapterExecution(getNovelWorkflowTask(novel))
-  )).length;
-  const issue = novels.filter((novel) => {
-    const status = getNovelWorkflowTask(novel)?.status;
-    return status === "failed" || status === "cancelled";
-  }).length;
+export function classifyNovelListStatus(novel: NovelListItem): NovelWorkbenchBucket {
+  return classifyNovelWorkbenchBucket(novel);
+}
 
+export function buildNovelListSummaryItems(counts: NovelListWorkbenchSummary): NovelListSummaryItem[] {
   return [
-    { id: "running", get label(){return uiI18n.t("presentation.inProgress2", {ns: "novelList"});}, value: running, tone: running > 0 ? "info" : "neutral" },
-    { id: "waiting", get label(){return uiI18n.t("presentation.awaitingConfirmation", {ns: "novelList"});}, value: waiting, tone: waiting > 0 ? "warning" : "neutral" },
-    { id: "ready", get label(){return uiI18n.t("presentation.readyToContinue", {ns: "novelList"});}, value: ready, tone: ready > 0 ? "success" : "neutral" },
-    { id: "issue", get label(){return uiI18n.t("presentation.pausedFailed", {ns: "novelList"});}, value: issue, tone: issue > 0 ? "danger" : "neutral" },
+    { id: "running", get label(){return uiI18n.t("presentation.inProgress2", {ns: "novelList"});}, value: counts.running, tone: counts.running > 0 ? "info" : "neutral" },
+    { id: "waiting", get label(){return uiI18n.t("presentation.awaitingConfirmation", {ns: "novelList"});}, value: counts.waiting, tone: counts.waiting > 0 ? "warning" : "neutral" },
+    { id: "ready", get label(){return uiI18n.t("presentation.readyToContinue", {ns: "novelList"});}, value: counts.ready, tone: counts.ready > 0 ? "success" : "neutral" },
+    { id: "issue", get label(){return uiI18n.t("presentation.pausedFailed", {ns: "novelList"});}, value: counts.issue, tone: counts.issue > 0 ? "danger" : "neutral" },
   ];
+}
+
+export function buildNovelListSummary(novels: NovelListItem[]): NovelListSummaryItem[] {
+  return buildNovelListSummaryItems(aggregateNovelWorkbenchSummary(novels));
 }
 
 export function getWorkflowTone(task?: NovelAutoDirectorTaskSummary | null): NovelListTone {

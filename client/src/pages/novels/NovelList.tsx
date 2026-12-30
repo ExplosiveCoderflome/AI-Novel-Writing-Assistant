@@ -42,6 +42,7 @@ import { NovelCoverDialog } from "./components/cover/NovelCoverDialog";
 import { createDefaultNovelBasicFormState, type NovelBasicFormState } from "./novelBasicInfo.shared";
 import {
   buildNovelListSummary,
+  buildNovelListSummaryItems,
   getNovelWorkflowTask,
   isNovelInContinueSection,
   NOVEL_LIST_PAGE_SIZE,
@@ -202,7 +203,13 @@ export default function NovelList() {
     };
     return allNovels.slice().sort((left, right) => rank(left.id) - rank(right.id));
   }, [allNovels, currentLocale, demo, sort]);
-  const summary = useMemo(() => buildNovelListSummary(allNovels), [allNovels]);
+  const serverWorkbenchSummary = novelListQuery.data?.data?.workbenchSummary;
+  const summary = useMemo(
+    () => serverWorkbenchSummary
+      ? buildNovelListSummaryItems(serverWorkbenchSummary)
+      : buildNovelListSummary(allNovels),
+    [allNovels, serverWorkbenchSummary],
+  );
 
   useEffect(() => {
     if (totalNovels !== undefined && page > totalPages) updateFilters({page: totalPages});
@@ -448,13 +455,16 @@ export default function NovelList() {
             </Button>
             <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("savedDraftNoAi", {ns: "novelList"})}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
-              <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}
-                onClick={() => { if (exportNovel) downloadNovelMutation.mutate({ ...exportNovel, format }); }}>
-                {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? uiI18n.t("exporting2", {ns: "novelList"}) : label}
-              </Button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
+                <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}
+                  onClick={() => { if (exportNovel) downloadNovelMutation.mutate({ ...exportNovel, format }); }}>
+                  {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? uiI18n.t("exporting2", {ns: "novelList"}) : label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("exportFormatHint", {ns: "novelList"})}</p>
           </div>
         </AppDialogContent>
       </Dialog>

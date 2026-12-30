@@ -15,7 +15,7 @@
 
 ## Current Rule
 
-导出模块只能读取已有生产数据并生成文件内容，不直接修改小说、章节、角色、时间线、质量报告或流水线状态。新增导出范围时，先扩展导出 section 类型和 mapper，再由 service 组装；不要在路由层或前端临时拼接后端内部数据结构。
+导出模块只能读取已有生产数据并生成文件内容，不直接修改小说、章节、角色、时间线、质量报告或流水线状态。`buildExportBundle` 必须在 `withPayoffLedgerReadScope` 只读作用域内执行，禁止空伏笔账本触发隐式模型调用或同步；无质量报告时导出层输出未评估状态与 `summary: null`，不得把空分对象当作真实评分。短篇作品的 Markdown/JSON 导出在 `chapter.shortStory` 中包含正式保存的分段正文与字数统计。新增导出范围时，先扩展导出 section 类型和 mapper，再由 service 组装；不要在路由层或前端临时拼接后端内部数据结构。
 
 `server/src/services/novel/NovelExportService.ts` 只保留兼容再导出，旧路径不再承载实现。
 
