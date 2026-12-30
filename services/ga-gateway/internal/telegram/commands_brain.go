@@ -11,15 +11,22 @@ import (
 )
 
 type brainProposal struct {
-	ProposalID   string `json:"proposal_id"`
-	ShortID      string `json:"short_id"`
-	Kind         string `json:"kind"`
-	Title        string `json:"title"`
-	Scope        string `json:"scope"`
-	IncomingText string `json:"incoming_text"`
-	Reason       string `json:"reason"`
-	IsStale      bool   `json:"is_stale"`
-	IsAdvisory   bool   `json:"is_advisory"`
+	ProposalID        string `json:"proposal_id"`
+	ShortID           string `json:"short_id"`
+	Kind              string `json:"kind"`
+	KindZh            string `json:"kind_zh"`
+	Title             string `json:"title"`
+	Scope             string `json:"scope"`
+	IncomingText      string `json:"incoming_text"`
+	Reason            string `json:"reason"`
+	WhyPausedZh       string `json:"why_paused_zh"`
+	ProposalRationale string `json:"proposal_rationale"`
+	SourceZh          string `json:"source_zh"`
+	ConflictingGeneID string `json:"conflicting_gene_id"`
+	ExistingText      string `json:"existing_text"`
+	RecommendationZh  string `json:"recommendation_zh"`
+	IsStale           bool   `json:"is_stale"`
+	IsAdvisory        bool   `json:"is_advisory"`
 }
 
 type brainStatusPayload struct {
@@ -72,13 +79,36 @@ func (c *Client) buildProposalCard(p brainProposal, idx, total int) (string, [][
 	if p.IsAdvisory {
 		approveLabel = "✅ 确认知晓"
 	}
-	body := fmt.Sprintf(
-		"🧠 大脑待审提案 %d/%d%s\n标题：%s\n类型：%s | 范围：%s\n内容：%s",
-		idx+1, total, stale, p.Title, p.Kind, p.Scope, truncateRunes(p.IncomingText, 280),
-	)
-	if p.Reason != "" {
-		body += "\n依据：" + truncateRunes(p.Reason, 120)
+	kindLabel := p.KindZh
+	if strings.TrimSpace(kindLabel) == "" {
+		kindLabel = p.Kind
 	}
+	lines := []string{fmt.Sprintf("🧠 大脑待审提案 %d/%d%s", idx+1, total, stale)}
+	if strings.TrimSpace(p.RecommendationZh) != "" {
+		lines = append(lines, "📌 "+p.RecommendationZh)
+	}
+	lines = append(lines, fmt.Sprintf("🏷️ 状态：%s | 作用范围：%s", kindLabel, p.Scope))
+	if strings.TrimSpace(p.SourceZh) != "" {
+		lines = append(lines, "📍 来源："+p.SourceZh)
+	}
+	if strings.TrimSpace(p.Title) != "" {
+		lines = append(lines, "标题："+p.Title)
+	}
+	why := strings.TrimSpace(p.WhyPausedZh)
+	if why == "" {
+		why = strings.TrimSpace(p.Reason)
+	}
+	if why != "" {
+		lines = append(lines, "⚠️ 暂停原因："+truncateRunes(why, 240))
+	}
+	if strings.TrimSpace(p.ConflictingGeneID) != "" {
+		lines = append(lines, fmt.Sprintf("⚔️ 冲突旧规（%s）：%s", p.ConflictingGeneID, truncateRunes(p.ExistingText, 260)))
+	}
+	lines = append(lines, "📝 完整规则：\n"+truncateRunes(p.IncomingText, 900))
+	if strings.TrimSpace(p.ProposalRationale) != "" {
+		lines = append(lines, "🔎 触发实证："+truncateRunes(p.ProposalRationale, 260))
+	}
+	body := strings.Join(lines, "\n")
 	row2 := []InlineButton{{Text: "⏳ 推迟7天", CallbackData: "br:d:" + p.ShortID}}
 	if total > 1 {
 		nextIdx := (idx + 1) % total
@@ -183,7 +213,7 @@ func (c *Client) handleBrainCallback(cb *CallbackQuery, env envelope.Envelope) (
 			updated = "大脑待审提案 " + arg
 		}
 		updated += "\n\n" + badge
-		_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+		_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1800))
 	}
 	return 0, env, nil
 }

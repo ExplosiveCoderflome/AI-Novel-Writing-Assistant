@@ -44,16 +44,73 @@ def _format_proposal(card: dict[str, Any]) -> dict[str, Any]:
     pid = str(card.get("proposal_id") or "")
     kind = str(card.get("kind") or "rule")
     is_advisory = kind in ADVISORY_ONLY_KINDS
+    reason = str(card.get("reason") or card.get("evidence") or "").strip()[:320]
+    reason_lc = reason.lower()
+    conflicting_gene_id = str(card.get("conflicting_gene_id") or "").strip()
+    existing_text = str(card.get("existing_text") or "").strip()[:260] if conflicting_gene_id else ""
+    sig = str(card.get("signal_strength") or "").strip()
+    machine = str(card.get("machine") or "").strip()
+    agent = str(card.get("agent") or "").strip()
+    rationale = str(card.get("proposal_rationale") or "").strip()[:360]
+
+    is_limit_pause = (not conflicting_gene_id) and ("exceeds limit" in reason_lc or "limit" in reason_lc)
+    if is_advisory:
+        kind_zh = "范围提示（仅确认知晓）"
+    elif kind == "conflict" and is_limit_pause:
+        kind_zh = "容量受限暂停（非规则打架）"
+    elif kind == "conflict" and conflicting_gene_id:
+        kind_zh = "与现有规则冲突"
+    elif kind == "conflict":
+        kind_zh = "待确认变更"
+    else:
+        kind_zh = "新规则提案"
+
+    sig_zh_map = {
+        "explicit_user_mandate": "你明确提过的要求",
+        "hard_error_fix_verified": "已实测修复硬错",
+    }
+    sig_zh = sig_zh_map.get(sig, sig or "自动提炼")
+    origin = "/".join(x for x in (machine, agent) if x)
+    source_zh = f"{origin} · {sig_zh}" if origin else sig_zh
+
+    if "active skills count" in reason_lc or "3072 byte" in reason_lc:
+        why_paused_zh = f"技能数量/索引已达上限（非内容矛盾），批准前需考虑是否值得占名额或先精简旧技能（{reason[:140]}）"
+    else:
+        why_paused_zh = reason
+
+    if is_advisory:
+        recommendation_zh = "建议确认知晓（仅提醒，不改核心规则）"
+    elif conflicting_gene_id:
+        recommendation_zh = f"建议对比新旧规则再拍板（批准将影响现有规则 {conflicting_gene_id}）"
+    elif sig == "explicit_user_mandate":
+        recommendation_zh = "建议批准（来自你的明确要求；批准后将写入规则库并同步三机）"
+    elif sig == "hard_error_fix_verified" and "exceeds limit" in reason_lc:
+        recommendation_zh = "建议按近期需要批准或推迟7天（已实测修好硬错，但当前技能库已满额）"
+    elif sig == "hard_error_fix_verified":
+        recommendation_zh = "建议批准（已实测修复真实报错，低风险）"
+    else:
+        recommendation_zh = "建议按实用性拍板（批准将写入规则库，拒绝则记入负面反馈）"
+
     return {
         "proposal_id": pid,
         "short_id": short_id(pid),
         "kind": kind,
+        "kind_zh": kind_zh,
         "title": str(card.get("title") or card.get("gene_id") or pid),
         "scope": str(card.get("scope") or "global"),
         "card_id": str(card.get("card_id") or ""),
-        "incoming_text": str(card.get("incoming_text") or "")[:400],
+        "incoming_text": str(card.get("incoming_text") or "")[:1200],
         "incoming_iff": str(card.get("incoming_iff") or ""),
-        "reason": str(card.get("reason") or card.get("evidence") or "")[:240],
+        "reason": reason,
+        "why_paused_zh": why_paused_zh,
+        "proposal_rationale": rationale,
+        "signal_strength": sig,
+        "machine": machine,
+        "agent": agent,
+        "source_zh": source_zh,
+        "conflicting_gene_id": conflicting_gene_id,
+        "existing_text": existing_text,
+        "recommendation_zh": recommendation_zh,
         "is_stale": bool(card.get("is_stale")),
         "is_advisory": is_advisory,
         "approve_action": "1" if is_advisory else "A",

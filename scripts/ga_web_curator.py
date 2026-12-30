@@ -678,7 +678,7 @@ def main() -> int:
         "verify_ok": verify_ok,
         "reindexed_docs": reindexed_docs,
         "added_items": [
-            {"id": r["id"], "platform": r["platform"], "category": cat_map.get(r["id"], "dry_run" if args.dry_run else "pending"), "title": r["title"], "url": r["url"]}
+            {"id": r["id"], "platform": r["platform"], "score": r.get("distill_score"), "category": cat_map.get(r["id"], "dry_run" if args.dry_run else "pending"), "title": r["title"], "url": r["url"]}
             for r in accepted
         ],
     }
