@@ -1,7 +1,9 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
-import { formatModelError } from "@ai-novel/shared/errors";
+import { explainModelError, formatModelError } from "@ai-novel/shared/errors";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
+import { AppError, publicErrorMessage } from "../middleware/errorHandler";
 import {
   isLikelyAnthropicBaseUrl,
   type LLMProvider,
@@ -49,6 +51,7 @@ export interface ConnectivityProbeStatus {
   ok: boolean;
   latency: number | null;
   error: string | null;
+  errorUiMessage?: UiMessage | null;
   requestProtocol: ModelRouteRequestProtocol | null;
 }
 
@@ -82,16 +85,24 @@ export interface ModelRouteConnectivityStatus extends LLMConnectivityStatus {
   taskType: ModelRouteTaskType;
 }
 
-export function formatConnectivityDiagnosticHint(
+export interface ConnectivityDiagnosticHint {
+  message: string;
+  uiMessage: UiMessage;
+}
+
+export function resolveConnectivityDiagnosticHint(
   error: unknown,
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
   baseURL?: string | null,
-): string | null {
+): ConnectivityDiagnosticHint | null {
   const raw = error instanceof Error ? error.message : String(error ?? "");
-  const status = typeof error === "object" && error !== null && "status" in error
+  const directStatus = typeof error === "object" && error !== null && "status" in error
     ? Number((error as { status?: unknown }).status)
     : null;
+  const status = Number.isFinite(directStatus) && directStatus !== null
+    ? directStatus
+    : explainModelError(error)?.httpStatus ?? null;
   const lower = raw.toLowerCase();
 
   if (
@@ -102,9 +113,15 @@ export function formatConnectivityDiagnosticHint(
     )
   ) {
     if (isLikelyAnthropicBaseUrl(baseURL)) {
-      return "当前接口地址看起来是 Anthropic 兼容路径，不支持 Responses API（/v1/responses）。建议将请求协议切换为「Anthropic 兼容（/v1/messages）」。";
+      return {
+        message: "当前接口地址看起来是 Anthropic 兼容路径，不支持 Responses API（/v1/responses）。建议将请求协议切换为「Anthropic 兼容（/v1/messages）」。",
+        uiMessage: { key: "serviceErrors:connectivityResponsesOnAnthropicUrl" },
+      };
     }
-    return "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。";
+    return {
+      message: "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。",
+      uiMessage: { key: "serviceErrors:connectivityResponsesUnsupported" },
+    };
   }
 
   if (
@@ -114,22 +131,48 @@ export function formatConnectivityDiagnosticHint(
       || (status === 400 && /reasoning|effort/i.test(lower))
     )
   ) {
-    return `当前模型或中转不支持思考强度参数（${reasoningEffort}）。建议调整为其他档位，或将思考强度设为「默认不传」。`;
+    return {
+      message: `当前模型或中转不支持思考强度参数（${reasoningEffort}）。建议调整为其他档位，或将思考强度设为「默认不传」。`,
+      uiMessage: { key: "serviceErrors:connectivityReasoningEffortUnsupported", params: { effort: reasoningEffort } },
+    };
   }
 
   return null;
 }
 
-function toErrorMessage(
+export function formatConnectivityDiagnosticHint(
   error: unknown,
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
   baseURL?: string | null,
-): string {
-  const hint = formatConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL);
-  const explanation = formatModelError(error);
-  const base = explanation || (error instanceof Error && error.message.trim() ? error.message.trim() : "连接测试失败。");
-  return hint ? `${hint}（原始错误：${base}）` : base;
+): string | null {
+  return resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL)?.message ?? null;
+}
+
+function toConnectivityError(
+  error: unknown,
+  requestProtocol?: ModelRouteRequestProtocol | null,
+  reasoningEffort?: ReasoningEffort | null,
+  baseURL?: string | null,
+): { message: string; uiMessage: UiMessage | null } {
+  const hint = resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL);
+  const explanation = explainModelError(error);
+  const base = formatModelError(error) || (error instanceof Error && error.message.trim() ? error.message.trim() : "连接测试失败。");
+  if (hint) {
+    const message = `${hint.message}（原始错误：${base}）`;
+    return { message, uiMessage: { ...hint.uiMessage, fallback: message } };
+  }
+  if (error instanceof AppError) {
+    const pub = publicErrorMessage(error, "连接测试失败。", "serviceErrors:connectionTestFailed");
+    return { message: base, uiMessage: pub.uiMessage ?? null };
+  }
+  if (explanation) {
+    return { message: base, uiMessage: explanation.uiMessage };
+  }
+  if (!(error instanceof Error && error.message.trim())) {
+    return { message: "连接测试失败。", uiMessage: { key: "serviceErrors:connectionTestFailed" } };
+  }
+  return { message: base, uiMessage: null };
 }
 
 function getProtocolCandidates(
@@ -232,6 +275,7 @@ async function testPlainConnection(input: {
       ok: true,
       latency: Date.now() - startedAt,
       error: null,
+      errorUiMessage: null,
       requestProtocol: resolved.requestProtocol,
     };
     return {
@@ -240,6 +284,7 @@ async function testPlainConnection(input: {
       ok: plain.ok,
       latency: plain.latency,
       error: plain.error,
+      errorUiMessage: plain.errorUiMessage,
       requestProtocol: plain.requestProtocol,
       testedProtocol: input.requestProtocol ?? null,
       recommendedProtocol: null,
@@ -249,11 +294,15 @@ async function testPlainConnection(input: {
       structured: null,
     };
   } catch (error) {
+    const ollamaError = describeOllamaConnectionError(input.provider, error);
+    const connectivityError = ollamaError === null
+      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL)
+      : null;
     const plain = {
       ok: false,
       latency: startedAt == null ? null : Date.now() - startedAt,
-      error: describeOllamaConnectionError(input.provider, error)
-        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL),
+      error: ollamaError ?? connectivityError!.message,
+      errorUiMessage: ollamaError === null ? connectivityError!.uiMessage : null,
       requestProtocol: input.requestProtocol ?? null,
     };
     return {
@@ -262,6 +311,7 @@ async function testPlainConnection(input: {
       ok: plain.ok,
       latency: plain.latency,
       error: plain.error,
+      errorUiMessage: plain.errorUiMessage,
       requestProtocol: plain.requestProtocol,
       testedProtocol: input.requestProtocol ?? null,
       recommendedProtocol: null,
@@ -324,6 +374,7 @@ async function testStructuredConnection(input: {
       ok: true,
       latency: Date.now() - startedAt,
       error: null,
+      errorUiMessage: null,
       requestProtocol: resolved.requestProtocol,
       strategy: result.diagnostics.strategy,
       reasoningForcedOff: result.diagnostics.reasoningForcedOff,
@@ -340,6 +391,7 @@ async function testStructuredConnection(input: {
       ok: structured.ok,
       latency: structured.latency,
       error: structured.error,
+      errorUiMessage: structured.errorUiMessage,
       requestProtocol: structured.requestProtocol,
       testedProtocol: input.requestProtocol ?? null,
       recommendedProtocol: null,
@@ -353,11 +405,15 @@ async function testStructuredConnection(input: {
       error,
       fallbackAvailable: false,
     });
+    const ollamaError = describeOllamaConnectionError(input.provider, error);
+    const connectivityError = ollamaError === null
+      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL)
+      : null;
     const structured: StructuredConnectivityProbeStatus = {
       ok: false,
       latency: null,
-      error: describeOllamaConnectionError(input.provider, error)
-        ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL),
+      error: ollamaError ?? connectivityError!.message,
+      errorUiMessage: ollamaError === null ? connectivityError!.uiMessage : null,
       requestProtocol: input.requestProtocol ?? null,
       strategy: null,
       reasoningForcedOff: false,
@@ -374,6 +430,7 @@ async function testStructuredConnection(input: {
       ok: structured.ok,
       latency: structured.latency,
       error: structured.error,
+      errorUiMessage: structured.errorUiMessage,
       requestProtocol: structured.requestProtocol,
       testedProtocol: input.requestProtocol ?? null,
       recommendedProtocol: null,
@@ -400,6 +457,7 @@ async function mergeProbeStatuses(input: {
     ok: false,
     latency: null,
     error: "连接测试失败。",
+    errorUiMessage: { key: "serviceErrors:connectionTestFailed" },
     requestProtocol: null,
   };
   const plainSucceededProtocol = input.plain?.plain?.ok ? input.plain.plain.requestProtocol : null;
@@ -418,6 +476,7 @@ async function mergeProbeStatuses(input: {
     ok: top.ok,
     latency: top.latency,
     error: top.error,
+    errorUiMessage: top.errorUiMessage ?? null,
     requestProtocol: top.requestProtocol,
     testedProtocol: input.testedProtocol,
     recommendedProtocol,
@@ -588,6 +647,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
       ok: result.ok,
       latency: result.latency,
       error: result.error,
+      errorUiMessage: result.errorUiMessage ?? null,
       requestProtocol: result.requestProtocol,
       recommendedProtocol: result.recommendedProtocol,
       protocolMismatch: result.protocolMismatch,

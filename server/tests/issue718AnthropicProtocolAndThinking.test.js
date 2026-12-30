@@ -869,3 +869,192 @@ test("GET /settings/model-compat/:provider and POST /llm/model-routes/preflight 
   assert.equal(compat.resolveCapability(openAiIdentity).source, "probed");
   assert.deepEqual(compat.resolveCapability(openAiIdentity).structuredModes, ["json_object", "prompt_only"]);
 });
+
+test("connectivity diagnostics expose structured bilingual uiMessages across plain, structured, POST /llm/test, and custom relay preflight", async (t) => {
+  const { resolveConnectivityDiagnosticHint } = require("../dist/llm/connectivity.js");
+  const { checkModelRouteCompatibility } = require("../dist/llm/modelCapabilities.js");
+
+  const anthropicHint = resolveConnectivityDiagnosticHint(
+    Object.assign(new Error("404 Not Found"), { status: 404 }),
+    "openai_responses",
+    undefined,
+    "https://api.deepseek.com/anthropic",
+  );
+  assert.equal(anthropicHint?.uiMessage?.key, "serviceErrors:connectivityResponsesOnAnthropicUrl");
+
+  const genericResponsesHint = resolveConnectivityDiagnosticHint(
+    Object.assign(new Error("404 Not Found"), { status: 404 }),
+    "openai_responses",
+    undefined,
+    "https://relay.invalid/v1",
+  );
+  assert.equal(genericResponsesHint?.uiMessage?.key, "serviceErrors:connectivityResponsesUnsupported");
+
+  const effortHint = resolveConnectivityDiagnosticHint(
+    Object.assign(new Error("unsupported reasoning_effort parameter"), { status: 400 }),
+    "openai_compatible",
+    "high",
+    "https://relay.invalid/v1",
+  );
+  assert.equal(effortHint?.uiMessage?.key, "serviceErrors:connectivityReasoningEffortUnsupported");
+  assert.deepEqual(effortHint?.uiMessage?.params, { effort: "high" });
+
+  // End-to-end connectivity service checks (plain & structured)
+  const originalCreate = factory.createLLMFromResolvedOptions;
+  t.mock.method(factory, "resolveLLMClientOptions", async (provider, options) => ({
+    provider,
+    model: options.model,
+    baseURL: options.baseURL,
+    requestProtocol: options.requestProtocol,
+    authMode: "bearer",
+    temperature: options.temperature ?? 0.2,
+    maxTokens: options.maxTokens,
+  }));
+  t.mock.method(factory, "getLLM", async () => ({
+    stream: async () => {
+      throw Object.assign(new Error("404 Not Found"), { status: 404 });
+    },
+  }));
+  factory.createLLMFromResolvedOptions = () => ({
+    stream: async () => {
+      throw Object.assign(new Error("404 Not Found"), { status: 404 });
+    },
+  });
+  t.after(() => {
+    factory.createLLMFromResolvedOptions = originalCreate;
+  });
+
+  const plainFail = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+    requestProtocol: "openai_responses",
+    probeMode: "plain",
+  });
+  assert.equal(plainFail.ok, false);
+  assert.equal(plainFail.errorUiMessage?.key, "serviceErrors:connectivityResponsesOnAnthropicUrl");
+  assert.equal(plainFail.plain?.errorUiMessage?.key, "serviceErrors:connectivityResponsesOnAnthropicUrl");
+
+  const structuredFail = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://api.deepseek.com/anthropic",
+    requestProtocol: "openai_responses",
+    probeMode: "structured",
+  });
+  assert.equal(structuredFail.ok, false);
+  assert.equal(structuredFail.errorUiMessage?.key, "serviceErrors:connectivityResponsesOnAnthropicUrl");
+  assert.equal(structuredFail.structured?.errorUiMessage?.key, "serviceErrors:connectivityResponsesOnAnthropicUrl");
+
+  const v1ResponsesFail = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://relay.invalid/",
+    requestProtocol: "openai_responses",
+    probeMode: "plain",
+  });
+  assert.equal(v1ResponsesFail.ok, false);
+  assert.equal(v1ResponsesFail.errorUiMessage?.key, "serviceErrors:connectivityResponsesUnsupported");
+
+  t.mock.method(factory, "getLLM", async () => ({
+    stream: async () => {
+      throw Object.assign(new Error("400 invalid reasoning_effort"), { status: 400 });
+    },
+  }));
+  const effortFail = await llmConnectivityService.testConnection({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    baseURL: "https://relay.invalid/v1",
+    requestProtocol: "openai_compatible",
+    reasoningEffort: "high",
+    probeMode: "plain",
+  });
+  assert.equal(effortFail.ok, false);
+  assert.equal(effortFail.errorUiMessage?.key, "serviceErrors:connectivityReasoningEffortUnsupported");
+  assert.deepEqual(effortFail.errorUiMessage?.params, { effort: "high" });
+
+  // HTTP POST /llm/test forwards diagnostic uiMessage without being overwritten by customConnectionHint
+  const auth = require("../dist/middleware/auth");
+  t.mock.method(auth, "authMiddleware", (_req, _res, next) => next());
+  const llmRouter = require("../dist/routes/llm").default;
+  const { errorHandler } = require("../dist/middleware/errorHandler");
+  const origApiKeyFindUnique = prisma.aPIKey.findUnique;
+  prisma.aPIKey.findUnique = async () => null;
+  t.after(() => { prisma.aPIKey.findUnique = origApiKeyFindUnique; });
+
+  const responsesMap = new Map([
+    ["deepseek|https://api.deepseek.com/anthropic", plainFail],
+    ["custom_relay_anth|https://relay.invalid/anthropic", plainFail],
+    ["custom_relay_root|https://relay.invalid/", v1ResponsesFail],
+  ]);
+  t.mock.method(llmConnectivityService, "testConnection", async (input) => (
+    responsesMap.get(`${input.provider}|${input.baseURL}`) ?? plainFail
+  ));
+
+  const app = express();
+  app.use(express.json());
+  app.use("/llm", llmRouter);
+  app.use(errorHandler);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const port = server.address().port;
+
+  for (const [provider, baseURL, expectedKey] of [
+    ["deepseek", "https://api.deepseek.com/anthropic", "serviceErrors:connectivityResponsesOnAnthropicUrl"],
+    ["custom_relay_anth", "https://relay.invalid/anthropic", "serviceErrors:connectivityResponsesOnAnthropicUrl"],
+    ["custom_relay_root", "https://relay.invalid/", "serviceErrors:connectivityResponsesUnsupported"],
+  ]) {
+    const res = await fetch(`http://127.0.0.1:${port}/llm/test`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider,
+        apiKey: "sk-test",
+        model: "test-model",
+        baseURL,
+        requestProtocol: "openai_responses",
+        probeMode: "plain",
+      }),
+    });
+    assert.equal(res.status, 400, `${provider} ${baseURL}`);
+    const body = await res.json();
+    assert.equal(body.uiMessage?.key, expectedKey, `${provider} ${baseURL}`);
+    assert.equal(typeof body.error, "string");
+  }
+
+  // Preflight blocks strict json_schema on custom relay explicitly configured with anthropic protocol
+  const customCompat = checkModelRouteCompatibility({
+    provider: "custom_relay",
+    model: "claude-relay",
+    baseURL: "https://relay.invalid/v1",
+    requestProtocol: "anthropic",
+    requirements: { strictJsonSchema: true },
+  });
+  assert.equal(customCompat.compatible, false);
+  assert.equal(
+    customCompat.blockingIssueUiMessages[0]?.key,
+    "settingsPages:modelManagement.routePreflight.issues.strictJsonSchemaUnsupported",
+  );
+
+  const preflightRes = await fetch(`http://127.0.0.1:${port}/llm/model-routes/preflight`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      taskType: "planner",
+      provider: "custom_relay",
+      model: "claude-relay",
+      baseURL: "https://relay.invalid/v1",
+      requestProtocol: "anthropic",
+      structuredResponseFormat: "json_schema",
+    }),
+  });
+  assert.equal(preflightRes.status, 200);
+  const preflightBody = await preflightRes.json();
+  assert.equal(preflightBody.data.compatibility.compatible, false);
+  assert.equal(
+    preflightBody.data.compatibility.blockingIssueUiMessages[0]?.key,
+    "settingsPages:modelManagement.routePreflight.issues.strictJsonSchemaUnsupported",
+  );
+  assert.equal(preflightBody.data.effectiveSummary.requestProtocol, "anthropic");
+});

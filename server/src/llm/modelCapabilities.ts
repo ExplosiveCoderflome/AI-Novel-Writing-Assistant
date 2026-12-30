@@ -16,7 +16,7 @@ import type {
   RouteFallbackPolicy,
 } from "@ai-novel/shared/types/novel/executionPlan";
 import { getJsonCapability } from "./capabilities";
-import { resolveCapability, type StructuredMode } from "./compatibility";
+import { normalizeCapabilityProtocol, resolveCapability, type StructuredMode } from "./compatibility";
 import { resolveStructuredOutputProfile } from "./structuredOutput";
 import { TargetHealthRegistry, type TargetFailureRecordOptions } from "./targetHealthRegistry";
 
@@ -231,6 +231,7 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
 
   // 2. Unknown / custom relay / local models: preserve unknown state honestly!
   if (isLocal || isRelay) {
+    const isAnthropicProtocol = normalizeCapabilityProtocol(query) === "anthropic";
     const base: Omit<ModelCapabilities, "unknownFields"> = {
       provider: query.provider,
       model,
@@ -238,8 +239,8 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
       contextWindow: null,
       maxOutputTokens: null,
       structuredOutput: {
-        jsonObject: "unknown",
-        jsonSchema: "unknown",
+        jsonObject: isAnthropicProtocol ? "unsupported" : "unknown",
+        jsonSchema: isAnthropicProtocol ? "unsupported" : "unknown",
         toolCalling: "unknown",
         preferredStrategy: "prompt_json",
       },

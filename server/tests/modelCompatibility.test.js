@@ -467,3 +467,171 @@ test("capability cache isolates openai_compatible, openai_responses, and anthrop
   assert.equal(compat.storedCapability(baseResponses), undefined);
   assert.equal(compat.storedCapability(baseAnthropic), undefined);
 });
+
+test("protocol-isolated read/write paths stay consistent on custom URLs across openai_responses, openai_compatible, and anthropic", async (t) => {
+  const { deleteProviderCapabilities } = require("../dist/llm/compatibility/probing.js");
+  const {
+    supportsProviderReasoningEffort,
+    isGlmThinkingModeProvider,
+    isMiniMaxCompatibleProvider,
+  } = require("../dist/llm/reasoning.js");
+  const { filterCompatibleFallbackCandidates } = require("../dist/llm/modelCapabilities.js");
+
+  const provider = "custom_relay_consistency";
+  const model = "relay-model";
+  const v1BaseURL = "https://relay-consistency.invalid/v1";
+  const anthBaseURL = "https://relay-consistency.invalid/anthropic";
+
+  t.after(async () => {
+    await deleteProviderCapabilities(provider);
+  });
+
+  // 1. builtinCapability exposes native modes for explicit openai_responses and prompt_only for anthropic
+  assert.deepEqual(
+    compat.builtinCapability({ provider, model, baseURL: v1BaseURL, requestProtocol: "openai_responses" }).structuredModes,
+    ["json_schema", "json_object", "tool_calling", "prompt_only"],
+  );
+  assert.deepEqual(
+    compat.builtinCapability({ provider, model, baseURL: anthBaseURL }).structuredModes,
+    ["prompt_only"],
+  );
+  assert.deepEqual(
+    compat.builtinCapability({ provider, model, baseURL: v1BaseURL, requestProtocol: "anthropic" }).structuredModes,
+    ["prompt_only"],
+  );
+
+  // 2. invokeStructuredLlmDetailed + recordFailedMode on explicit openai_responses isolates failures
+  //    and falls back from json_schema -> json_object instead of collapsing to prompt_only.
+  const originalResolve = factory.resolveLLMClientOptions;
+  const originalCreate = factory.createLLMFromResolvedOptions;
+  const originalGet = factory.getLLM;
+  t.after(() => {
+    factory.resolveLLMClientOptions = originalResolve;
+    factory.createLLMFromResolvedOptions = originalCreate;
+    factory.getLLM = originalGet;
+  });
+  const calls = [];
+  factory.resolveLLMClientOptions = async (prov, options = {}) => {
+    const protocol = options.requestProtocol ?? "openai_compatible";
+    return {
+      provider: prov,
+      providerName: prov,
+      model: options.model,
+      baseURL: options.baseURL,
+      temperature: 0.2,
+      authMode: "none",
+      concurrencyLimit: 0,
+      requestIntervalMs: 0,
+      requestProtocol: protocol,
+      structuredStrategy: options.structuredStrategy,
+      executionMode: options.executionMode ?? "plain",
+      maxTokens: options.maxTokens,
+      reasoningEnabled: options.reasoningEnabled ?? false,
+      ...resolveProviderReasoningBehavior({
+        provider: prov,
+        model: options.model,
+        baseURL: options.baseURL,
+        requestProtocol: protocol,
+        reasoningEnabled: options.reasoningEnabled ?? false,
+      }),
+    };
+  };
+  factory.createLLMFromResolvedOptions = (resolved) => ({
+    stream: async () => {
+      calls.push(resolved.structuredStrategy);
+      if (resolved.structuredStrategy === "json_schema") {
+        throw Object.assign(new Error(fixtures.unsupported.message), { status: 400 });
+      }
+      return stream(fixtures.ok);
+    },
+  });
+
+  const invokeResp = () => invokeStructuredLlmDetailed({
+    provider,
+    model,
+    baseURL: v1BaseURL,
+    requestProtocol: "openai_responses",
+    schema,
+    label: "compat.fixture.responses-isolation",
+    systemPrompt: "JSON",
+    userPrompt: "ok",
+    disableFallbackModel: true,
+    maxRepairAttempts: 0,
+  });
+
+  assert.deepEqual((await invokeResp()).data, { ok: true });
+  assert.deepEqual(calls, ["json_schema", "json_object"]);
+  assert.deepEqual(
+    compat.resolveCapability({ provider, model, baseURL: v1BaseURL, requestProtocol: "openai_responses" }).failedModes,
+    ["json_schema"],
+  );
+  assert.deepEqual(
+    compat.resolveCapability({ provider, model, baseURL: v1BaseURL, requestProtocol: "openai_compatible" }).failedModes,
+    [],
+  );
+  assert.deepEqual(
+    compat.resolveCapability({ provider, model, baseURL: v1BaseURL, requestProtocol: "anthropic" }).failedModes,
+    [],
+  );
+
+  // Second call skips failed json_schema and goes straight to json_object
+  calls.length = 0;
+  assert.deepEqual((await invokeResp()).data, { ok: true });
+  assert.deepEqual(calls, ["json_object"]);
+
+  // 3. structuredOutput, reasoning helpers, and fallback candidate filter agree on inferred/explicit protocol
+  assert.equal(
+    resolveStructuredOutputProfile({ provider, model, baseURL: anthBaseURL, requestProtocol: "auto" }).preferredStructuredStrategy,
+    "prompt_json",
+  );
+  assert.deepEqual(
+    resolveStructuredOutputProfile({ provider, model, baseURL: anthBaseURL }).structuredModes,
+    ["prompt_only"],
+  );
+  assert.equal(supportsProviderReasoningEffort(provider, anthBaseURL, model, "auto"), false);
+  assert.equal(supportsProviderReasoningEffort(provider, v1BaseURL, model, "anthropic"), false);
+  assert.equal(supportsProviderReasoningEffort(provider, v1BaseURL, model, "openai_responses"), true);
+  assert.equal(
+    resolveProviderReasoningBehavior({ provider, baseURL: anthBaseURL, model, reasoningEnabled: false }).includeRawResponse,
+    false,
+  );
+  assert.equal(
+    resolveProviderReasoningBehavior({ provider: "anthropic", baseURL: "https://api.anthropic.com/v1", model: "claude-sonnet-4", reasoningEnabled: false }).includeRawResponse,
+    false,
+  );
+
+  // Protocol-scoped helpers isolate GLM thinking toggle and MiniMax family check
+  const glmIdentityAnth = { provider: "glm", model: "glm-4.5", baseURL: "https://open.bigmodel.cn/anthropic", requestProtocol: "anthropic" };
+  await compat.saveCapability(glmIdentityAnth, {
+    ...compat.builtinCapability(glmIdentityAnth),
+    source: "user_override",
+    thinkingToggle: { supported: false, control: "none", effort: false },
+  });
+  assert.equal(isGlmThinkingModeProvider("glm", "https://open.bigmodel.cn/anthropic", "glm-4.5", "anthropic"), false);
+  assert.equal(isGlmThinkingModeProvider("glm", "https://open.bigmodel.cn/api/paas/v4", "glm-4.5", "openai_compatible"), true);
+  await deleteProviderCapabilities("glm");
+
+  assert.equal(isMiniMaxCompatibleProvider("minimax", "https://api.minimax.io/v1", "MiniMax-M2", "openai_compatible"), true);
+  assert.equal(isMiniMaxCompatibleProvider("minimax", "https://api.minimax.io/anthropic", "MiniMax-M2", "anthropic"), true);
+
+  // filterCompatibleFallbackCandidates rejects anthropic strictJsonSchema candidate and keeps openai_responses
+  const filtered = filterCompatibleFallbackCandidates(
+    [
+      { provider, model, baseURL: v1BaseURL, requestProtocol: "anthropic" },
+      { provider, model, baseURL: v1BaseURL, requestProtocol: "openai_responses" },
+    ],
+    { structuredOutput: true, strictJsonSchema: true, requiredStructuredMode: "json_schema" },
+  );
+  assert.equal(filtered.skipped.length, 2, "anthropic rejects strict json_schema and openai_responses has recorded failedMode json_schema");
+  const filteredFresh = filterCompatibleFallbackCandidates(
+    [
+      { provider, model: "fresh-model", baseURL: v1BaseURL, requestProtocol: "anthropic" },
+      { provider, model: "fresh-model", baseURL: v1BaseURL, requestProtocol: "openai_responses" },
+    ],
+    { structuredOutput: true, strictJsonSchema: true, requiredStructuredMode: "json_schema" },
+  );
+  assert.equal(filteredFresh.compatible.length, 1);
+  assert.equal(filteredFresh.compatible[0].requestProtocol, "openai_responses");
+  assert.equal(filteredFresh.skipped.length, 1);
+  assert.equal(filteredFresh.skipped[0].candidate.requestProtocol, "anthropic");
+});

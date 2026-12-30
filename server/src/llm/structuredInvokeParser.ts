@@ -390,11 +390,13 @@ export function shouldUseJsonObjectResponseFormat<T>(
   model: string | undefined,
   schema: ZodType<T>,
   baseURL?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
 ): boolean {
   const profile = resolveStructuredOutputProfile({
     provider,
     model,
     baseURL,
+    requestProtocol,
     executionMode: "structured",
   });
   return selectStructuredOutputStrategy(profile, schema) === "json_object";

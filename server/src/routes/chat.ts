@@ -239,6 +239,7 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
       resolvedLLM.provider,
       resolvedLLM.baseURL,
       resolvedLLM.model,
+      resolvedLLM.requestProtocol,
     );
     const thinkFilter = isMiniMaxStream ? new ThinkTagStreamFilter() : null;
     let miniMaxContentBuffer = "";

@@ -236,6 +236,7 @@ export interface ModelRouteConnectivityStatus {
   ok: boolean;
   latency: number | null;
   error: string | null;
+  errorUiMessage?: UiMessage | null;
   requestProtocol: ModelRouteRequestProtocol | null;
   recommendedProtocol?: ProviderRequestProtocol | null;
   protocolMismatch?: boolean;
@@ -244,12 +245,14 @@ export interface ModelRouteConnectivityStatus {
     ok: boolean;
     latency: number | null;
     error: string | null;
+    errorUiMessage?: UiMessage | null;
     requestProtocol: ModelRouteRequestProtocol | null;
   } | null;
   structured: {
     ok: boolean;
     latency: number | null;
     error: string | null;
+    errorUiMessage?: UiMessage | null;
     requestProtocol: ModelRouteRequestProtocol | null;
     strategy: string | null;
     reasoningForcedOff: boolean;
@@ -782,12 +785,14 @@ export async function testLLMConnection(payload: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        errorUiMessage?: UiMessage | null;
         requestProtocol?: ModelRouteRequestProtocol | null;
       } | null;
       structured: {
         ok: boolean;
         latency: number | null;
         error: string | null;
+        errorUiMessage?: UiMessage | null;
         requestProtocol?: ModelRouteRequestProtocol | null;
         strategy: string | null;
         reasoningForcedOff: boolean;

@@ -599,6 +599,12 @@ function customConnectionHint(error: unknown, baseURL?: string): ConnectionHint 
   return undefined;
 }
 
+const CONNECTIVITY_DIAGNOSTIC_KEYS = new Set([
+  "serviceErrors:connectivityResponsesOnAnthropicUrl",
+  "serviceErrors:connectivityResponsesUnsupported",
+  "serviceErrors:connectivityReasoningEffortUnsupported",
+]);
+
 router.post(
   "/test",
   validate({ body: llmTestSchema }),
@@ -632,13 +638,31 @@ router.post(
             ? result.plain?.ok === false
             : result.plain?.ok === false && result.structured?.ok === false;
       if (shouldFail) {
-        const hint = !isBuiltInProvider(provider) ? customConnectionHint(result.error, baseURL) : undefined;
-        if (hint) throw connectionError(hint);
-        if (/API Key|未配置/.test(result.error ?? "")) {
-          next(new AppError(result.error ?? "未配置可用的模型连接。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
+        const failingProbe = probeMode === "structured"
+          ? result.structured
+          : probeMode === "plain"
+            ? result.plain
+            : result;
+        const failingError = failingProbe?.error ?? result.error;
+        const failingUiMessage = failingProbe?.errorUiMessage ?? result.errorUiMessage ?? null;
+        const hasConnectivityDiagnosticHint = Boolean(
+          failingUiMessage && CONNECTIVITY_DIAGNOSTIC_KEYS.has(failingUiMessage.key),
+        );
+        if (hasConnectivityDiagnosticHint && failingUiMessage) {
+          next(new AppError(failingError ?? "模型连通性测试失败。", 400, { uiMessage: failingUiMessage }));
           return;
         }
-        next(new AppError(result.error ?? "模型连通性测试失败。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:connectionTestFailed" } }));
+        const hint = !isBuiltInProvider(provider) ? customConnectionHint(failingError, baseURL) : undefined;
+        if (hint) throw connectionError(hint);
+        if (failingUiMessage) {
+          next(new AppError(failingError ?? "模型连通性测试失败。", 400, { uiMessage: failingUiMessage }));
+          return;
+        }
+        if (/API Key|未配置/.test(failingError ?? "")) {
+          next(new AppError(failingError ?? "未配置可用的模型连接。", 400, failingError != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
+          return;
+        }
+        next(new AppError(failingError ?? "模型连通性测试失败。", 400, failingError != null ? undefined : { uiMessage: { key: "serviceErrors:connectionTestFailed" } }));
         return;
       }
       const response: ApiResponse<{

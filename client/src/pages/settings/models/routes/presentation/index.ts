@@ -1,6 +1,6 @@
-import {i18n as uiI18n} from "@/i18n";
-import type {ModelRouteConnectivityStatus} from "@/api/settings";
-import {formatConnectivityStatus as rawFormat,defaultConnectivityCopy} from "..";
+import {i18n as uiI18n,localizeMessage} from "../../../../../i18n/index.ts";
+import type {ModelRouteConnectivityStatus} from "../../../../../api/settings.ts";
+import {formatConnectivityStatus as rawFormat,defaultConnectivityCopy} from "../connectivity.ts";
 export function formatConnectivityStatus(status?:ModelRouteConnectivityStatus|null):string {
  return rawFormat(status,{
   ...defaultConnectivityCopy,
@@ -9,6 +9,7 @@ export function formatConnectivityStatus(status?:ModelRouteConnectivityStatus|nu
   structuredFailure:(category,error)=>uiI18n.t("routesStructuredCheckFailed",{ns:"settingsPages",category,error}),
   plainSuccess:latency=>uiI18n.t("routesChatConnectionPassed",{ns:"settingsPages",latency}),plainFailure:error=>uiI18n.t("routesChatConnectionFailed",{ns:"settingsPages",error}),
   latency:latency=>uiI18n.t("routesMs",{ns:"settingsPages",latency}),
+  localizeError:(uiMessage,fallback)=>localizeMessage(uiMessage??undefined,fallback??uiI18n.t("routesUnknownError",{ns:"settingsPages"})),
  });
 }
 export {

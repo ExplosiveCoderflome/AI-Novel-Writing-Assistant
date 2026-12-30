@@ -54,7 +54,12 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
     requestProtocol: input.requestProtocol ?? (input.provider === "anthropic" ? "anthropic" : undefined),
     maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false }));
-  const resolvedIdentity: ModelIdentity = { ...input, requestProtocol: base.requestProtocol };
+  const resolvedIdentity: ModelIdentity = {
+    ...input,
+    model: base.model ?? input.model,
+    baseURL: base.baseURL ?? input.baseURL,
+    requestProtocol: base.requestProtocol,
+  };
   const previous = await loadObservedCapability(resolvedIdentity);
   // LangChain drops vendor reasoning fields unless the original delta is retained.
   base.includeRawResponse = true;

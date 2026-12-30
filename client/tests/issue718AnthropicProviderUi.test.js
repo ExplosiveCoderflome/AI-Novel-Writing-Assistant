@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { setLocale } from "../src/i18n/index.ts";
+import { presentApiError, setLocale } from "../src/i18n/index.ts";
 import {
   formatProviderProtocolLabel,
   getRecommendedTestProtocol,
@@ -12,6 +12,7 @@ import {
   inferSuggestedProtocolFromBaseUrl,
   presentProviderTest,
 } from "../src/pages/settings/models/providerPresentation.ts";
+import { formatConnectivityStatus } from "../src/pages/settings/models/routes/presentation/index.ts";
 import {
   getStructuredResponseFormatOptions,
   resolveEffectiveRouteProtocol,
@@ -535,4 +536,133 @@ test("issue718 ModelRouteRow and ModelRouteFields follow provider effectiveProto
     dom.window.close();
     if (fs.existsSync(output)) fs.unlinkSync(output);
   }
+});
+
+test("issue718 connectivity diagnostic hints render bilingually across presentApiError, presentProviderTest, and formatConnectivityStatus", async (t) => {
+  t.after(() => setLocale("zh-CN"));
+
+  const cjk = /[\u4e00-\u9fff]/;
+  const anthropicHintMsg = {
+    key: "serviceErrors:connectivityResponsesOnAnthropicUrl",
+    fallback: "当前接口地址看起来是 Anthropic 兼容路径，不支持 Responses API（/v1/responses）。建议将请求协议切换为「Anthropic 兼容（/v1/messages）」。",
+  };
+  const genericResponsesHintMsg = {
+    key: "serviceErrors:connectivityResponsesUnsupported",
+    fallback: "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。",
+  };
+  const effortHintMsg = {
+    key: "serviceErrors:connectivityReasoningEffortUnsupported",
+    params: { effort: "high" },
+    fallback: "当前模型或中转不支持思考强度参数（high）。",
+  };
+
+  // zh-CN assertions
+  await setLocale("zh-CN");
+  assert.match(
+    presentApiError(400, { error: anthropicHintMsg.fallback, uiMessage: anthropicHintMsg }).title,
+    /Anthropic 兼容（\/v1\/messages）/,
+  );
+  assert.match(
+    presentApiError(400, { error: genericResponsesHintMsg.fallback, uiMessage: genericResponsesHintMsg }).title,
+    /OpenAI 兼容（Chat Completions）/,
+  );
+  assert.match(
+    presentApiError(400, { error: effortHintMsg.fallback, uiMessage: effortHintMsg }).title,
+    /思考强度参数（high）/,
+  );
+
+  // en assertions (no CJK characters leaked)
+  await setLocale("en");
+  for (const [uiMessage, expectedPattern] of [
+    [anthropicHintMsg, /Anthropic-compatible \(\/v1\/messages\)/],
+    [genericResponsesHintMsg, /OpenAI-compatible \(Chat Completions\)/],
+    [effortHintMsg, /reasoning effort parameter \(high\)/],
+  ]) {
+    const presented = presentApiError(400, { error: uiMessage.fallback, uiMessage });
+    assert.match(presented.title, expectedPattern);
+    assert.doesNotMatch(presented.title, cjk);
+  }
+
+  // presentProviderTest with Error carrying uiMessage
+  const errorWithDescriptor = Object.assign(new Error(anthropicHintMsg.fallback), {
+    status: 400,
+    uiMessage: anthropicHintMsg,
+  });
+  await setLocale("zh-CN");
+  assert.match(presentProviderTest({ error: errorWithDescriptor }), /Anthropic 兼容（\/v1\/messages）/);
+  await setLocale("en");
+  const enTestError = presentProviderTest({ error: errorWithDescriptor });
+  assert.match(enTestError, /Anthropic-compatible \(\/v1\/messages\)/);
+  assert.doesNotMatch(enTestError, cjk);
+
+  // presentProviderTest with partial response carrying plain & structured errorUiMessage
+  const partialResponse = {
+    response: {
+      success: true,
+      data: {
+        success: false,
+        model: "deepseek-chat",
+        latency: null,
+        requestProtocol: "openai_responses",
+        plain: {
+          ok: false,
+          latency: null,
+          error: anthropicHintMsg.fallback,
+          errorUiMessage: anthropicHintMsg,
+          requestProtocol: "openai_responses",
+        },
+        structured: {
+          ok: false,
+          latency: null,
+          error: effortHintMsg.fallback,
+          errorUiMessage: effortHintMsg,
+          requestProtocol: "openai_compatible",
+          strategy: null,
+          reasoningForcedOff: false,
+          fallbackAvailable: false,
+          fallbackUsed: false,
+          errorCategory: "transport_error",
+          nativeJsonObject: false,
+          nativeJsonSchema: false,
+          profileFamily: null,
+        },
+      },
+    },
+  };
+  await setLocale("zh-CN");
+  const zhPartial = presentProviderTest(partialResponse);
+  assert.match(zhPartial, /Anthropic 兼容（\/v1\/messages）/);
+  assert.match(zhPartial, /思考强度参数（high）/);
+  await setLocale("en");
+  const enPartial = presentProviderTest(partialResponse);
+  assert.match(enPartial, /Anthropic-compatible \(\/v1\/messages\)/);
+  assert.match(enPartial, /reasoning effort parameter \(high\)/);
+  assert.doesNotMatch(enPartial, cjk);
+
+  // formatConnectivityStatus renders localized plain and structured errors
+  const routeStatus = {
+    taskType: "planner",
+    testedProtocol: "openai_responses",
+    testedFormat: "auto",
+    testedReasoningEffort: null,
+    recommendation: null,
+    provider: "deepseek",
+    model: "deepseek-chat",
+    ok: false,
+    latency: null,
+    error: anthropicHintMsg.fallback,
+    errorUiMessage: anthropicHintMsg,
+    requestProtocol: "openai_responses",
+    plain: partialResponse.response.data.plain,
+    structured: partialResponse.response.data.structured,
+  };
+  await setLocale("zh-CN");
+  const zhRoute = formatConnectivityStatus(routeStatus);
+  assert.match(zhRoute, /Anthropic 兼容（\/v1\/messages）/);
+  assert.match(zhRoute, /思考强度参数（high）/);
+  await setLocale("en");
+  const enRoute = formatConnectivityStatus(routeStatus);
+  assert.match(enRoute, /Anthropic-compatible \(\/v1\/messages\)/);
+  assert.match(enRoute, /reasoning effort parameter \(high\)/);
+  assert.doesNotMatch(enRoute, cjk);
 });

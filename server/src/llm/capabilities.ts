@@ -24,11 +24,17 @@ export interface ModelParameterCompatibility {
   maximumTemperature?: number;
 }
 
-export function supportsForcedJsonOutput(provider: LLMProvider, model?: string, baseURL?: string): boolean {
+export function supportsForcedJsonOutput(
+  provider: LLMProvider,
+  model?: string,
+  baseURL?: string,
+  requestProtocol?: ModelRouteRequestProtocol,
+): boolean {
   return canUseForcedJsonOutput(resolveStructuredOutputProfile({
     provider,
     model,
     baseURL,
+    requestProtocol,
     executionMode: "structured",
   }));
 }

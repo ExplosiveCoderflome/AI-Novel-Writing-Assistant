@@ -2,7 +2,7 @@ import type { UiMessage } from "@ai-novel/shared/types/api";
 import { isLikelyAnthropicBaseUrl, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import type { testLLMConnection } from "../../../api/settings.ts";
-import { i18n, presentErrorMessage } from "../../../i18n/index.ts";
+import { i18n, localizeMessage, presentErrorMessage } from "../../../i18n/index.ts";
 import type modelManagement from "../../../i18n/locales/zh-CN/features/settingsPages/modelManagement.ts";
 
 type MessageKey = Exclude<keyof typeof modelManagement, "events">;
@@ -151,7 +151,7 @@ export function presentProviderTest(result: ProviderTestResult): string {
   if (plain) {
     chat = plain.ok
       ? t("routesChatConnectionPassed", { latency: plain.latency == null ? "" : t("routesMs", { latency: plain.latency }) })
-      : t("routesChatConnectionFailed", { error: plain.error ?? t("routesUnknownError") });
+      : t("routesChatConnectionFailed", { error: localizeMessage(plain.errorUiMessage ?? undefined, plain.error ?? t("routesUnknownError")) });
   }
   const details: string[] = [];
   if (!structured) {
@@ -163,7 +163,8 @@ export function presentProviderTest(result: ProviderTestResult): string {
   } else {
     details.push(t("modelManagement.structuredFailed"));
     if (structured.errorCategory) details.push(t("modelManagement.structuredCategory", { category: structured.errorCategory }));
-    if (structured.error) details.push(structured.error);
+    const structuredError = localizeMessage(structured.errorUiMessage ?? undefined, structured.error ?? "");
+    if (structuredError) details.push(structuredError);
   }
   const structuredSummary = details.join(" · ");
   const summary = typeof latency === "number"
