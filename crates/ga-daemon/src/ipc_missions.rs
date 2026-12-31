@@ -197,6 +197,28 @@ pub fn try_handle_missions(
                 Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
             }
         }
+        ("GET", "/projects/status") => {
+            let alias = qparam(query, "alias").unwrap_or_default();
+            match crate::project_loop::inspect_project_status(state, &alias) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/projects/step") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match crate::project_loop::start_project_step(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/projects/cancel") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let alias = val.get("alias").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::project_loop::cancel_project_step(alias) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
         ("GET", "/workspaces") => {
             let aliases = load_workspace_aliases(&state.data_dir, &state.repo_root);
             Some(write_json(stream, 200, json!({"workspaces": aliases, "count": aliases.len()})))

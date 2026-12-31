@@ -93,8 +93,8 @@ pub fn upsert_workspace_alias(
         return Err("alias must be non-empty ASCII alphanumeric, '-', or '_'".into());
     }
     let clean_mode = mode.trim().to_ascii_lowercase();
-    if clean_mode != "ro" && clean_mode != "worktree" {
-        return Err("mode must be 'ro' or 'worktree'".into());
+    if clean_mode != "ro" && clean_mode != "worktree" && clean_mode != "branch" {
+        return Err("mode must be 'ro', 'worktree', or 'branch'".into());
     }
     validate_alias_path(path, data_dir)?;
     let entry = WorkspaceAlias {
@@ -182,7 +182,100 @@ pub struct PreparedWorkspace {
     pub source_root: Option<PathBuf>,
 }
 
-/// Prepare an isolated workspace for a mission according to optional alias (`ro` or `worktree`).
+/// Validate a persistent project feature branch name (fail-closed: `feat/*` or `mission/*` only).
+pub fn validate_project_branch_name(branch: &str) -> Result<String, String> {
+    let b = branch.trim();
+    let ok_prefix = b.starts_with("feat/") || b.starts_with("mission/");
+    if !ok_prefix || b.len() < 6 || b.len() > 80 {
+        return Err("project branch must start with 'feat/' or 'mission/' (6..=80 chars)".into());
+    }
+    if b.contains("..") || b.contains("@{") || b.ends_with('/') || b.ends_with('.') || b.contains("//") {
+        return Err("project branch contains invalid git ref syntax".into());
+    }
+    if !b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._/-".contains(&c)) {
+        return Err("project branch must contain only ASCII [A-Za-z0-9._/-]".into());
+    }
+    let lc = b.to_ascii_lowercase();
+    for seg in lc.split('/') {
+        if matches!(seg, "main" | "master" | "beta" | "head") {
+            return Err(format!("protected branch segment '{seg}' is forbidden"));
+        }
+    }
+    Ok(b.to_string())
+}
+
+fn branch_dir_slug(branch: &str) -> String {
+    let mut out = String::new();
+    for c in branch.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// Ensure a persistent git worktree checked out on `branch` exists for continuous milestone development.
+pub fn ensure_project_branch_worktree(
+    data_dir: &Path,
+    src_canon: &Path,
+    alias: &str,
+    branch: &str,
+) -> Result<PathBuf, String> {
+    let valid_branch = validate_project_branch_name(branch)?;
+    let repo_root = strip_verbatim_prefix(src_canon);
+    if !repo_root.join(".git").exists() {
+        return Err(format!("workspace '@{alias}' is not a git repository"));
+    }
+    let head_check = crate::no_window(&mut Command::new("git"))
+        .arg("-C").arg(&repo_root).args(["rev-parse", "--verify", "HEAD"])
+        .output().map_err(|e| format!("git rev-parse HEAD failed: {e}"))?;
+    if !head_check.status.success() {
+        return Err(format!(
+            "repository '@{alias}' has no initial commit yet (unborn HEAD); create an initial commit on main first"
+        ));
+    }
+
+    let wt_parent = data_dir.join("projects").join(alias).join(branch_dir_slug(&valid_branch));
+    let wt_dir = wt_parent.join("worktree");
+    if wt_dir.join(".git").exists() {
+        let cur = crate::no_window(&mut Command::new("git"))
+            .arg("-C").arg(&wt_dir).args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .output().map_err(|e| format!("git rev-parse abbrev-ref failed: {e}"))?;
+        let cur_name = String::from_utf8_lossy(&cur.stdout).trim().to_string();
+        if cur_name != valid_branch {
+            let co = crate::no_window(&mut Command::new("git"))
+                .arg("-C").arg(&wt_dir).args(["checkout", &valid_branch])
+                .output().map_err(|e| format!("git checkout {valid_branch} failed: {e}"))?;
+            if !co.status.success() {
+                return Err(format!("git checkout {valid_branch} error: {}", String::from_utf8_lossy(&co.stderr).trim()));
+            }
+        }
+        return Ok(wt_dir);
+    }
+
+    fs::create_dir_all(&wt_parent).map_err(|e| format!("create project worktree parent: {e}"))?;
+    let ref_name = format!("refs/heads/{valid_branch}");
+    let ref_exists = crate::no_window(&mut Command::new("git"))
+        .arg("-C").arg(&repo_root).args(["show-ref", "--verify", "--quiet", &ref_name])
+        .status().map(|s| s.success()).unwrap_or(false);
+    let mut gcmd = Command::new("git");
+    crate::no_window(&mut gcmd);
+    gcmd.arg("-C").arg(&repo_root).arg("worktree").arg("add");
+    if ref_exists {
+        gcmd.arg(&wt_dir).arg(&valid_branch);
+    } else {
+        gcmd.args(["-b", &valid_branch]).arg(&wt_dir).arg("HEAD");
+    }
+    let out = gcmd.output().map_err(|e| format!("git worktree add failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git worktree add error: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(wt_dir)
+}
+
+/// Prepare an isolated workspace for a mission according to optional alias (`ro`, `worktree`, or `branch`).
 pub fn prepare_mission_workspace(
     data_dir: &Path,
     repo_root: &Path,
@@ -212,7 +305,13 @@ pub fn prepare_mission_workspace(
         .ok_or_else(|| format!("unknown workspace alias '@{alias_clean}'"))?;
     let src_canon = strip_verbatim_prefix(&validate_alias_path(&entry.path, data_dir)?);
 
-    if entry.mode == "worktree" && src_canon.join(".git").exists() {
+    if (entry.mode == "worktree" || entry.mode == "branch") && src_canon.join(".git").exists() {
+        let head_ok = crate::no_window(&mut Command::new("git"))
+            .arg("-C").arg(&src_canon).args(["rev-parse", "--verify", "HEAD"])
+            .status().map(|s| s.success()).unwrap_or(false);
+        if !head_ok {
+            return Err(format!("repository '@{alias_clean}' has no initial commit yet (unborn HEAD)"));
+        }
         let wt_dir = base_dir.join("worktree");
         fs::create_dir_all(&base_dir).map_err(|e| format!("create mission dir: {e}"))?;
         let mut gcmd = Command::new("git");
@@ -462,6 +561,26 @@ mod tests {
         let brief = build_readonly_memory_brief(&dir, "Please verify artifacts and write a summary report");
         assert!(brief.contains("[Read-Only Context Brief]"));
         assert!(brief.chars().count() <= MAX_MEMORY_BRIEF_CHARS);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_branch_name_and_unborn_head_fail_closed() {
+        assert!(validate_project_branch_name("feat/csa-mvp").is_ok());
+        assert!(validate_project_branch_name("mission/m1-fix").is_ok());
+        assert!(validate_project_branch_name("main").is_err());
+        assert!(validate_project_branch_name("feat/main").is_err());
+        assert!(validate_project_branch_name("feat/../escape").is_err());
+        assert!(validate_project_branch_name("beta").is_err());
+
+        let dir = std::env::temp_dir().join(format!("ga-unborn-{}", uuid::Uuid::new_v4()));
+        let repo = dir.join("repo");
+        let data = dir.join(".ga-data");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        let _ = Command::new("git").arg("init").arg("-b").arg("main").arg(&repo).output();
+        let err = ensure_project_branch_worktree(&data, &repo, "empty", "feat/init").unwrap_err();
+        assert!(err.contains("unborn HEAD"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

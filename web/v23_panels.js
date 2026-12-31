@@ -354,7 +354,85 @@ async function runExpertFromUi(btn) {
   }
 }
 
+function openProjectLoopPanel() {
+  refreshProjectLoop();
+  const el = document.getElementById('projectLoopSection');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function refreshProjectLoop() {
+  const sel = document.getElementById('projAliasSelect');
+  const meta = document.getElementById('projMeta');
+  const body = document.getElementById('projBody');
+  if (!sel || !meta || !body) return;
+  try {
+    const wsRes = await jget('/workspaces');
+    const eligible = (wsRes.workspaces || []).filter(w => w.mode === 'branch' || w.mode === 'worktree');
+    if (!eligible.length) {
+      sel.innerHTML = '';
+      meta.textContent = '未注册 branch/worktree 模式工作区';
+      body.textContent = '请通过 POST /workspaces 注册含 STATE.json 的项目仓库。';
+      return;
+    }
+    const prev = sel.value;
+    if (sel.options.length !== eligible.length) {
+      sel.innerHTML = eligible.map(w => `<option value="${esc(w.alias)}">@${esc(w.alias)} (${esc(w.mode)})</option>`).join('');
+      if (prev && eligible.some(w => w.alias === prev)) sel.value = prev;
+      else if (eligible.some(w => w.alias === 'cybersecurityagent')) sel.value = 'cybersecurityagent';
+    }
+    const alias = sel.value || eligible[0].alias;
+    const st = await jget('/projects/status?alias=' + encodeURIComponent(alias));
+    if (st.error) {
+      meta.textContent = '无法读取 STATE.json';
+      body.textContent = st.error;
+      return;
+    }
+    const lockTag = st.security_scope_lock ? '<span class="badge ok">🔒 Scope Lock</span>' : '';
+    const nextTxt = st.next_milestone ? `${st.next_milestone.id} · ${st.next_milestone.title}` : '全部已完成';
+    meta.innerHTML = `<b>${esc(st.project)}</b> · 分支 <code>${esc(st.active_branch)}</code> · 进度 <b>${esc(st.completed_count)}/${esc(st.total_count)}</b> ${lockTag}` +
+      (st.running_milestone ? ` · <span class="badge" style="background:rgba(210,153,34,.2);color:var(--warn);">运行中 ${esc(st.running_milestone)}</span>` : '') +
+      ` · 下一步：${esc(nextTxt)}`;
+    const rows = (st.milestones || []).map(m => {
+      const cls = m.status === 'done' ? 'ok' : (m.status === 'failed' ? 'halt' : '');
+      return `<div class="row">` +
+        `<div><b>${esc(m.id)}</b> · ${esc(m.title)} <span class="sub">(${esc(m.effort || 'medium')}${m.last_commit ? ' · ' + esc(m.last_commit) : ''})</span></div>` +
+        `<span class="badge ${cls}">${esc(m.status)}</span></div>`;
+    }).join('');
+    body.innerHTML = rows || '无里程碑定义。';
+  } catch (e) {
+    meta.textContent = '加载失败';
+    body.textContent = String(e.message || e);
+  }
+}
+
+async function triggerProjectStep(dryRun, btn) {
+  const sel = document.getElementById('projAliasSelect');
+  const out = document.getElementById('projActionOut');
+  const alias = sel ? sel.value : '';
+  if (!alias) return;
+  if (btn) btn.disabled = true;
+  if (out) out.textContent = dryRun ? '预演检查中...' : '正在启动里程碑任务...';
+  try {
+    const res = await jpost('/projects/step', { alias, dry_run: !!dryRun });
+    if (res.error) {
+      if (out) out.textContent = '❌ 被拦截/失败：' + res.error;
+    } else if (dryRun) {
+      const ms = res.milestone || {};
+      if (out) out.textContent = `✅ 预演通过：${res.project} · ${ms.id}（${res.branch} · effort=${res.effort} · Scope Lock=${res.scope_lock_ok} · 未修改文件）`;
+    } else {
+      if (out) out.textContent = `🚀 已启动 ${res.project} · ${res.milestone_id}（分支 ${res.branch} · effort=${res.effort}），完成后会推送 Telegram。`;
+    }
+    await refreshProjectLoop();
+  } catch (e) {
+    if (out) out.textContent = '失败：' + (e.message || e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 refreshBriefingMail();
 refreshReflexExperts();
 refreshBrain();
+refreshProjectLoop();
 setInterval(refreshBriefingMail, 60000);
+setInterval(refreshProjectLoop, 15000);

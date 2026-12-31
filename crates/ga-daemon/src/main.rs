@@ -31,6 +31,8 @@ mod morning_brief;
 mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
+mod project_loop;
+mod project_loop_checks;
 mod prompt_cache;
 mod reflex_compiler;
 mod reflex_runtime;

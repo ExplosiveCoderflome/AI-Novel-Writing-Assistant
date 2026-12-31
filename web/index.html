@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v2.1 — Always-On Control Room</title>
+<title>GeneralAgent v2.4 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v2.3 · Always-On Control Room</h1>
+    <h1>GeneralAgent v2.4 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -54,6 +54,7 @@
     <button onclick="openBriefingMailPanel()">☀️ 早报与邮件</button>
     <button onclick="openReflexExpertPanel()">⚡ 反射与专家</button>
     <button onclick="openMissionsPanel()">🚀 多步任务</button>
+    <button onclick="openProjectLoopPanel()">🛠️ 项目闭环</button>
     <button onclick="openBrainPanel()">🧠 大脑进化</button>
     <button onclick="openJobsPanel()">⏱️ 定时任务</button>
     <button onclick="openFeatureDirectory()">📖 功能列表</button>
@@ -157,6 +158,21 @@
       <textarea id="expertInput" rows="2" style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px;font-family:inherit;font-size:12px;" placeholder="示例：The careless engineer forgot to check config. SLO 99.9% error rate 1.44%."></textarea>
       <div id="expertOutput" class="sub" style="margin-top:6px;max-height:220px;overflow:auto;"></div>
     </div>
+  </section>
+
+  <section id="projectLoopSection" class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">Project Delivery Loop · 项目交付闭环（v2.4 · 持久分支）</h2>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <select id="projAliasSelect" onchange="refreshProjectLoop()" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;"></select>
+        <button onclick="refreshProjectLoop()">刷新</button>
+        <button onclick="triggerProjectStep(true, this)">🔍 预演下一步 (Dry-Run)</button>
+        <button class="primary" onclick="triggerProjectStep(false, this)">▶ 推进下一个里程碑</button>
+      </div>
+    </div>
+    <div id="projMeta" class="sub" style="margin-bottom:6px;">加载项目状态...</div>
+    <div id="projBody" class="sub">暂无绑定项目。</div>
+    <div id="projActionOut" class="sub" style="margin-top:6px;"></div>
   </section>
 
   <section id="missionsSection" class="card" style="margin-bottom:14px;">
