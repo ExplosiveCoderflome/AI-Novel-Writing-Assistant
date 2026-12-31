@@ -290,7 +290,7 @@ func isInstantLookupText(raw string) bool {
 	case "看邮件", "查邮件", "最近邮件", "邮箱", "所有邮件",
 		"条件反射", "反射列表", "已编译技能", "专家列表", "认知专家",
 		"功能列表", "定时任务", "任务进度", "任务列表", "多步任务", "查进度",
-		"常用配方", "配方列表":
+		"常用配方", "配方列表", "白盒审计", "代码安全体检":
 		return true
 	}
 	lc := strings.ToLower(strings.Split(t, " ")[0])
@@ -299,7 +299,7 @@ func isInstantLookupText(raw string) bool {
 	}
 	switch lc {
 	case "/mail", "/reflex", "/reflexes", "/expert", "/experts",
-		"/jobs", "/features", "/missions", "/recipe", "/recipes", "/help", "/start":
+		"/jobs", "/features", "/missions", "/recipe", "/recipes", "/audit", "/help", "/start":
 		return true
 	}
 	return false

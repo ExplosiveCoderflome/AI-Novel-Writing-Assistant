@@ -506,6 +506,26 @@ pub fn run_target_cycle_with_source(
                 }
             }
         }
+        "csa_weekly_audit" => {
+            let alias = cfg_val.get("alias").and_then(|v| v.as_str()).unwrap_or("generalagent");
+            if dry_run {
+                run_status = "ok".into();
+                json!({"dry_run": true, "alias": alias, "mode": "passive"})
+            } else {
+                match crate::csa_bridge::start_whitebox_audit(state, alias) {
+                    Ok(out) => {
+                        run_status = "dispatched".into();
+                        mark_run(&run_status);
+                        out
+                    }
+                    Err((_, msg)) => {
+                        run_status = "error".into();
+                        mark_run(&run_status);
+                        json!({"ok": false, "error": msg})
+                    }
+                }
+            }
+        }
         other => {
             mark_run("unsupported_kind");
             let err_msg = format!("unsupported target kind: {other}");
