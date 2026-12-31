@@ -1,3 +1,5 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
+import { agentProviders } from "../../../../llm/localAgents";
 import { ensureUniqueCustomProviderId } from "../../../../services/settings/CustomProviderId";
 import type {
   CompleteQuickSetupRequest,
@@ -144,17 +146,21 @@ export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
     }))),
   ]);
   const providerById = new Map(providers.map((provider) => [provider.id, provider]));
+  // Count enabled agents for readiness without offering them in the API key form.
+  for (const agent of await agentProviders()) {
+    providerById.set(agent.provider, { ...agent, id: agent.provider, configured: agent.isConfigured, active: true });
+  }
   const missingTaskTypes = resolvedRoutes
     .filter(({ route }) => {
       const provider = providerById.get(route.provider);
-      return !provider?.configured || !route.model.trim();
+      return !provider?.configured || !route.model.trim() || (isLocalAgent(route.provider) && !provider.models.includes(route.model));
     })
     .map(({ taskType }) => taskType);
   const plannerRoute = resolvedRoutes.find(({ taskType }) => taskType === "planner")?.route;
   const fallbackProvider = plannerRoute && providerById.get(plannerRoute.provider)?.configured
     ? providerById.get(plannerRoute.provider)
     : providers.find((provider) => provider.configured);
-  const selectedProviderOption = selection && providerById.get(selection.provider)?.configured
+  const selectedProviderOption = selection && (isLocalAgent(selection.provider) || providerById.get(selection.provider)?.configured)
     ? providerById.get(selection.provider)
     : fallbackProvider;
   const selectedProvider = selectedProviderOption?.id ?? null;
@@ -163,7 +169,8 @@ export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
     : selectedProviderOption?.currentModel ?? null;
   const hasUsableSelection = Boolean(
     selectedModel?.trim()
-    && selectedProviderOption?.configured,
+    && selectedProviderOption?.configured
+    && (!isLocalAgent(selectedProvider) || selectedProviderOption.models.includes(selectedModel!)),
   );
   const readyForCreation = hasUsableSelection && missingTaskTypes.length === 0;
   const blockingReasonUiMessages: Array<UiMessage & {fallback: string}> = [];

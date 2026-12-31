@@ -1,3 +1,5 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
+import { agentError } from "../localAgents";
 import { implicatesStructuredMode, thinkingControlKwargs } from "./adapter";
 import { HumanMessage } from "@langchain/core/messages";
 import { z } from "zod";
@@ -52,6 +54,7 @@ function isRetryableProbeError(error: unknown): boolean {
 
 // Explicit network opt-in is required by every entrypoint, including CLI and tests.
 export async function probeModel(input: ModelIdentity, options: { allowNetwork: boolean; requestDelayMs?: number }): Promise<ModelCapabilityProfile> {
+  if (isLocalAgent(input.provider)) throw agentError("unavailable");
   if (!options.allowNetwork) throw new Error("Compatibility probes require explicit network opt-in.");
   const requestDelayMs = options.requestDelayMs ?? PROBE_REQUEST_DELAY_MS;
   const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
@@ -187,7 +190,7 @@ export async function startProbe(input: ModelIdentity, allowNetwork: boolean): P
   void task.catch(() => { statuses.set(id, { state: "failed", message: "探测结果保存失败，请重试。" }); });
 }
 export async function probeIfEnabled(input: ModelIdentity): Promise<void> {
-  if (await autoProbeEnabled(input.provider)) {
+  if (!isLocalAgent(input.provider) && await autoProbeEnabled(input.provider)) {
     const resolved = await resolveLLMClientOptions(input.provider, {
       model: input.model,
       baseURL: input.baseURL,

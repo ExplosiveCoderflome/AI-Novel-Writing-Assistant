@@ -1,3 +1,5 @@
+import { isLocalAgent, LOCAL_AGENT_NAMES } from "@ai-novel/shared/types/localAgents";
+import { agentError, createAgentClient, savedAgent } from "./localAgents";
 import { AppError } from "../middleware/errorHandler";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
@@ -426,8 +428,18 @@ export async function resolveLLMClientOptions(
     }
   }
 
-  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
-  const providerName = isBuiltInProvider(resolvedProvider)
+  const agent = isLocalAgent(resolvedProvider) ? await savedAgent(resolvedProvider) : undefined;
+  if (isLocalAgent(resolvedProvider) && !agent) throw agentError("disabled");
+  if (agent) {
+    resolvedModel ??= agent.model;
+    options.apiKey = undefined;
+    options.authMode = "none";
+    options.baseURL = undefined;
+    options.requestProtocol = "openai_compatible";
+    if (options.executionMode === "structured") options.structuredStrategy = "prompt_json";
+  }
+  const dbSecret = demo || agent ? undefined : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
+  const providerName = agent ? LOCAL_AGENT_NAMES[agent.provider] : isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
   const apiKey = normalizeOptionalText(options.apiKey)
@@ -486,7 +498,7 @@ export async function resolveLLMClientOptions(
   );
   const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
   const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
-  const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
+  const concurrencyLimit = agent ? 1 : normalizeLimitValue(dbSecret?.concurrencyLimit);
   const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
   const structuredStrategy = options.structuredStrategy;
   const executionMode = options.executionMode ?? "plain";
@@ -549,7 +561,9 @@ export async function resolveLLMClientOptions(
   const effectiveReasoningEnabled = !officialStructuredDeepSeek && (
     reasoningBehavior.reasoningEnabled || (modernStructuredThinking && capability.reasoningRequired === true)
   );
-  const modelKwargs = {
+  // Keep the native effort in the execution fingerprint, including CLI-only levels like xhigh.
+  const agentEffort = agent ? (requestedReasoningEffort ?? (agent.model === model ? agent.effort : undefined)) : undefined;
+  const modelKwargs: Record<string, unknown> = agent ? (agentEffort ? { agentEffort } : {}) : {
     ...(reasoningBehavior.modelKwargs ?? {}),
     ...baseModelKwargs,
   };
@@ -572,15 +586,15 @@ export async function resolveLLMClientOptions(
     timeoutMs,
     concurrencyLimit,
     requestIntervalMs,
-    reasoningEnabled: effectiveReasoningEnabled,
-    reasoningEffort: reasoningBehavior.reasoningEffort,
+    reasoningEnabled: agent ? agentEffort !== "none" : effectiveReasoningEnabled,
+    reasoningEffort: agent ? requestedReasoningEffort : reasoningBehavior.reasoningEffort,
     modelKwargs: Object.keys(modelKwargs).length > 0 ? modelKwargs : undefined,
     includeRawResponse: reasoningBehavior.includeRawResponse,
     requestProtocol,
     executionMode,
     structuredProfile,
     structuredStrategy: structuredStrategy ?? null,
-    reasoningForcedOff: requestedReasoningEnabled && !effectiveReasoningEnabled,
+    reasoningForcedOff: !agent && requestedReasoningEnabled && !effectiveReasoningEnabled,
     taskType: options.taskType,
     promptMeta: options.promptMeta,
     modelRoute: resolvedModelRoute,
@@ -607,7 +621,11 @@ export function buildOpenAICompatibleDefaultHeaders(
 export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions): ChatOpenAI {
   if (isDemoSandbox()) resolved = {...resolved, ...demoModelConnection()};
   assertLlmExecutionConfiguration(resolved);
-  const llm = resolved.requestProtocol === "anthropic"
+  const llm = isLocalAgent(resolved.provider)
+    ? createAgentClient(resolved.provider, resolved.model,
+      typeof resolved.modelKwargs?.agentEffort === "string" ? resolved.modelKwargs.agentEffort : undefined,
+      resolved.timeoutMs) as ChatOpenAI
+    : resolved.requestProtocol === "anthropic"
     ? createAnthropicLLM({
       apiKey: resolved.apiKey,
       model: resolved.model,
@@ -678,7 +696,7 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
   const decorated = attachLLMDebugLogging(attachLLMUsageTracking(attachLLMRequestGuard(cacheAware, meta), meta, [resolved.apiKey ?? ""]), meta);
   const limited = attachLLMRequestLimiter(decorated, {
     provider: resolved.provider,
-    model: resolved.model,
+    model: isLocalAgent(resolved.provider) ? "*" : resolved.model,
     concurrencyLimit: resolved.concurrencyLimit,
     requestIntervalMs: resolved.requestIntervalMs,
   });

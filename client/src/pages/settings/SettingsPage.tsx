@@ -1,3 +1,5 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
+import ModelSources from "./models/localAgents/ModelSources";
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
@@ -76,7 +78,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     queryFn: getProviderBalances,
   });
 
-  const providerConfigs = useMemo(() => apiKeySettingsQuery.data?.data ?? [], [apiKeySettingsQuery.data?.data]);
+  const providerConfigs = useMemo(() => apiKeySettingsQuery.data?.data?.filter(item => !isLocalAgent(item.provider)) ?? [], [apiKeySettingsQuery.data?.data]);
   const editingConfig = useMemo(
     () => providerConfigs.find((item) => item.provider === editingProvider),
     [editingProvider, providerConfigs],
@@ -578,7 +580,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.settingsPageRoot}>
-      <div className="space-y-4">
+      <ModelSources embedded={embedded}>
         <ProviderSettingsSection
           embedded={embedded}
           providers={providerConfigs}
@@ -637,7 +639,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           }}
           removingProvider={removeProviderMutation.isPending ? removeProviderMutation.variables?.provider : undefined}
         />
-      </div>
+      </ModelSources>
 
       <SettingsActionResult message={presentUiFeedback(actionResult)} />
       {refreshWarning && <p role="status" className="text-sm text-muted-foreground">{presentUiFeedback(modelMessage("refreshModelsFailed"))}</p>}

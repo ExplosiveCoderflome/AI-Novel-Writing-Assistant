@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import { modelHost, modelId, normalizeCapabilityProtocol, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
 
 const OFFICIAL_DEEPSEEK_HOST = /(?:^|\.)api\.deepseek\.com$/;
@@ -18,6 +19,11 @@ export function isOfficialDeepSeekThinkingModel(input: ModelIdentity): boolean {
 
 // Transport facts only: these rules never classify creative intent or route business tasks.
 export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile {
+  if (isLocalAgent(input.provider)) return {
+    family: "local_agent", structuredModes: ["prompt_only"], failedModes: [], reasoningField: "none",
+    thinkingToggle: { supported: false, control: "none", effort: false },
+    source: "builtin_default", updatedAt: "1970-01-01T00:00:00.000Z",
+  };
   const model = modelId(input.model);
   const host = modelHost(input.baseURL);
   const direct = (provider: string, pattern: RegExp) => input.provider === provider && !host || pattern.test(host);

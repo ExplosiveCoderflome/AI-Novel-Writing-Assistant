@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import {
   LLM_PROVIDERS,
   isBuiltinLLMProvider,
@@ -195,6 +196,7 @@ export function resolveProviderBaseUrl(
   customBaseURL?: string,
   fallbackBaseURL?: string,
 ): string | undefined {
+  if (isLocalAgent(provider)) return "agent://" + provider;
   const normalizedCustom = typeof customBaseURL === "string" && customBaseURL.trim()
     ? normalizeBaseURL(customBaseURL.trim())
     : undefined;

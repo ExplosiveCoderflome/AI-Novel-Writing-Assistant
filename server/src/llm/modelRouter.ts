@@ -1,3 +1,7 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
+import type { AgentSelection } from "@ai-novel/shared/types/localAgents";
+import type { Prisma } from "@prisma/client";
+import { agentProviders } from "./localAgents";
 import {DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider, type ReasoningEffort} from "@ai-novel/shared/types/llm";
 import type {
   EffectiveModelRoute,
@@ -431,6 +435,7 @@ export async function listEffectiveModelRoutes(
       .map((item) => [item.provider, item]),
   );
 
+  const agents = new Map((await agentProviders()).filter(item => item.isConfigured).map(item => [item.provider, item.models] as const));
   return MODEL_ROUTE_TASK_TYPES.map((taskType) => {
     const base = DEFAULT_ROUTES[taskType];
     if (isDemoSandbox()) {
@@ -476,7 +481,7 @@ export async function listEffectiveModelRoutes(
     }
     if (
       provider
-      && !resolveProviderBaseUrl(provider, dbKey?.baseURL ?? undefined, dbKey?.baseURL ?? undefined)
+      && (isLocalAgent(provider) ? !agents.get(provider)?.includes(model) : !resolveProviderBaseUrl(provider, dbKey?.baseURL ?? undefined, dbKey?.baseURL ?? undefined))
     ) {
       missingConfigReasons.push("missing_base_url");
     }
@@ -495,6 +500,20 @@ export async function listEffectiveModelRoutes(
       missingConfigReasons,
     };
   });
+}
+
+/** Only fill empty slots. Existing assignments, including presets, belong to the author. */
+export async function initializeAgentRoutes(tx: Prisma.TransactionClient, { provider, model }: AgentSelection) {
+  const existing = new Set((await tx.modelRouteConfig.findMany({ select: { taskType: true } })).map(row => row.taskType));
+  const missing = MODEL_ROUTE_TASK_TYPES.filter(taskType => !existing.has(taskType));
+  if (!missing.length) return 0;
+  const result = await tx.modelRouteConfig.createMany({
+    data: missing.map(taskType => ({
+      taskType, provider, model, temperature: DEFAULT_ROUTES[taskType].temperature,
+      requestProtocol: "auto", structuredResponseFormat: "prompt_json",
+    })),
+  });
+  return result.count;
 }
 
 export async function upsertModelRouteConfig(
@@ -533,7 +552,7 @@ export async function upsertModelRouteConfigs(
         model: data.model,
         temperature: data.temperature ?? DEFAULT_ROUTES[taskType].temperature,
         maxTokens: normalizeMaxTokens(data.maxTokens ?? undefined) ?? null,
-        ...normalizeRoutePreferences(data),
+        ...normalizeRoutePreferences(isLocalAgent(data.provider) ? { structuredResponseFormat: "prompt_json" } : data),
       };
       await tx.modelRouteConfig.upsert({
         where: { taskType },

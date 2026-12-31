@@ -33,6 +33,8 @@ export default {
   "bookOpeningStop": "Stop generation",
   "bookOpeningLoadFailed": "Failed to load the opening conversation. Please refresh.",
   "bookOpeningSendFailed": "Could not complete this turn. Please try again.",
+  "bookOpeningChangeModel": "Test or change model",
+  "bookOpeningRestoreText": "Restore my message",
   "bookOpeningLaunchFailed": "Could not launch the novel. Check your model settings and brief, then retry.",
   "bookOpeningCarryoverChanged": "The reference writing plan has been updated. Try launching the novel again.",
   "bookOpeningLaunchSuccess": "Created “{{title}}”. Opening the Director workspace…",

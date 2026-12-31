@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { StructuredFailureReason, StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import type { LlmTokenUsageSnapshot } from "./usageTracking";
 import { toJSONSchema, type ZodType } from "zod";
@@ -322,6 +323,10 @@ function resolveBuiltinStructuredOutputProfile(input: {
 }
 
 export function resolveStructuredOutputProfile(input: Parameters<typeof resolveBuiltinStructuredOutputProfile>[0]): StructuredOutputProfile {
+  if (isLocalAgent(input.provider)) return {
+    family: "local_agent", nativeJsonSchema: false, nativeJsonObject: false, structuredModes: ["prompt_only"],
+    preferredStructuredStrategy: "prompt_json", requiresNonThinkingForStructured: false, supportsReasoningToggle: false,
+  };
   const builtin = resolveBuiltinStructuredOutputProfile(input);
   const capability = resolveCapability(input);
   const stored = storedCapability(input);

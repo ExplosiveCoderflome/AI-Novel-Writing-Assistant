@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import type { APIKeyStatus } from "@/api/settings";
@@ -60,12 +61,16 @@ export default function ModelRouteFields({
   const displayedStructuredResponseFormat = structuredFormatOptions.includes(draft.structuredResponseFormat)
     ? draft.structuredResponseFormat
     : structuredFormatOptions[0];
-  const supportsRouteReasoningEffort = effectiveProtocol !== "anthropic"
+  const agent = isLocalAgent(draft.provider);
+  const offered = providerConfig?.agentEfforts?.[draft.model];
+  const levels = Array.isArray(offered) ? offered : [];
+  const supportsRouteReasoningEffort = agent ? levels.some(value => ["low", "medium", "high", "max"].includes(value))
+    : effectiveProtocol !== "anthropic"
     && draft.provider !== "anthropic"
     && draft.provider !== "ollama";
 
   return (
-    <div className={`grid gap-3 ${showProtocolFields ? "md:grid-cols-4 xl:grid-cols-7" : "md:grid-cols-4"}`}>
+    <div className={`grid gap-3 ${showProtocolFields && !agent ? "md:grid-cols-4 xl:grid-cols-7" : showProtocolFields ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
       <div className="space-y-1">
         <div className="text-xs text-muted-foreground">{uiI18n.t("provider", {ns: "settingsPages"})}</div>
         <Select
@@ -82,7 +87,12 @@ export default function ModelRouteFields({
             onPatch({
               provider: value,
               model: nextModel || draft.model,
-              ...(nextEffectiveProtocol === "anthropic"
+              ...(isLocalAgent(value) ? {
+                requestProtocol: "auto" as const, structuredResponseFormat: "prompt_json" as const, reasoningEffort: "",
+                maxTokens: "", temperature: "",
+              } : agent ? {
+                requestProtocol: "auto" as const, structuredResponseFormat: "auto" as const, reasoningEffort: "",
+              } : nextEffectiveProtocol === "anthropic"
                 ? {
                   structuredResponseFormat: "prompt_json" as ModelRouteStructuredResponseFormat,
                   reasoningEffort: "",
@@ -111,21 +121,24 @@ export default function ModelRouteFields({
         <SearchableSelect
           value={draft.model || undefined}
           disabled={disabled}
-          onValueChange={(value) => onPatch({ model: value })}
+          onValueChange={(value) => onPatch({ model: value, ...(agent ? { reasoningEffort: "" } : {}) })}
           options={modelOptions.map((model) => ({ value: model }))}
           placeholder={uiI18n.t("selectModel", {ns: "settingsPages"})}
           searchPlaceholder={uiI18n.t("routesSearchModels",{ns:"settingsPages"})}
           emptyText={modelEmptyText}
         />
-        <Input
+        {!agent && <Input
           value={draft.model}
           disabled={disabled}
           aria-label={uiI18n.t("routesEnterAModelNameManually", {ns: "settingsPages"})}
           placeholder={manualModelPlaceholder}
           onChange={(event) => onPatch({ model: event.target.value })}
-        />
+        />}
       </div>
 
+      {agent ? <p className="self-center text-xs leading-5 text-muted-foreground md:col-span-2">
+        {uiI18n.t("localAgents.routeNote", { ns: "settingsPages" })}
+      </p> : <>
       <div className="space-y-1">
         <div className="text-xs text-muted-foreground">{uiI18n.t("temperature", {ns: "settingsPages"})}</div>
         <Input
@@ -223,6 +236,8 @@ export default function ModelRouteFields({
         </div>
       ) : null}
 
+      </>}
+
       {showProtocolFields ? (
         <div className="space-y-1">
           <div className="text-xs text-muted-foreground">{uiI18n.t("reasoningEffort", {ns: "settingsPages"})}</div>
@@ -238,12 +253,16 @@ export default function ModelRouteFields({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="follow_provider">{uiI18n.t("followProviderDefault", {ns: "settingsPages"})}</SelectItem>
+              {agent ? (["low", "medium", "high", "max"] as const).filter(value => levels.includes(value)).map(value =>
+                <SelectItem key={value} value={value}>{uiI18n.t(`localAgents.${value}`, { ns: "settingsPages" })}</SelectItem>,
+              ) : <>
               <SelectItem value="low">{uiI18n.t("low", {ns: "settingsPages"})}</SelectItem>
               {draft.provider !== "deepseek" ? (
                 <SelectItem value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</SelectItem>
               ) : null}
               <SelectItem value="high">{uiI18n.t("high", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</SelectItem>
+              </>}
             </SelectContent>
           </Select>
         </div>

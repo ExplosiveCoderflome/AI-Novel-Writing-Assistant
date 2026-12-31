@@ -12,6 +12,7 @@ export interface SearchableSelectOption {
 }
 
 interface SearchableSelectProps {
+  id?: string;
   value?: string;
   onValueChange: (value: string) => void;
   options: SearchableSelectOption[];
@@ -66,6 +67,7 @@ function getMenuPosition(root: HTMLElement, trigger: HTMLElement) {
 }
 
 export default function SearchableSelect({
+  id,
   value,
   onValueChange,
   options,
@@ -267,6 +269,7 @@ export default function SearchableSelect({
   return (
     <div ref={rootRef} className={cn("relative", className)}>
       <button
+        id={id}
         ref={triggerRef}
         type="button"
         disabled={disabled}

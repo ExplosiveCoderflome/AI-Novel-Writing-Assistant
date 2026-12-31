@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { explainModelError, formatModelError } from "@ai-novel/shared/errors";
 import type { UiMessage } from "@ai-novel/shared/types/api";
@@ -199,7 +200,7 @@ function getStructuredFormatCandidates(input: {
   requestProtocol: ModelRouteRequestProtocol;
   preferred?: ModelRouteStructuredResponseFormat;
 }): ModelRouteStructuredResponseFormat[] {
-  if (input.requestProtocol === "anthropic") {
+  if (isLocalAgent(input.provider) || input.requestProtocol === "anthropic") {
     return ["prompt_json"];
   }
   const profile = resolveStructuredOutputProfile({
@@ -510,7 +511,8 @@ async function testConnection(input: {
     : effectivePreferred === "openai_compatible" || effectivePreferred === "openai_responses" || effectivePreferred === "anthropic"
       ? effectivePreferred
       : null;
-  const protocolCandidates = getProtocolCandidates(
+  const protocolCandidates: ModelRouteRequestProtocol[] = isLocalAgent(input.provider)
+    ? ["openai_compatible"] : getProtocolCandidates(
     input.requestProtocol === "auto" ? "auto" : effectivePreferred,
     input.baseURL,
     savedProtocol,
@@ -632,7 +634,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
     )
       ? result.structured.strategy
       : route.structuredResponseFormat;
-    const recommendation = result.structured?.ok && !result.structured.fallbackUsed
+    const recommendation = !isLocalAgent(route.provider) && result.structured?.ok && !result.structured.fallbackUsed
       && (effectiveProtocol !== route.requestProtocol || effectiveFormat !== route.structuredResponseFormat)
       ? { requestProtocol: effectiveProtocol, structuredResponseFormat: effectiveFormat }
       : null;

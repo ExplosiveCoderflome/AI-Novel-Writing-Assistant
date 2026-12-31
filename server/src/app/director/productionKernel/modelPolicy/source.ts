@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { RunContract } from "../../../../modules/director";
 import { invalidateProviderSecretCache, resolveLLMClientOptions } from "../../../../llm/factory";
 import { getStructuredFallbackSettings } from "../../../../llm/structuredFallbackSettings";
@@ -43,6 +44,7 @@ export async function captureKernelModelPolicy(contract: RunContract, sources: K
       fresh: true,
     });
   const fallback=structuredClone(await (sources.readFallback ?? (() => getStructuredFallbackSettings(true)))());
+  if (isLocalAgent(provider)) fallback.enabled = false;
   const models=[{provider,model},...(fallback.enabled ? [{provider:fallback.provider,model:fallback.model}] : [])]
     .filter((row,index,rows)=>rows.findIndex(other=>other.provider===row.provider&&other.model===row.model)===index);
   const windows:KernelModelPolicy["windows"]=[],targets:KernelModelPolicy["targets"]=[];

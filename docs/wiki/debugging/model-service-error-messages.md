@@ -12,6 +12,8 @@
 | --- | --- | --- |
 | 402、Insufficient Balance | 模型提供商或中转平台的账户余额不足 | 到对应平台控制台检查余额、充值或切换渠道 |
 | insufficient_quota、billing_hard_limit_reached | 服务账户可用额度耗尽或达到消费上限 | 检查额度、套餐和消费上限 |
+| opencode_free_usage_limit | OpenCode 免费用量已达上限 | 等待用量恢复或切换渠道 |
+| opencode_tools_required | 渠道只接受带工具调用的编程客户端 | 改用支持纯文本写作的渠道 |
 | 401、invalid_api_key | 模型密钥验证失败 | 在模型与厂商中核对密钥和 API 地址 |
 | 403 | 模型服务拒绝访问 | 核对模型权限与地区、IP 限制 |
 | 404、model_not_found | 模型名称或 API 地址不可用 | 核对名称、地址和渠道支持范围 |

@@ -1,3 +1,4 @@
+import { isLocalAgent, LOCAL_AGENT_NAMES } from "@ai-novel/shared/types/localAgents";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
@@ -148,12 +149,15 @@ export default function LLMSelector({
 
   const hasRunnableProviders = providerOptions.length > 0;
 
+  const unavailableAgent = isLocalAgent(currentValue.provider) && !providerOptions.includes(currentValue.provider)
+    ? currentValue.provider : null;
   const effectiveProvider = useMemo(() => {
+    if (unavailableAgent) return unavailableAgent;
     if (providerOptions.includes(currentValue.provider)) {
       return currentValue.provider;
     }
     return providerOptions[0] ?? currentValue.provider;
-  }, [currentValue.provider, providerOptions]);
+  }, [currentValue.provider, providerOptions, unavailableAgent]);
 
   const selectedModel = effectiveProvider === currentValue.provider ? currentValue.model : "";
   const models = useMemo(() => {
@@ -169,7 +173,7 @@ export default function LLMSelector({
     () => resolveModel(selectedModel, models),
     [selectedModel, models],
   );
-  const providerSelectValue = hasRunnableProviders ? effectiveProvider : NO_PROVIDER_VALUE;
+  const providerSelectValue = hasRunnableProviders || unavailableAgent ? effectiveProvider : NO_PROVIDER_VALUE;
   const shouldWaitForGlobalHydration = !value && !onChange && !store.hasHydratedSelection;
   const latestSelectionRef = useRef<LLMSelectorValue>({
     provider: effectiveProvider,
@@ -318,6 +322,7 @@ export default function LLMSelector({
             {!hasRunnableProviders ? (
               <SelectItem value={NO_PROVIDER_VALUE} disabled>{uiI18n.t("configureProviderFirst", {ns: "commonControls"})}</SelectItem>
             ) : null}
+            {unavailableAgent && <SelectItem value={unavailableAgent} disabled>{LOCAL_AGENT_NAMES[unavailableAgent]}</SelectItem>}
             {providerOptions.map((provider) => (
               <SelectItem key={provider} value={provider}>
                 {providerNameMap.get(provider) ?? provider}
@@ -336,11 +341,11 @@ export default function LLMSelector({
             emptyText={uiI18n.t("noModelsAvailableEmpty", {ns: "commonControls"})}
             className={cn(compact ? "w-[184px] lg:w-[220px]" : "w-full sm:w-[240px]")}
             triggerClassName={compact ? "min-h-9 h-auto px-2.5 py-1.5" : "min-h-10 h-auto"}
-            disabled={!hasRunnableProviders}
+            disabled={!hasRunnableProviders || Boolean(unavailableAgent)}
           />
         ) : null}
 
-        {showCompactTemperature ? (
+        {showCompactTemperature && !isLocalAgent(effectiveProvider) ? (
           <label
             className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:border-foreground/25"
             title={uiI18n.t("temperatureTooltip", {ns: "commonControls"})}
@@ -380,6 +385,9 @@ export default function LLMSelector({
         ) : null}
       </div>
 
+      {unavailableAgent && apiKeySettingsQuery.isSuccess && <p role="status" className="text-xs text-warning">
+        {uiI18n.t("localAgents.offline", { ns: "settingsPages" })}
+      </p>}
       {showHelperText && !hasRunnableProviders && !apiKeySettingsQuery.isLoading ? (
         <div className="text-xs text-muted-foreground">{uiI18n.t("noEnabledProviders", {ns: "commonControls"})}</div>
       ) : null}
@@ -388,7 +396,7 @@ export default function LLMSelector({
         <div className="text-xs text-muted-foreground">{uiI18n.t("newTasksOnlyScopeHint", {ns: "commonControls"})}</div>
       ) : null}
 
-      {showParameters ? (
+      {showParameters && !isLocalAgent(effectiveProvider) ? (
         <div className="grid gap-2 md:grid-cols-2">
           <label className="space-y-1 text-sm">
             <span className="text-muted-foreground">{uiI18n.t("temperatureRange", {ns: "commonControls"})}</span>

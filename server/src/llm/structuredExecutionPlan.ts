@@ -29,7 +29,7 @@ export function resolveStructuredTargetStrategyOrder<T>(input: {
   requestProtocol: ProviderRequestProtocol | ModelRouteRequestProtocol;
   preferredStrategy?: StructuredOutputStrategy | null;
 }): StructuredOutputStrategy[] {
-  if (input.requestProtocol === "anthropic") {
+  if (input.requestProtocol === "anthropic" || input.profile.family === "local_agent") {
     return ["prompt_json"];
   }
   const sequence = structuredStrategySequence(input.profile, input.schema);

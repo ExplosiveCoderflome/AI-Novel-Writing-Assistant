@@ -147,10 +147,19 @@ export const bookOpeningTurnPayloadSchema = z.object({
 
 export type BookOpeningTurnPayload = z.infer<typeof bookOpeningTurnPayloadSchema>;
 
+export const bookOpeningErrorUiMessageSchema = z.object({
+  key: z.union([
+    z.string().startsWith("errors:modelService."),
+    z.string().regex(/^settingsPages:localAgents\.errors\.[a-zA-Z]+$/),
+  ]),
+  params: z.object({ status: z.number().int().min(400).max(599) }).optional(),
+});
+
 export const bookOpeningTurnSchema = z.object({
   id: z.string(),
   requestText: z.string(),
   replyText: z.string().nullable(),
+  errorUiMessage: bookOpeningErrorUiMessageSchema.optional(),
   status: z.enum(["running", "completed", "failed", "interrupted"]),
   createdAt: z.string(),
   payload: bookOpeningTurnPayloadSchema.nullable(),

@@ -312,6 +312,13 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         footer={footer}
         footerClassName="gap-2"
       >
+        {step === 1 && <Button variant="secondary" asChild className="mb-4 h-auto min-h-10 w-full whitespace-normal text-left">
+          <Link to="/settings/models#local-agents" onClick={close}>
+            <PlugZap className="size-4 shrink-0" aria-hidden />
+            {uiI18n.t("localAgents.shortcut", { ns: "settingsPages" })}
+            <ArrowRight className="size-4 shrink-0" aria-hidden />
+          </Link>
+        </Button>}
         <div className="mb-6 grid grid-cols-3 gap-2">
           {[
             { index: 1, label: t("completion.chooseProvider") },

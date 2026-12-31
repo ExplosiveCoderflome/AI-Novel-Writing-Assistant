@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { LLMProvider, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol, ModelRouteStructuredResponseFormat } from "@ai-novel/shared/types/novel";
 import type { TargetHealthCooldownConfig } from "@ai-novel/shared/types/novel/executionPlan";
@@ -51,10 +52,10 @@ export async function resolveStructuredFallbackPlan(input: {
   strictJsonSchema?: boolean;
   streaming?: boolean;
 }): Promise<ResolvedStructuredFallbackPlan> {
-  if (input.disableFallbackModel) {
+  if (input.disableFallbackModel || isLocalAgent(input.primaryTarget.provider)) {
     return {
       primaryFallbackSettings: null,
-      retryCountOverride: undefined,
+      retryCountOverride: isLocalAgent(input.primaryTarget.provider) ? 0 : undefined,
       candidates: [],
       skippedCandidates: [],
       healthCooldown: { ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG },

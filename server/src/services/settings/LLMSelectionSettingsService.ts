@@ -77,7 +77,7 @@ export async function getLLMSelectionSettings(db: Pick<typeof prisma, "appSettin
   return record ? parseSelectionPayload(record.value) : null;
 }
 
-export async function saveLLMSelectionSettings(input: SaveLLMSelectionSettingsInput, options: { initializeOnly?: boolean } = {}): Promise<LLMSelectionSettings> {
+export async function saveLLMSelectionSettings(input: SaveLLMSelectionSettingsInput, options: { initializeOnly?: boolean; db?: Pick<typeof prisma, "appSetting"> } = {}): Promise<LLMSelectionSettings> {
   const provider = normalizeProvider(input.provider);
   const model = normalizeModel(input.model);
   if (!provider || !model) {
@@ -90,7 +90,7 @@ export async function saveLLMSelectionSettings(input: SaveLLMSelectionSettingsIn
     temperature: normalizeTemperature(input.temperature),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
   };
-  const saved = await prisma.appSetting.upsert({
+  const saved = await (options.db ?? prisma).appSetting.upsert({
     where: { key: LLM_SELECTION_SETTING_KEY },
     update: options.initializeOnly ? {} : { value: serializeSelection(settings) },
     create: { key: LLM_SELECTION_SETTING_KEY, value: serializeSelection(settings) },

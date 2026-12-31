@@ -81,6 +81,8 @@ const NETWORK_ERROR_CODES = new Set([
 const NETWORK_ERROR_MESSAGE_PATTERN = /fetch failed|socket hang up|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|connection (?:reset|refused|closed)|network error/i;
 const TIMEOUT_ERROR_MESSAGE_PATTERN = /stalled with no response|timed out after \d+ms/i;
 const NON_TRANSPORT_PROVIDER_CODES = new Set([
+  "opencode_free_usage_limit",
+  "opencode_tools_required",
   "insufficient_balance",
   "insufficient_credits",
   "insufficient_quota",

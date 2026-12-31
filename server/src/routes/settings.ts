@@ -1,3 +1,5 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
+import { agentProviders, refreshAgent } from "../llm/localAgents";
 import { classifyProviderChange } from "../services/settings/ProviderChange";
 import { assertProviderBaseUrlKeyGuard } from "../services/settings/ProviderBaseUrlGuard";
 import { registerInvocationHistoryRoutes } from "./settings/invocationHistoryRoutes";
@@ -615,7 +617,7 @@ router.get("/api-keys", async (_req, res, next) => {
         requestProtocolMap.get(item.provider),
         explicitEffortMap.get(item.provider),
       ));
-    const data = [...builtInProviders, ...customProviders];
+    const data = [...builtInProviders, ...customProviders, ...await agentProviders()];
     res.status(200).json({
       success: true,
       data,
@@ -979,6 +981,10 @@ router.post(
   async (req, res, next) => {
     try {
       const { provider } = req.params as z.infer<typeof providerSchema>;
+      if (isLocalAgent(provider)) {
+        res.json({ success: true, data: await refreshAgent(provider) });
+        return;
+      }
       const keyConfig = await secretStore.getProvider(provider);
       const effectiveKey = normalizeOptionalText(keyConfig?.key) ?? getProviderEnvApiKey(provider);
       if (providerRequiresApiKey(provider) && !effectiveKey) {

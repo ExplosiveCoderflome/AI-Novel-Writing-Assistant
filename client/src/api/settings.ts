@@ -87,6 +87,7 @@ export async function saveDirectorChapterBudgetSettings(payload: DirectorChapter
 export type EmbeddingProvider = LLMProvider;
 
 export interface APIKeyStatus {
+  agentEfforts?: Record<string, string[]>;
   provider: LLMProvider;
   kind: "builtin" | "custom";
   name: string;

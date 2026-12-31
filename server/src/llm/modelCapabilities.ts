@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import {
   isBuiltinLLMProvider,
@@ -285,7 +286,17 @@ export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapa
   const hasUserCapacityOverride = capacity.contextWindow.source === "user_override"
     || capacity.maxOutputTokens.source === "user_override";
 
-  // 1. Registered custom adapter takes top priority (zero business code edits to onboard a new provider)
+  // Agent transports expose only their text channel, even for a multimodal model ID.
+  if (isLocalAgent(query.provider)) {
+    const base: Omit<ModelCapabilities, "unknownFields"> = {
+      provider: query.provider, model, capabilitySource: hasUserCapacityOverride ? "user_override" : "unknown",
+      contextWindow: capacity.contextWindow.value, maxOutputTokens: capacity.maxOutputTokens.value,
+      structuredOutput: { jsonObject: "unsupported", jsonSchema: "unsupported", toolCalling: "unsupported", preferredStrategy: "prompt_json" },
+      reasoning: { supported: "unknown", toggleable: "unknown" }, streaming: "supported", toolCalling: "unsupported",
+      caching: { promptCache: "unsupported" }, modalities: ["text"],
+    };
+    return { ...base, unknownFields: collectUnknownFields(base) };
+  }
   const adapter = customAdapters.get(providerKey);
   if (adapter) {
     const custom = adapter(query);

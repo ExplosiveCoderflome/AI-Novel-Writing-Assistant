@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, BookCopy, Brain, CheckCircle2, FileText, Sparkles, Square, X } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type {
   BookOpeningReferenceClosenessMode,
   CreateBookOpeningTrialSceneInput,
@@ -41,7 +42,7 @@ import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import { replaceSearchParamsKeepingHash } from "@/lib/oneShotUrlParams";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
@@ -529,7 +530,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     ideaInspirationMutation.mutate();
   };
 
-  const handleFillInspirationDraft = (text: string) => {
+  const handleFillDraft = (text: string) => {
     setDraft(text);
     composerRef.current?.focus();
   };
@@ -653,7 +654,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                   disabled={isBusy}
                   onGenerate={handleGenerateInspirations}
                   onSelectAndSend={text => handleSend(text)}
-                  onFillDraft={handleFillInspirationDraft}
+                  onFillDraft={handleFillDraft}
                 />
               </div>
             ) : (
@@ -701,8 +702,25 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                         ) : null}
 
                         {turn.status === "failed" ? (
-                          <div className="text-xs text-destructive">
-                            {turn.replyText || uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" })}
+                          <div className="space-y-1">
+                            <p className="text-sm leading-6 text-destructive">
+                              {localizeMessage(turn.errorUiMessage, turn.replyText || uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" }))}
+                            </p>
+                            {isLatest && !isBusy && !state?.launchedNovelId && !draft && !attachmentState.attachments.length ? (
+                              <div className="-ml-2 flex flex-wrap items-center gap-1">
+                                {turn.errorUiMessage || isLocalAgent(selectedProvider) ? (
+                                  <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-xs text-primary">
+                                    <Link to="/settings/models">
+                                      {uiI18n.t("bookOpeningChangeModel", { ns: "directorNext" })}
+                                    </Link>
+                                  </Button>
+                                ) : null}
+                                <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs"
+                                  onClick={() => handleFillDraft(turn.requestText)}>
+                                  {uiI18n.t("bookOpeningRestoreText", { ns: "directorNext" })}
+                                </Button>
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
 

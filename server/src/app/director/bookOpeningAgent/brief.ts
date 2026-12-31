@@ -9,6 +9,7 @@ import { clampBookDefaultChapterLength } from "@ai-novel/shared/types/chapterLen
 import {
   BOOK_OPENING_FIELD_LIMITS,
   bookOpeningBriefSchema,
+  bookOpeningErrorUiMessageSchema,
   bookOpeningTurnPayloadSchema,
   type BookOpeningBrief,
   type BookOpeningReferenceClosenessMode,
@@ -474,6 +475,17 @@ export function formatBookOpeningTurnFailure(
 export function isOpeningBriefLaunchable(brief: BookOpeningBrief | null): boolean {
   if (!brief) return false;
   return Boolean(brief.workingTitle.trim() && brief.logline.trim());
+}
+
+export function parseOpeningErrorUiMessage(raw: string | null) {
+  if (!raw) return undefined;
+  try {
+    const parsed = bookOpeningErrorUiMessageSchema.safeParse(JSON.parse(raw)?.errorUiMessage);
+    return parsed.success ? parsed.data : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined; // Keep the stored reply for legacy records.
+    throw error;
+  }
 }
 
 export function parseOpeningTurnPayload(raw: string | null | undefined): BookOpeningTurnPayload | null {

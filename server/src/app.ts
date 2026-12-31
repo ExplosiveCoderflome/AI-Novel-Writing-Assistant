@@ -23,6 +23,7 @@ import { TimelineFinalizationStore } from "./modules/timeline";
 import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
 import { errorHandler } from "./middleware/errorHandler";
 import { authMiddleware, establishAccessSession } from "./middleware/auth";
+import { configureLocalAgents } from "./llm/localAgents";
 import { loadProviderApiKeys } from "./llm/factory";
 import astrologyRouter from "./routes/astrology";
 import agentCatalogRouter from "./routes/agentCatalog";
@@ -490,6 +491,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
   validateDemoEnvironment();
   serverDiagnosticsRuntime.initialize();
   if (isDemoSandbox()) options = {...options, host: "127.0.0.1", allowLan: false};
+  configureLocalAgents(resolveServerStartOptions(options).host);
   const readOnly = isDemoReadOnly();
   if (!readOnly) scheduleLogRetentionCleanup();
   await ensureRuntimeDatabaseReady();

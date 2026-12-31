@@ -1,4 +1,8 @@
 export default {
+  "opencode_free_usage_limit": "You’ve reached the OpenCode free usage limit. Wait for your allowance to renew or switch to another provider in Models and providers.",
+  "opencode_free_usage_limitWithStatus": "You’ve reached the OpenCode free usage limit ({{status}}). Wait for your allowance to renew or switch to another provider in Models and providers.",
+  "opencode_tools_required": "This provider only accepts coding clients that use tools. In Models and providers, choose a provider that supports text-only writing, test the connection, and try again.",
+  "opencode_tools_requiredWithStatus": "This provider only accepts coding clients that use tools ({{status}}). In Models and providers, choose a provider that supports text-only writing, test the connection, and try again.",
   "model_balance_insufficient": "The model account has insufficient funds. Check and top up your balance with the model provider or gateway, or choose an available provider in Models and providers before retrying.",
   "model_balance_insufficientWithStatus": "The model account has insufficient funds ({{status}}). Check and top up your balance with the model provider or gateway, or choose an available provider in Models and providers before retrying.",
   "model_quota_exhausted": "The model service quota is exhausted. Check your remaining quota, plan, and spending limit with the provider or gateway. Add quota, adjust the limit, or choose another available provider.",

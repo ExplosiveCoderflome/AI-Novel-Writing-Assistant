@@ -1,3 +1,5 @@
+import { isLocalAgent, LOCAL_AGENT_NAMES } from "@ai-novel/shared/types/localAgents";
+import { savedAgent } from "../../../llm/localAgents";
 import type { Prisma } from "@prisma/client";
 import type { OpeningRetryModel, OpeningRetryOption, OpeningRetryPreview, OpeningRetryRequest } from "@ai-novel/shared/types/director/openingRetry";
 import { z } from "zod";
@@ -75,6 +77,10 @@ export async function describeOpeningModel(
 ): Promise<OpeningRetryOption> {
   const { provider } = choice;
   if (isDemoSandbox()) return { ...choice, providerName: provider, unavailable: null };
+  if (isLocalAgent(provider)) {
+    const enabled = await savedAgent(provider, db);
+    return { ...choice, providerName: LOCAL_AGENT_NAMES[provider], unavailable: enabled && choice.model ? null : "disabled" };
+  }
   const builtIn = isBuiltInProvider(provider) ? PROVIDERS[provider] : null;
   const config = await db.aPIKey.findUnique({
     where: { provider },

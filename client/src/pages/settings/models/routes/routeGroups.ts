@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import type { RouteDraft } from "../../modelRoutes.utils";
 
@@ -100,7 +101,7 @@ export function buildQuickProviderSwitchDrafts(
     const structuredResponseFormat = providerChanged
       ? "auto"
       : (options.preserveTuning ? current.structuredResponseFormat : "auto");
-    const reasoningEffort = providerChanged
+    const reasoningEffort = providerChanged || (isLocalAgent(options.provider) && current.model !== model)
       ? ""
       : (options.preserveTuning ? current.reasoningEffort : "");
 

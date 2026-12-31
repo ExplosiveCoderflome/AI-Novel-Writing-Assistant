@@ -28,6 +28,8 @@ import {
 } from "./modelCapabilities";
 import { computeEffectiveOutputBudget } from "./outputBudgetResolver";
 import { normalizeTaskType } from "./modelRouter";
+import { agentContextWindow } from "./localAgents";
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import { resolveProviderBaseUrl } from "./providers";
 import { getRouteFallbackChainForTask, getRouteFallbackSettings } from "./routeFallbackSettings";
 import { resolveStructuredFallbackPlan } from "./structuredFallbackPlan";
@@ -78,7 +80,7 @@ export async function resolveEffectiveModelRoutePreflight(
     input.baseURL ?? dbBaseUrl,
     dbBaseUrl,
   );
-  const effectiveAuthMode: ProviderAuthMode | undefined = input.authMode
+  const effectiveAuthMode: ProviderAuthMode | undefined = isLocalAgent(input.provider) ? "none" : input.authMode
     ?? (activeProviderKey?.authMode === "x-api-key" || activeProviderKey?.authMode === "none" || activeProviderKey?.authMode === "bearer"
       ? activeProviderKey.authMode
       : undefined);
@@ -94,7 +96,7 @@ export async function resolveEffectiveModelRoutePreflight(
   ) {
     providerDefaultProtocol = "anthropic";
   }
-  const effectiveProtocol = resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
+  const effectiveProtocol = isLocalAgent(input.provider) ? "openai_compatible" : resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
 
   const [capability, useProviderDefaultSetting] = await Promise.all([
     loadCapability(
@@ -181,7 +183,7 @@ export async function resolveEffectiveModelRoutePreflight(
 
   if (!requiresStructured) {
     const routeFallback = await getRouteFallbackSettings(true);
-    const chain = routeFallback.enabled
+    const chain = !isLocalAgent(input.provider) && routeFallback.enabled
       ? getRouteFallbackChainForTask(normalizedTaskType, undefined, routeFallback)
         .filter((entry) => entry.provider !== input.provider || entry.model !== input.model)
       : [];
@@ -316,5 +318,5 @@ export async function resolveConfiguredModelContextWindow(
     }
   }
 
-  return null;
+  return isLocalAgent(provider) ? agentContextWindow(provider, model) : null;
 }

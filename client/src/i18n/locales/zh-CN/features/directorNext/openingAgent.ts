@@ -33,6 +33,8 @@ export default {
   "bookOpeningStop": "停止本轮生成",
   "bookOpeningLoadFailed": "读取开书对话失败，请刷新重试。",
   "bookOpeningSendFailed": "本轮开书构思未能完成，请重试。",
+  "bookOpeningChangeModel": "测试或更换模型",
+  "bookOpeningRestoreText": "重新填入原文",
   "bookOpeningLaunchFailed": "开书启动失败，请确认模型设置与方案内容后重试。",
   "bookOpeningLaunchSuccess": "《{{title}}》已立项，正在进入导演台…",
   "bookOpeningLaunchedBanner": "已按本方案创建《{{title}}》，可直接进入导演台继续推进。",

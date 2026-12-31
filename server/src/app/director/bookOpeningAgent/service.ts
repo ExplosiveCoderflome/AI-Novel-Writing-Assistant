@@ -1,4 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
+import { explainModelError } from "@ai-novel/shared/errors";
+import { bookOpeningErrorUiMessageSchema } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
@@ -40,6 +42,7 @@ import {
   formatBookOpeningTurnFailure,
   loadOpeningCatalog,
   mergeBookOpeningBrief,
+  parseOpeningErrorUiMessage,
   parseOpeningTurnPayload,
   renderCurrentBriefText,
   renderOpeningCatalogText,
@@ -178,7 +181,8 @@ export class BookOpeningAgentService {
       replyText: row.replyText,
       status: z.enum(["running", "completed", "failed", "interrupted"]).parse(row.status),
       createdAt: row.createdAt.toISOString(),
-      payload: parseOpeningTurnPayload(row.resultPayloadJson),
+      payload: row.status === "completed" ? parseOpeningTurnPayload(row.resultPayloadJson) : null,
+      ...(row.status === "failed" ? { errorUiMessage: parseOpeningErrorUiMessage(row.resultPayloadJson) } : {}),
       ...(attachmentMap.has(row.id) ? { attachments: attachmentMap.get(row.id) } : {}),
     }));
 
@@ -395,6 +399,16 @@ export class BookOpeningAgentService {
         });
         const visionError = formatVisionRejectionError(error, writingLanguage);
         if (visionError) return visionError;
+        if (error instanceof AppError && "agentReason" in error) {
+          const descriptor = z.object({ uiMessage: bookOpeningErrorUiMessageSchema }).safeParse(error.details);
+          if (descriptor.success) return { replyText: error.message, errorUiMessage: descriptor.data.uiMessage };
+        }
+        if (!(error instanceof AppError || error instanceof z.ZodError)) {
+          const modelError = explainModelError(error);
+          if (modelError) {
+            return { replyText: modelError.title + "。" + modelError.description, errorUiMessage: modelError.uiMessage };
+          }
+        }
         return formatBookOpeningTurnFailure(error, writingLanguage);
       },
     );

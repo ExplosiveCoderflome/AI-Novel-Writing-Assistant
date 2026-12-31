@@ -78,6 +78,15 @@ export function explainModelError(error: unknown): ModelErrorExplanation | null 
       fallback: `${httpStatus ? `${title}（${httpStatus}）` : title}。${description}`},
   });
 
+  // OpenCode reports these refusals before the CLI necessarily emits an HTTP status.
+  if (hasCode("opencode_free_usage_limit")) {
+    return explanation("opencode_free_usage_limit", "OpenCode 免费用量已达上限",
+      "请等额度恢复后再试，或在“模型与厂商”切换到其他可用渠道。");
+  }
+  if (hasCode("opencode_tools_required")) {
+    return explanation("opencode_tools_required", "这个渠道只接受带工具调用的编程客户端",
+      "请在“模型与厂商”选择支持纯文本写作的渠道，测试连接后重试。");
+  }
   if (httpStatus === 402 || hasCode("insufficient_balance", "insufficient_credits")
     || /insufficient[ _-]+(?:balance|credits)|payment required/i.test(message)) {
     return explanation("model_balance_insufficient", "模型服务账户余额不足",

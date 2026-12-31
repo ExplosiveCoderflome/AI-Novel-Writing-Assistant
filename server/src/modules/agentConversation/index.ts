@@ -1,9 +1,11 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { AgentTurnInput } from "@ai-novel/shared/types/agentConversation/turn";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import { AppError } from "../../middleware/errorHandler";
 import { agentReplyLive } from "./AgentReplyLive";
 
 type Start = AgentTurnInput & { scopeKey: string; contextVersion: string };
+type FailureMessage = string | { replyText: string; errorUiMessage: UiMessage };
 const running = "running";
 export { agentReplyLive };
 export { streamAgentReply } from "./http/streamReply";
@@ -35,7 +37,7 @@ export class AgentConversationStore {
   }
 
   /** Persist before dispatch. A replay returns the original receipt without a second model call. */
-  async startReply(input: Start, answer: () => Promise<void>, failureMessage: (error: unknown) => string) {
+  async startReply(input: Start, answer: () => Promise<void>, failureMessage: (error: unknown) => FailureMessage) {
     const { turn, created } = await this.start(input);
     if (created) {
       agentReplyLive.begin(turn.id);
@@ -53,9 +55,13 @@ export class AgentConversationStore {
     if (!changed.count) throw new AppError("本轮讨论已结束，请查看对话记录。", 409, { uiMessage: { key: "serviceErrors:thisTurnHasEndedCheckTheConversationHistory" } });
   }
 
-  async stop(scopeKey: string, id: string, status: "failed" | "interrupted", replyText: string) {
+  async stop(scopeKey: string, id: string, status: "failed" | "interrupted", message: FailureMessage) {
+    const fields = typeof message === "string" ? { replyText: message } : {
+      replyText: message.replyText,
+      resultPayloadJson: JSON.stringify({ errorUiMessage: message.errorUiMessage }),
+    };
     const changed = await this.db.agentConversationTurn.updateMany({ where: { scopeKey, id, status: running },
-      data: { status, activeSlot: null, replyText } });
+      data: { status, activeSlot: null, ...fields } });
     if (!changed.count && status === "interrupted") throw new AppError("本轮状态已改变，请刷新对话。", 409, { uiMessage: { key: "serviceErrors:thisTurnChangedRefreshTheConversation" } });
   }
 }

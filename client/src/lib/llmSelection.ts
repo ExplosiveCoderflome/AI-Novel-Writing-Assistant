@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { APIKeyStatus, LLMSelectionSettings } from "@/api/settings";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 
@@ -42,6 +43,9 @@ export function resolvePreferredLLMSelection(
   providerConfigs: APIKeyStatus[],
   fallback?: Pick<LLMSelectionValue, "temperature" | "maxTokens">,
 ): LLMSelectionSettings | null {
+  if (preferred?.model && isLocalAgent(preferred.provider)) {
+    return { ...preferred, temperature: preferred.temperature ?? fallback?.temperature ?? 0.7 };
+  }
   const runnableProviders = providerConfigs.filter(isRunnableProviderConfig);
   if (runnableProviders.length === 0) {
     return null;

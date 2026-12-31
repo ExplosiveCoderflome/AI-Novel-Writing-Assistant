@@ -158,6 +158,7 @@ export const queryKeys = {
   settings: {
     apiKeys: ["settings", "api-keys"] as const,
     diagnostics: ["settings", "diagnostics"] as const,
+    localAgents: ["settings", "local-agents"] as const,
     llmSelection: ["settings", "llm-selection"] as const,
     apiKeyBalances: ["settings", "api-key-balances"] as const,
     rag: ["settings", "rag"] as const,

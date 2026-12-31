@@ -1,4 +1,8 @@
 export default {
+  "opencode_free_usage_limit": "OpenCode 免费用量已达上限。请等额度恢复后再试，或在“模型与厂商”切换到其他可用渠道。",
+  "opencode_free_usage_limitWithStatus": "OpenCode 免费用量已达上限（{{status}}）。请等额度恢复后再试，或在“模型与厂商”切换到其他可用渠道。",
+  "opencode_tools_required": "这个渠道只接受带工具调用的编程客户端。请在“模型与厂商”选择支持纯文本写作的渠道，测试连接后重试。",
+  "opencode_tools_requiredWithStatus": "这个渠道只接受带工具调用的编程客户端（{{status}}）。请在“模型与厂商”选择支持纯文本写作的渠道，测试连接后重试。",
   "model_balance_insufficient": "模型服务账户余额不足。请到所用模型提供商或中转平台的控制台检查余额并充值，或在“模型与厂商”中切换可用渠道后重试。",
   "model_balance_insufficientWithStatus": "模型服务账户余额不足（{{status}}）。请到所用模型提供商或中转平台的控制台检查余额并充值，或在“模型与厂商”中切换可用渠道后重试。",
   "model_quota_exhausted": "模型服务可用额度已耗尽。请到模型提供商或中转平台检查剩余额度、套餐和消费上限，补充额度或调整上限后重试，也可切换可用渠道。",

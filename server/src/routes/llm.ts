@@ -1,3 +1,5 @@
+import localAgents from "./localAgents";
+import { agentProviders } from "../llm/localAgents";
 import { Router } from "express";
 import { explainModelError } from "@ai-novel/shared/errors";
 import { probeIfEnabled } from "../llm/compatibility/probing";
@@ -120,6 +122,7 @@ const modelRoutePreflightSchema = z.object({
 });
 
 router.use(authMiddleware);
+router.use("/local-agents", localAgents);
 
 router.get("/providers", async (_req, res, next) => {
   try {
@@ -171,7 +174,9 @@ router.get("/providers", async (_req, res, next) => {
         }),
     );
 
-    const data = Object.fromEntries([...builtInEntries, ...customEntries]);
+    const agents = (await agentProviders()).map(({ provider, name, defaultModel, models }) =>
+      [provider, { name, defaultModel, models }] as const);
+    const data = Object.fromEntries([...builtInEntries, ...customEntries, ...agents]);
     const response: ApiResponse<typeof data> = {
       success: true,
       data,

@@ -12,6 +12,7 @@
 
 ## Current Rule
 
+- **失败提示**：开书对话遇到已识别的模型服务错误，失败轮同时保存可读提示和受控的 `errorUiMessage`，界面按显示语言渲染。失败轮的元数据不构成开书方案，不参与历史对话组装。没有描述符的旧记录保留原提示。
 - **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`。`listSessions` 先通过前缀 `groupBy` 按最近活跃时间选取最近 30 个会话（`BOOK_OPENING_LIST_SESSIONS_LIMIT = 30`，自 v0.9.11 的 15 个上限扩展以适配多会话管理），再完整统计这批会话的轮次，避免长会话挤掉近期会话或轮次计数偏小。
 - **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书与灵感直达（`?inspire=1`）必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
 - **开场 AI 灵感接入**：新会话空态区保留 3 条零等待静态示例，同时复用 `/novels/director/idea-inspirations`（`novel.director.idea_inspiration@v3`）提供 5 角度 AI 灵感生成与换一批，支持单点直接发给开书助手或先填入输入框微调；开书首页「直接给我几个想法」改为携带 `inspire=1`、`writingLanguage` 与已选题材/推进方式/参考书跳转至新会话并自动触发生成（触发后从 URL 移除 `inspire` 避免刷新重复调用）。
@@ -22,6 +23,7 @@
 - **渐进合并与目录白名单校验**：`mergeBookOpeningBrief` 在每轮只覆盖模型新产出的非空字段，保留前几轮已敲定的内容；`genreId` 与 `primaryStoryModeId` 必须严格匹配数据库真实 `NovelGenre` / `NovelStoryMode` 目录（允许按名称回退匹配真实 ID，拒绝编造 ID）。
 - **宽松解析与严格落盘的收束边界**：`streamStructuredPrompt` 在结构化输出解析阶段通过 `relaxGeneratedContentSchema` 放宽字符串长度限制，因此模型可能合法返回超过 `BOOK_OPENING_FIELD_LIMITS` 的字段（尤其是参考承接方案 `referenceCarryoverSummary`、定位 `positioning` 或 `quickReplies` / `missingNotes`）。`mergeBookOpeningBrief` 与 `buildOpeningTurnPayload` 必须在调用严格 Schema 校验前按共享常量 `BOOK_OPENING_FIELD_LIMITS` 截断文本并清理空项，避免单字段超长导致整轮成功输出被判失败或落盘后无法被 `parseOpeningTurnPayload` 读取；不直接放宽共享 Schema 上限，防止超长文本流入下游导演立项输入。
 - **失败原因可定位**：对话轮次异常失败时，服务端必须记录日志并通过 `formatBookOpeningTurnFailure` 将真实原因（含字段超限/格式校验错误或运行时报错摘要）写入失败轮次的 `replyText`，前端在 `status === "failed"` 时只在错误提示区展示一次，不与正文区重复渲染。
+- 上游模型错误和本机 Agent 错误随失败轮次保留 `errorUiMessage`。本机错误只保存 `settingsPages:localAgents.errors.*` 下的受控提示，登录状态、积分不足、限流和不完整回复的处理入口见[模型兼容性](../prompts/model-compatibility.md)。禁止保存 CLI 的原始输出或自动重发消息。
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **立项重试补存承接合同**。小说已创建且合同字段为空时，重试可在首个导演任务启动前补存仍匹配拆书和贴近方式的已采用合同。启动时校验开书输入和小说使用同一份合同。已保存的合同和已创建的导演任务快照继续沿用。
 - **确认承接合同恢复**。确认请求显式提供的承接合同优先；请求省略时，只从任务 Seed 恢复结构合法、已采用且与当前续写/参考拆书来源匹配的合同。贴近方式沿用合同，显式不一致按共享合同校验拒绝。未采用或来源不匹配的 Seed 合同不能进入 V2 小说或运行输入。

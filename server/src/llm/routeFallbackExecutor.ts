@@ -1,3 +1,4 @@
+import { isLocalAgent } from "@ai-novel/shared/types/localAgents";
 import type { ChatOpenAI } from "@langchain/openai";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteStructuredResponseFormat } from "@ai-novel/shared/types/novel";
@@ -299,7 +300,7 @@ export async function executeWithRouteFallback<T>(input: {
   resolved: ResolvedLLMClientOptions | undefined;
   meta: RouteFallbackExecutionMeta;
 }> {
-  if (hasActiveLlmExecutionPolicy()) {
+  if (hasActiveLlmExecutionPolicy() || isLocalAgent(input.primaryProvider)) {
     const llm = await input.createLlm(input.primaryProvider, buildPrimaryClientOptions(input));
     const resolved = getResolvedLLMClientOptionsFromInstance(llm);
     const value = await input.runAttempt(llm, resolved, toPrimaryAttemptSpec(resolved, input.primaryProvider, input.primaryModel));
@@ -316,7 +317,8 @@ export async function executeWithRouteFallback<T>(input: {
     ? getRouteFallbackChainForTask(input.taskType, input.stage, settings)
     : [];
 
-  if (!settings?.enabled || rawChain.length === 0) {
+  if (!settings?.enabled || rawChain.length === 0
+    || (!input.primaryProvider && isLocalAgent((await resolveModel(input.taskType)).provider))) {
     const llm = await input.createLlm(input.primaryProvider, buildPrimaryClientOptions(input));
     const resolved = getResolvedLLMClientOptionsFromInstance(llm);
     const value = await input.runAttempt(llm, resolved, toPrimaryAttemptSpec(resolved, input.primaryProvider, input.primaryModel));
@@ -519,9 +521,9 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
     provider: input.primaryProvider ?? "deepseek",
     model: input.primaryModel ?? "",
   };
-  let fastPath = inExecutionPolicy;
+  let fastPath = inExecutionPolicy || isLocalAgent(input.primaryProvider);
 
-  if (!inExecutionPolicy) {
+  if (!fastPath) {
     if (input.mode === "text") {
       const settings = await readFallbackConfigOrLog("route fallback settings", () => getRouteFallbackSettings(), null);
       const rawChain = settings?.enabled
@@ -532,7 +534,8 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
       } else {
         healthCooldown = settings.healthCooldown;
         primaryIdentity = await resolvePrimaryIdentity(input.taskType, input.primaryProvider, input.primaryModel);
-        const filtered = filterCompatibleFallbackCandidates(rawChain, { streaming: true }).compatible;
+        if (isLocalAgent(primaryIdentity.provider)) fastPath = true;
+        const filtered = fastPath ? [] : filterCompatibleFallbackCandidates(rawChain, { streaming: true }).compatible;
         candidates = filtered
           .filter((entry) => targetKey(entry.provider, entry.model) !== targetKey(primaryIdentity.provider, primaryIdentity.model))
           .map((entry) => ({ ...entry, strictTransportOnly: true }));
