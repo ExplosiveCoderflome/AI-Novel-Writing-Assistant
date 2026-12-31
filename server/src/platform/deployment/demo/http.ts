@@ -158,7 +158,7 @@ function isAllowedManualEdit(method: string, normalizedPath: string): boolean {
 }
 
 /** Only inspect structured fields. Story text may contain URLs and model names. */
-function invalidTransport(input: unknown): boolean {
+function invalidTransport(input: unknown, options?: { allowDiagnosticModelTags?: boolean }): boolean {
   const queue = [input];
   while (queue.length) {
     const value = queue.pop();
@@ -174,7 +174,7 @@ function invalidTransport(input: unknown): boolean {
       ) {
         return true;
       }
-      if ((key === "provider" || key === "model") && typeof child === "string" && child.trim().length > 0) {
+      if (!options?.allowDiagnosticModelTags && (key === "provider" || key === "model") && typeof child === "string" && child.trim().length > 0) {
         return true;
       }
       if (child && typeof child === "object") queue.push(child);
@@ -234,8 +234,14 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
     return;
   }
 
+  const isDiagnosticPost = method === "POST"
+    && (normalizedPath === "/diagnostics/send-once" || normalizedPath === "/diagnostics/feedback");
+
   // 2. Reject any request attempting to smuggle model transport or provider credentials.
-  if (invalidTransport(req.body) || invalidTransport(req.query)) {
+  if (
+    invalidTransport(req.body, { allowDiagnosticModelTags: isDiagnosticPost })
+    || invalidTransport(req.query, { allowDiagnosticModelTags: isDiagnosticPost })
+  ) {
     denyAi();
     return;
   }
