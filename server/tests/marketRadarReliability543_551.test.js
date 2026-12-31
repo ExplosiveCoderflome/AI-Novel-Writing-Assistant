@@ -1027,3 +1027,230 @@ test("#545 heartbeat: lease renewal keeps foundationStatus pending and clears st
   assert.equal(finalParsed.productionFoundation?.genre.id, genre.id);
   assert.ok(scan.id);
 });
+
+test("PR #770: analyzeRankings passes 8m idle / 15m total timeouts, honors env overrides, and keeps createBrief unchanged", async () => {
+  const promptRunner = require("../dist/prompting/core/promptRunner");
+  const { novelCreateResourceRecommendationService } = require("../dist/services/novel/NovelCreateResourceRecommendationService");
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const { genre, storyMode } = await seedGenreAndStoryMode();
+  const service = new MarketRadarService();
+
+  const buildRun = async (id) => prisma.marketScanRun.create({
+    data: {
+      id,
+      status: "ready",
+      progress: 1,
+      requestedPlatformsJson: JSON.stringify(["fanqie"]),
+      snapshots: {
+        create: {
+          id: `${id}-snap`,
+          platform: "fanqie",
+          listKey: "new_book",
+          listLabel: "新书榜",
+          channel: "general",
+          sourceUrl: "https://example.com/fanqie",
+          items: {
+            create: {
+              id: `${id}-item`,
+              rank: 1,
+              title: "超时透传测试作品",
+              sourceUrl: `https://example.com/${id}`,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const runDefault = await buildRun("scan-770-default");
+  const runEnv = await buildRun("scan-770-env");
+
+  const captured = [];
+  const scheduled = [];
+  const oldImmediate = global.setImmediate;
+  const originalResolveRequired = novelCreateResourceRecommendationService.resolveRequired;
+  const prevIdle = process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+  const prevTotal = process.env.LLM_DEFAULT_TIMEOUT_MS;
+
+  global.setImmediate = (fn) => { scheduled.push(fn); return {}; };
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async (input) => {
+    captured.push({
+      label: input.label,
+      idleTimeoutMs: input.idleTimeoutMs,
+      timeoutMs: input.timeoutMs,
+      maxTokens: input.maxTokens,
+      taskId: input.promptMeta?.taskId,
+    });
+    const baseDiagnostics = {
+      target: { provider: "deepseek", model: "deepseek-chat" },
+      strategy: "json_schema",
+      profile: "standard",
+      reasoningForcedOff: false,
+      fallbackAvailable: false,
+      fallbackUsed: false,
+      errorCategory: null,
+    };
+    if (input.label.startsWith("market_radar.platform_digest")) {
+      return {
+        data: {
+          platformSummary: "满足最小长度要求的平台市场归纳摘要内容。",
+          signals: Array.from({ length: 5 }, (_, idx) => ({
+            id: `sig-${idx + 1}`,
+            kind: "genre",
+            label: `信号${idx + 1}`,
+            summary: "这是一条用于验证分析超时的有效市场信号摘要。",
+            direction: "current",
+            heat: 70,
+            crowding: 40,
+            evidenceItemIds: [input.promptMeta?.taskId === runDefault.id ? "scan-770-default-item" : "scan-770-env-item"],
+            recommended: idx === 0,
+          })),
+        },
+        repairUsed: false,
+        repairAttempts: 0,
+        tokenUsage: null,
+        diagnostics: baseDiagnostics,
+      };
+    }
+    if (input.label.startsWith("market_radar.cross_platform_synthesis")) {
+      const evidenceId = input.promptMeta?.taskId === runDefault.id ? "scan-770-default-item" : "scan-770-env-item";
+      const makeBase = (name, existingId) => ({
+        existingId,
+        name,
+        description: "用于测试跨平台综合分析的稳定基底描述。",
+        template: "用于测试跨平台综合分析的稳定基底模板内容。",
+        reason: "基于榜单证据得出的推荐理由说明。",
+        evidenceItemIds: [evidenceId],
+      });
+      return {
+        data: {
+          summary: "满足最小长度要求的跨平台市场综合分析摘要文本。",
+          signals: Array.from({ length: 8 }, (_, idx) => ({
+            id: `syn-sig-${idx + 1}`,
+            kind: idx === 0 ? "opportunity" : "genre",
+            label: `综合信号${idx + 1}`,
+            summary: "这是一条用于验证跨平台综合分析超时的信号摘要。",
+            direction: "current",
+            heat: 75,
+            crowding: 35,
+            evidenceItemIds: [evidenceId],
+            recommended: idx === 0,
+          })),
+          productionFoundation: {
+            genre: makeBase(genre.name, genre.id),
+            primaryStoryMode: { ...makeBase(storyMode.name, storyMode.id), profile: undefined },
+            secondaryStoryMode: null,
+          },
+        },
+        repairUsed: false,
+        repairAttempts: 0,
+        tokenUsage: null,
+        diagnostics: baseDiagnostics,
+      };
+    }
+    if (input.label.startsWith("market_radar.creative_brief")) {
+      return {
+        data: {
+          summary: "用于校验创作简报不继承分析超时的简报摘要内容。",
+          promptBlock: "围绕选定市场信号生成原创开书约束，避免复刻具体作品信息，保持题材与推进一致。",
+          creativeSeed: {
+            openingIdea: "基层审计员在背锅危机中获得票据回溯能力，开局当场戳穿黑账并保住关键项目主导权。",
+            coreAdvantage: "能识别并回溯异常账目背后的真实流向，但每次回溯都有明确次数与冷却边界。",
+            bookSellingPoint: "信息差降维反杀与持续升级的职场破局爽点。",
+            first30ChapterPromise: "前30章从边缘新人逆袭为独立顾问并拿下首个核心大案。",
+          },
+        },
+        repairUsed: false,
+        repairAttempts: 0,
+        tokenUsage: null,
+        diagnostics: baseDiagnostics,
+      };
+    }
+    throw new Error(`Unexpected prompt: ${input.label}`);
+  });
+  novelCreateResourceRecommendationService.resolveRequired = async () => ({
+    genreId: genre.id,
+    primaryStoryModeId: storyMode.id,
+    recommendation: {
+      summary: "推荐都市脑洞",
+      genre: { id: genre.id, name: genre.name, path: genre.name, source: "ai_recommended", reason: "匹配" },
+      primaryStoryMode: { id: storyMode.id, name: storyMode.name, path: storyMode.name, source: "ai_recommended", reason: "匹配" },
+      secondaryStoryMode: null,
+      powerSystem: { mode: "none", reason: "无", source: "ai_recommended" },
+      caution: null,
+      recommendedAt: new Date().toISOString(),
+    },
+    promptBlock: "题材基底：都市脑洞",
+  });
+
+  const waitUntilFinished = async (scanId) => {
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const scan = await service.getScan(scanId);
+      if (scan && scan.status !== "analyzing") return scan;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`Timed out waiting for scan ${scanId}`);
+  };
+
+  try {
+    // 1. Default env: digest & synthesis receive 8m idle / 15m total and preserve maxTokens (3000 / 6000)
+    delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+    await service.startAnalysis(runDefault.id, { selectedItemIds: ["scan-770-default-item"] });
+    scheduled.shift()();
+    const finishedDefault = await waitUntilFinished(runDefault.id);
+    assert.equal(finishedDefault.status, "succeeded", finishedDefault.lastError ?? "");
+
+    const defaultDigest = captured.find((item) => item.taskId === runDefault.id && item.label.startsWith("market_radar.platform_digest"));
+    const defaultSynth = captured.find((item) => item.taskId === runDefault.id && item.label.startsWith("market_radar.cross_platform_synthesis"));
+    assert.deepEqual(
+      { idleTimeoutMs: defaultDigest?.idleTimeoutMs, timeoutMs: defaultDigest?.timeoutMs, maxTokens: defaultDigest?.maxTokens },
+      { idleTimeoutMs: 8 * 60_000, timeoutMs: 15 * 60_000, maxTokens: 3_000 },
+    );
+    assert.deepEqual(
+      { idleTimeoutMs: defaultSynth?.idleTimeoutMs, timeoutMs: defaultSynth?.timeoutMs, maxTokens: defaultSynth?.maxTokens },
+      { idleTimeoutMs: 8 * 60_000, timeoutMs: 15 * 60_000, maxTokens: 6_000 },
+    );
+
+    // 2. Sync createBrief must NOT inherit background analysis timeouts and keeps maxTokens 2800
+    assert.ok(finishedDefault.report?.id);
+    await service.createBrief({
+      reportId: finishedDefault.report.id,
+      signalIds: [finishedDefault.report.signals[0].id],
+      influenceMode: "differentiate",
+    });
+    const briefCall = captured.find((item) => item.label.startsWith("market_radar.creative_brief"));
+    assert.deepEqual(
+      { idleTimeoutMs: briefCall?.idleTimeoutMs, timeoutMs: briefCall?.timeoutMs, maxTokens: briefCall?.maxTokens },
+      { idleTimeoutMs: undefined, timeoutMs: undefined, maxTokens: 2_800 },
+    );
+
+    // 3. Explicit env vars override the 8m / 15m context defaults on both digest and synthesis
+    process.env.LLM_STREAM_IDLE_TIMEOUT_MS = "120000";
+    process.env.LLM_DEFAULT_TIMEOUT_MS = "300000";
+    await service.startAnalysis(runEnv.id, { selectedItemIds: ["scan-770-env-item"] });
+    scheduled.shift()();
+    const finishedEnv = await waitUntilFinished(runEnv.id);
+    assert.equal(finishedEnv.status, "succeeded", finishedEnv.lastError ?? "");
+
+    const envDigest = captured.find((item) => item.taskId === runEnv.id && item.label.startsWith("market_radar.platform_digest"));
+    const envSynth = captured.find((item) => item.taskId === runEnv.id && item.label.startsWith("market_radar.cross_platform_synthesis"));
+    assert.deepEqual(
+      { idleTimeoutMs: envDigest?.idleTimeoutMs, timeoutMs: envDigest?.timeoutMs },
+      { idleTimeoutMs: 120_000, timeoutMs: 300_000 },
+    );
+    assert.deepEqual(
+      { idleTimeoutMs: envSynth?.idleTimeoutMs, timeoutMs: envSynth?.timeoutMs },
+      { idleTimeoutMs: 120_000, timeoutMs: 300_000 },
+    );
+  } finally {
+    global.setImmediate = oldImmediate;
+    promptRunner.setPromptRunnerStructuredInvokerForTests();
+    novelCreateResourceRecommendationService.resolveRequired = originalResolveRequired;
+    if (prevIdle === undefined) delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    else process.env.LLM_STREAM_IDLE_TIMEOUT_MS = prevIdle;
+    if (prevTotal === undefined) delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+    else process.env.LLM_DEFAULT_TIMEOUT_MS = prevTotal;
+  }
+});

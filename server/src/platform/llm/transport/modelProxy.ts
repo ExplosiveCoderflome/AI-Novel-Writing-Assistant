@@ -1,4 +1,4 @@
-import { ProxyAgent, Socks5ProxyAgent, type Dispatcher } from "undici";
+import { Agent, ProxyAgent, Socks5ProxyAgent, type Dispatcher } from "undici";
 
 export function normalizeModelProxyUrl(value: string): string {
   const input = value.trim().replace(/^socks5h:/i, "socks5:");
@@ -72,48 +72,132 @@ const CROSS_ORIGIN_STRIPPED_HEADERS = [
   "proxy-authorization",
 ] as const;
 
-export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fetch {
-  let current: { url: string; dispatcher: Dispatcher } | undefined;
+export interface ModelFetchOptions {
+  defaultHeadersTimeoutMs?: number;
+  defaultBodyTimeoutMs?: number;
+}
 
-  async function dispatchSingle(url: URL, init?: RequestInit): Promise<Response> {
-    if (shouldBypassModelProxy(url)) return fetch(url, init);
+export interface ModelFetchRequestInit extends RequestInit {
+  /**
+   * 仅当外层已通过显式 `init.signal` 对响应头与完整正文/流读取施加超过 undici 默认 300s
+   * 的超时预算时显式启用，用于绕过 undici 默认 headersTimeout / bodyTimeout。
+   */
+  disableDefaultTimeouts?: boolean;
+}
 
-    const proxyUrl = await readProxyUrl();
+export type ModelFetch = (
+  input: string | URL | Request,
+  init?: ModelFetchRequestInit,
+) => Promise<Response>;
+
+function stripModelFetchInit(init?: ModelFetchRequestInit): RequestInit | undefined {
+  if (!init || !("disableDefaultTimeouts" in init)) {
+    return init;
+  }
+  const { disableDefaultTimeouts: _ignored, ...rest } = init;
+  return rest;
+}
+
+function buildTimeoutOptions(headersTimeout?: number, bodyTimeout?: number): {
+  headersTimeout?: number;
+  bodyTimeout?: number;
+} {
+  return {
+    ...(headersTimeout !== undefined ? { headersTimeout } : {}),
+    ...(bodyTimeout !== undefined ? { bodyTimeout } : {}),
+  };
+}
+
+function createProxyDispatcher(
+  proxyUrl: string,
+  timeoutOptions: { headersTimeout?: number; bodyTimeout?: number },
+): Dispatcher {
+  if (proxyUrl.startsWith("socks5:")) {
+    return new Socks5ProxyAgent(proxyUrl, timeoutOptions);
+  }
+  return new ProxyAgent({ uri: proxyUrl, ...timeoutOptions });
+}
+
+export function createModelFetch(
+  readProxyUrl: () => Promise<string>,
+  options?: ModelFetchOptions,
+): ModelFetch {
+  const defaultTimeoutOptions = buildTimeoutOptions(
+    options?.defaultHeadersTimeoutMs,
+    options?.defaultBodyTimeoutMs,
+  );
+  const hasCustomDefaultTimeouts = Object.keys(defaultTimeoutOptions).length > 0;
+  let current: {
+    url: string;
+    dispatcher?: Dispatcher;
+    extendedTimeoutDispatcher?: Dispatcher;
+  } | undefined;
+  let directDefaultDispatcher: Dispatcher | undefined;
+  let directExtendedTimeoutDispatcher: Dispatcher | undefined;
+
+  const hasCallerDispatcher = (init?: RequestInit): boolean =>
+    Boolean(init && typeof init === "object" && "dispatcher" in init && (init as { dispatcher?: unknown }).dispatcher !== undefined);
+
+  const getDirectDispatcher = (allowExtendedTimeouts: boolean): Dispatcher | undefined => {
+    if (allowExtendedTimeouts) {
+      // Disable undici's default 300s headers/body timers only on explicit opt-in with caller-enforced init.signal.
+      directExtendedTimeoutDispatcher ??= new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+      return directExtendedTimeoutDispatcher;
+    }
+    if (hasCustomDefaultTimeouts) {
+      directDefaultDispatcher ??= new Agent(defaultTimeoutOptions);
+      return directDefaultDispatcher;
+    }
+    return undefined;
+  };
+
+  const getProxyDispatcher = (proxyUrl: string, allowExtendedTimeouts: boolean): Dispatcher => {
     if (current?.url !== proxyUrl) {
       const previous = current;
-      current = proxyUrl ? {
-        url: proxyUrl,
-        dispatcher: proxyUrl.startsWith("socks5:")
-          ? new Socks5ProxyAgent(proxyUrl)
-          : new ProxyAgent(proxyUrl),
-      } : undefined;
-      void previous?.dispatcher.close().catch(() => undefined);
+      current = { url: proxyUrl };
+      void previous?.dispatcher?.close().catch(() => undefined);
+      void previous?.extendedTimeoutDispatcher?.close().catch(() => undefined);
     }
-    if (!current) return fetch(url, init);
+    if (allowExtendedTimeouts) {
+      current.extendedTimeoutDispatcher ??= createProxyDispatcher(proxyUrl, { headersTimeout: 0, bodyTimeout: 0 });
+      return current.extendedTimeoutDispatcher;
+    }
+    current.dispatcher ??= createProxyDispatcher(proxyUrl, defaultTimeoutOptions);
+    return current.dispatcher;
+  };
 
-    const proxied = { ...init, dispatcher: current.dispatcher };
-    return fetch(url, proxied);
+  async function dispatchSingle(
+    input: string | URL | Request,
+    url: URL,
+    init: ModelFetchRequestInit | undefined,
+    allowExtendedTimeouts: boolean,
+  ): Promise<Response> {
+    const cleanInit = stripModelFetchInit(init);
+    if (hasCallerDispatcher(cleanInit)) {
+      return fetch(input, cleanInit);
+    }
+    if (shouldBypassModelProxy(url)) {
+      const dispatcher = getDirectDispatcher(allowExtendedTimeouts);
+      return dispatcher ? fetch(input, { ...cleanInit, dispatcher } as RequestInit) : fetch(input, cleanInit);
+    }
+
+    const proxyUrl = await readProxyUrl();
+    if (!proxyUrl) {
+      const dispatcher = getDirectDispatcher(allowExtendedTimeouts);
+      return dispatcher ? fetch(input, { ...cleanInit, dispatcher } as RequestInit) : fetch(input, cleanInit);
+    }
+
+    const dispatcher = getProxyDispatcher(proxyUrl, allowExtendedTimeouts);
+    return fetch(input, { ...cleanInit, dispatcher } as RequestInit);
   }
 
   return async (input, init) => {
+    // Evaluate BEFORE copying request.signal: per the Fetch spec every Request instance carries a non-null signal.
+    const allowExtendedTimeouts = init?.disableDefaultTimeouts === true && init.signal != null;
     const requestedRedirect = init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
     if (requestedRedirect === "error" || requestedRedirect === "manual") {
       const targetUrl = new URL(input instanceof Request ? input.url : input);
-      if (shouldBypassModelProxy(targetUrl)) return fetch(input, init);
-      const proxyUrl = await readProxyUrl();
-      if (current?.url !== proxyUrl) {
-        const previous = current;
-        current = proxyUrl ? {
-          url: proxyUrl,
-          dispatcher: proxyUrl.startsWith("socks5:")
-            ? new Socks5ProxyAgent(proxyUrl)
-            : new ProxyAgent(proxyUrl),
-        } : undefined;
-        void previous?.dispatcher.close().catch(() => undefined);
-      }
-      if (!current) return fetch(input, init);
-      const proxied = { ...init, dispatcher: current.dispatcher };
-      return fetch(input, proxied);
+      return dispatchSingle(input, targetUrl, init, allowExtendedTimeouts);
     }
 
     const request = input instanceof Request ? input : null;
@@ -123,7 +207,8 @@ export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fe
     let currentBody: RequestInit["body"] = init?.body !== undefined
       ? init.body
       : request?.body ?? undefined;
-    const baseInit: RequestInit = { ...(init ?? {}) };
+    const baseInit: ModelFetchRequestInit = { ...(init ?? {}) };
+    delete baseInit.disableDefaultTimeouts;
     delete baseInit.method;
     delete baseInit.headers;
     delete baseInit.body;
@@ -133,13 +218,13 @@ export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fe
     }
 
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-      const response = await dispatchSingle(currentUrl, {
+      const response = await dispatchSingle(currentUrl, currentUrl, {
         ...baseInit,
         method: currentMethod,
         headers: currentHeaders,
         ...(currentBody !== undefined ? { body: currentBody } : {}),
         redirect: "manual",
-      });
+      }, allowExtendedTimeouts);
 
       const location = response.headers.get("location");
       if (!REDIRECT_STATUSES.has(response.status) || !location) {
