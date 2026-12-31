@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "version": "v2.3.0",
-  "updated_at": "2026-12-30",
+  "version": "v2.4.0",
+  "updated_at": "2026-12-31",
   "categories": [
     {
       "id": "brain",
@@ -76,6 +76,35 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "project-delivery-loop-v24",
+      "category": "evolution",
+      "status": "active",
+      "since": "v2.4.0",
+      "name": "Project Delivery Loop & Persistent Branch Worktree",
+      "name_zh": "项目交付闭环（持久分支 + 自动写测修 + Scope Lock）",
+      "summary": "Orchestrates multi-milestone software projects from PLAN.md and STATE.json inside persistent feat/* git worktrees, enforces an allowlisted Verify-Fix Loop and Security Scope Lock for lab-only security repos, supports configurable agy --effort (low/medium/high), and offers optional read-only claude/codex second-opinion reviews.",
+      "summary_zh": "支持多里程碑连续开发：读取项目里的 PLAN.md 和 STATE.json，在持久 feat/* 分支里逐阶段写代码、跑白名单验证命令并自动修复（上限 3 轮），安全类项目强制启用 Scope Lock（禁碰外网 IP），并支持按需切 agy high 档位及只读 claude/codex 复核。",
+      "how_to_use": "Register a repo alias with mode='branch' via POST /workspaces, inspect progress via GET /projects/status?alias=<alias>, dry-run or advance via POST /projects/step, or use the Project Delivery Loop panel in the Control Room.",
+      "how_to_use_zh": "在 Web 控制台「项目交付闭环」卡片里点「预演下一步」或「推进下一个里程碑」，也可调 GET /projects/status 和 POST /projects/step。",
+      "triggers": [
+        "Control Room Project Delivery Loop",
+        "GET /projects/status",
+        "POST /projects/step",
+        "POST /projects/cancel"
+      ],
+      "endpoints": [
+        "GET /projects/status",
+        "POST /projects/step",
+        "POST /projects/cancel"
+      ],
+      "files": [
+        "crates/ga-daemon/src/project_loop.rs",
+        "crates/ga-daemon/src/mission_workspace.rs",
+        "crates/ga-daemon/src/mission_workers.rs",
+        "web/v23_panels.js"
       ]
     },
     {

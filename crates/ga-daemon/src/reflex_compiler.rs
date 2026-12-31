@@ -323,7 +323,7 @@ pub fn synthesize_code_with_agy(
     let tmp = std::env::temp_dir().join(format!("ga-agy-rfx-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let out = crate::mission_workers::run_agy_worker(prompt, &tmp, None, "isolated", timeout_secs, &cancel, halted);
+    let out = crate::mission_workers::run_agy_worker(prompt, &tmp, None, "isolated", "medium", timeout_secs, &cancel, halted);
     let _ = fs::remove_dir_all(&tmp);
     if out.status != "completed" {
         return Err(format!("agy synthesis failed ({}): {}", out.status, out.error));
