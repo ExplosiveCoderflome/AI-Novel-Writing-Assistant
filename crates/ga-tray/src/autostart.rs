@@ -3,8 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use std::env;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
 };
@@ -63,6 +66,7 @@ pub fn install_autostart_shortcut(
     );
     let out = Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("powershell shortcut creation failed: {e}"))?;
     if !out.status.success() {
