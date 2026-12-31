@@ -28,6 +28,16 @@ pub fn brain_repo_exists(cfg_val: Option<&Value>) -> bool {
 }
 
 pub fn run_bridge_subcommand(state: &ControlState, args: &[String]) -> Value {
+    if std::env::var("GA_ISOLATED_TEST_MODE").as_deref() == Ok("1") {
+        let sub = args.first().map(|s| s.as_str()).unwrap_or("");
+        if !matches!(sub, "status" | "proposals" | "recall") {
+            return json!({
+                "ok": true,
+                "isolated_noop": true,
+                "message": "mutating brain action skipped in GA_ISOLATED_TEST_MODE"
+            });
+        }
+    }
     let script = state.repo_root.join("scripts").join("ga_brain_bridge.py");
     if !script.is_file() {
         return json!({"ok": false, "available": false, "error": "scripts/ga_brain_bridge.py not found"});
@@ -393,5 +403,17 @@ mod tests {
         assert!(card.contains("暂停原因"));
         assert!(card.contains(full_rule));
         assert!(card.contains("31/31 test files"));
+    }
+
+    #[test]
+    fn isolated_test_mode_skips_mutating_brain_subcommands() {
+        let tmp = std::env::temp_dir().join(format!("ga-iso-brain-{}", uuid::Uuid::new_v4()));
+        let state = ControlState::new(&tmp, &tmp);
+        std::env::set_var("GA_ISOLATED_TEST_MODE", "1");
+        let res = run_bridge_subcommand(&state, &["decide".to_string(), "x".to_string()]);
+        std::env::remove_var("GA_ISOLATED_TEST_MODE");
+        assert_eq!(res.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(res.get("isolated_noop").and_then(|v| v.as_bool()), Some(true));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

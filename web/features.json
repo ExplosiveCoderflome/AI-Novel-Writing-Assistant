@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.5.0",
+  "version": "v2.6.0",
   "updated_at": "2026-12-31",
   "categories": [
     {
@@ -76,6 +76,31 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "bombadil-fuzzer-v26",
+      "category": "standby",
+      "status": "active",
+      "since": "v2.6.0",
+      "name": "Bombadil Destructive Property-Based UI Fuzzer",
+      "name_zh": "Bombadil 破坏性找茬测试（自主乱点抓边界 Bug）",
+      "summary": "Runs @antithesishq/bombadil@0.9.0 inside a dedicated WSL2 Docker container (ga-bombadil-runner:latest with Chromium) through a strict loopback-only HTTP/1.1 relay to fuzz an isolated ephemeral ga-daemon Control Room or any target URL against LTL invariants (no uncaught exceptions, no unhandled rejections, no console errors, headerAlwaysPresent, noTokenLeakInVisibleText, noBrokenMetricValues).",
+      "summary_zh": "用 Antithesis 开源的 Bombadil 在隔离 WSL2 Docker 容器里像猴子一样自主乱点网页（30 秒 600+ 动作），按永真规则抓崩溃、报错、Token 泄露与异常指标，默认针对独立临时实例运行不伤线上数据，支持一键扫任意本地或测试 URL。",
+      "how_to_use": "Run powershell -ExecutionPolicy Bypass -File scripts/run_bombadil_fuzz.ps1 -Mode control-room -DurationSec 30 (or -Mode url -TargetUrl http://127.0.0.1:PORT/).",
+      "how_to_use_zh": "运行 scripts/run_bombadil_fuzz.ps1 -Mode control-room -DurationSec 30 对控制台做 30 秒破坏性找茬；加 -Mode url -TargetUrl 可测任意本地页面。",
+      "triggers": [
+        "scripts/run_bombadil_fuzz.ps1",
+        "ga-bombadil-runner:latest"
+      ],
+      "endpoints": [],
+      "files": [
+        "tools/bombadil/Dockerfile",
+        "tools/bombadil/win_http_relay.py",
+        "tools/bombadil/wsl_loopback_bridge.py",
+        "tools/bombadil/specs/control_room.ts",
+        "tools/bombadil/specs/generic_web.ts",
+        "scripts/run_bombadil_fuzz.ps1"
       ]
     },
     {
