@@ -475,11 +475,30 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             Arc::clone(&cancel_flag),
             Arc::clone(&st),
         );
-        let outcome = match w_name.as_str() {
+        let mut outcome = match w_name.as_str() {
             "hermes" => run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted),
             "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, &effort, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
+        if w_name == "agy" && !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
+            if let Some(reason) = crate::mission_workers::should_fallback_agy_mission(&outcome) {
+                {
+                    let _lg = st.ledger_lock.lock();
+                    if let Ok(mut lr) = FlightRecorder::open(&st.ledger_path) {
+                        let _ = lr.append(&mid, "mission_refusal_local_fallback", "mission_runner", json!({"reason": reason}));
+                    }
+                }
+                let fb = if crate::mission_workers::resolve_hermes_bin().is_some() {
+                    run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted)
+                } else {
+                    run_local_4090_worker(&worker_prompt, timeout_secs)
+                };
+                if fb.status == "completed" {
+                    outcome = fb;
+                    outcome.stdout = format!("[Online refusal ({reason}), auto-switched to local 4090]\n{}", outcome.stdout);
+                }
+            }
+        }
         finished_flag.store(true, Ordering::SeqCst);
         let _ = hb_handle.join();
         let duration_ms = started.elapsed().as_millis() as i64;

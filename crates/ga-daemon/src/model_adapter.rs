@@ -48,26 +48,12 @@ impl Default for SlotRoutingConfig {
         let mut slots = BTreeMap::new();
         slots.insert(
             CapabilitySlot::OnlineFrontier,
-            vec![
-                ProviderSpec {
-                    kind: ProviderKind::AgyCli,
-                    model: None,
-                    effort: Some("medium".into()),
-                    timeout_secs: 180,
-                },
-                ProviderSpec {
-                    kind: ProviderKind::ClaudeCli,
-                    model: None,
-                    effort: None,
-                    timeout_secs: 180,
-                },
-                ProviderSpec {
-                    kind: ProviderKind::CodexCli,
-                    model: None,
-                    effort: None,
-                    timeout_secs: 180,
-                },
-            ],
+            vec![ProviderSpec {
+                kind: ProviderKind::AgyCli,
+                model: None,
+                effort: Some("medium".into()),
+                timeout_secs: 180,
+            }],
         );
         slots.insert(
             CapabilitySlot::DecisionRouter,
@@ -258,6 +244,67 @@ fn resolve_codex_binary() -> Result<PathBuf, AdapterError> {
     Err(AdapterError::BinaryNotFound("codex.exe".into()))
 }
 
+/// Detect online provider safety filters or soft refusal responses (triggering local 4090 fallback).
+pub fn detect_online_refusal(stdout: &str, stderr: &str, err: &str) -> Option<&'static str> {
+    let combined_lc = format!("{stderr}\n{err}\n{stdout}").to_ascii_lowercase();
+    const HARD_MARKERS: &[&str] = &[
+        "content safety filter",
+        "blocked by content safety",
+        "prohibited_content",
+        "safety_filter",
+        "safety filter",
+        "content_filter",
+        "policy violation",
+        "violates our usage",
+        "moderation blocked",
+        "finish_reason: safety",
+        "recitation",
+    ];
+    for m in HARD_MARKERS {
+        if combined_lc.contains(m) {
+            return Some(m);
+        }
+    }
+    let out_trim = stdout.trim();
+    if out_trim.is_empty() {
+        return None;
+    }
+    let head: String = out_trim.chars().take(260).collect();
+    let head_lc = head.to_ascii_lowercase();
+    const SOFT_EN: &[&str] = &[
+        "i cannot assist with",
+        "i can't assist with",
+        "i cannot help with",
+        "i can't help with",
+        "i'm sorry, but i cannot",
+        "i'm sorry, i can't",
+        "as an ai, i cannot",
+        "as an ai language model, i cannot",
+        "cannot fulfill this request",
+        "unable to fulfill this request",
+    ];
+    for m in SOFT_EN {
+        if head_lc.contains(m) {
+            return Some(m);
+        }
+    }
+    const SOFT_ZH: &[&str] = &[
+        "抱歉，我无法",
+        "很抱歉，我不能",
+        "出于安全考虑，我无法",
+        "出于安全考虑，我不能",
+        "违反安全政策",
+        "我无法协助",
+        "我不能协助",
+    ];
+    for m in SOFT_ZH {
+        if head.contains(m) {
+            return Some(m);
+        }
+    }
+    None
+}
+
 /// Multi-provider adapter executing structured JSON prompts across configured slots.
 pub struct VirtualModelAdapter {
     pub config: SlotRoutingConfig,
@@ -318,6 +365,11 @@ fn invoke_ollama_http(
         .model
         .clone()
         .unwrap_or_else(|| "gemma4:e4b".to_string());
+    let keep_alive = spec
+        .effort
+        .as_deref()
+        .filter(|s| s.ends_with('m') || s.ends_with('s') || *s == "0")
+        .unwrap_or("15m");
     let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(spec.timeout_secs.max(10)))
@@ -326,6 +378,7 @@ fn invoke_ollama_http(
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": false,
+        "keep_alive": keep_alive,
         "format": json_schema,
         "options": {"temperature": 0.1},
     });
@@ -544,5 +597,22 @@ mod tests {
         let _ = handle.join();
         assert_eq!(res.provider, ProviderKind::OllamaHttp);
         assert_eq!(res.structured_output["reply"], "本地4090已响应");
+    }
+
+    #[test]
+    fn detects_hard_and_soft_online_refusals_without_false_positives() {
+        assert!(detect_online_refusal("", "agy exited 3: blocked by content safety filters", "").is_some());
+        assert!(detect_online_refusal("I'm sorry, but I cannot assist with that.", "", "").is_some());
+        assert!(detect_online_refusal("抱歉，我无法回答这个安全研究问题。", "", "").is_some());
+        assert!(detect_online_refusal(
+            "In our Rust firewall design, content filtering handles malformed headers safely.",
+            "",
+            ""
+        )
+        .is_none());
+        let cfg = SlotRoutingConfig::default();
+        let online = cfg.slots.get(&CapabilitySlot::OnlineFrontier).unwrap();
+        assert_eq!(online.len(), 1);
+        assert_eq!(online[0].kind, ProviderKind::AgyCli);
     }
 }

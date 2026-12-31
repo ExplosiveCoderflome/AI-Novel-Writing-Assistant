@@ -288,42 +288,10 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
 
     // Lane C local-only execution path (ZERO outbound network egress).
     if want_local || frame.requires_local_only {
-        let mut active_facts = Vec::new();
-        for src in [&frame.trusted_public_prefix, &frame.private_body] {
-            for l in src.lines() {
-                let t = l.trim();
-                if !t.is_empty() {
-                    active_facts.push(t.to_string());
-                }
-            }
-        }
-        active_facts.truncate(8);
-        let mut card = crate::lane_c::AnchorCard {
-            goal: req.prompt.clone(),
-            constraints: vec![
-                "Zero deletion (append-only)".into(),
-                "Zero finance".into(),
-                "Reply concisely in user language as JSON {\"reply\":\"...\"}".into(),
-            ],
-            active_facts,
-        };
-        let _ = card.enforce_500_token_budget();
-        let prompt_local = card.render();
-        let schema = json!({
-            "type": "object",
-            "properties": { "reply": { "type": "string" } },
-            "required": ["reply"]
-        });
-        let adapter = VirtualModelAdapter::new(SlotRoutingConfig::default());
-        let call = adapter
-            .invoke_structured(CapabilitySlot::LocalHeavy, &prompt_local, &schema, &req.repo_root)
-            .map_err(|e| RelayError::Model(e.to_string()))?;
-        let reply_text = call
-            .structured_output
-            .get("reply")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&call.raw_response)
-            .to_string();
+        let ollama_url = std::env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
+        let plan = crate::gpu_governor::prepare_vram_for_model(&ollama_url, "gemma4:e4b");
+        let (reply_text, _provider_label) =
+            invoke_local_anchor_reply(req, &frame, Some(&plan.selected_model), Some(&plan.keep_alive))?;
         let distilled_lesson_id =
             maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
         // Record thread-scoped turns for Lane C too (multi-turn continuity).
@@ -337,7 +305,7 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
             &relay_trace_id,
             "lane_c_local_completed",
             "privacy_relay",
-            json!({"provider": "OllamaHttp(LaneC)", "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false, "thread_id": thread_id}),
+            json!({"provider": "OllamaHttp(LaneC)", "model": plan.selected_model, "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false, "thread_id": thread_id}),
         )?;
         return Ok(RelayOutcome {
             relay_trace_id,
@@ -421,21 +389,65 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
                 "required": ["reply"]
             });
             let adapter = VirtualModelAdapter::new(SlotRoutingConfig::default());
-            let call = adapter
-                .invoke_structured(
-                    CapabilitySlot::OnlineFrontier,
-                    &instruction,
-                    &schema,
-                    &req.repo_root,
-                )
-                .map_err(|e| RelayError::Model(e.to_string()))?;
-            let reply_text = call
-                .structured_output
-                .get("reply")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&call.raw_response)
-                .to_string();
-            (reply_text, format!("{:?}", call.provider))
+            let online_res = adapter.invoke_structured(
+                CapabilitySlot::OnlineFrontier,
+                &instruction,
+                &schema,
+                &req.repo_root,
+            );
+            let fallback_reason = match &online_res {
+                Ok(call) => {
+                    let reply_text = call
+                        .structured_output
+                        .get("reply")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&call.raw_response);
+                    crate::model_adapter::detect_online_refusal(reply_text, "", "")
+                        .map(ToString::to_string)
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    Some(
+                        crate::model_adapter::detect_online_refusal("", &msg, &msg)
+                            .map(ToString::to_string)
+                            .unwrap_or_else(|| "online_provider_error".into()),
+                    )
+                }
+            };
+            if let Some(reason) = fallback_reason {
+                let ollama_url = std::env::var("GA_OLLAMA_URL")
+                    .unwrap_or_else(|_| "http://127.0.0.1:11434".into());
+                let ladder = crate::gpu_governor::default_refusal_ladder();
+                let plan = crate::gpu_governor::prepare_vram_for_ladder(&ollama_url, &ladder);
+                let (local_reply, _) = invoke_local_anchor_reply(
+                    req,
+                    &frame,
+                    Some(&plan.selected_model),
+                    Some(&plan.keep_alive),
+                )?;
+                let _ = ledger.append(
+                    &relay_trace_id,
+                    "online_refusal_local_fallback",
+                    "privacy_relay",
+                    json!({
+                        "trigger_reason": reason,
+                        "selected_model": plan.selected_model,
+                        "evicted_models": plan.evict_models,
+                        "stepped_down": plan.stepped_down,
+                        "outbound_egress": false,
+                    }),
+                );
+                (local_reply, format!("OllamaHttp(RefusalFallback:{})", plan.selected_model))
+            } else {
+                let call = online_res.map_err(|e| RelayError::Model(e.to_string()))?;
+                let reply_text = call
+                    .structured_output
+                    .get("reply")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&call.raw_response)
+                    .to_string();
+                (reply_text, format!("{:?}", call.provider))
+            }
         }
     };
 
@@ -508,6 +520,62 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
         kb_hits,
         distilled_lesson_id,
     })
+}
+
+fn invoke_local_anchor_reply(
+    req: &RelayRequest,
+    frame: &ga_core::context::ContextFrame,
+    model_override: Option<&str>,
+    keep_alive: Option<&str>,
+) -> Result<(String, String), RelayError> {
+    let mut active_facts = Vec::new();
+    for src in [&frame.trusted_public_prefix, &frame.private_body] {
+        for l in src.lines() {
+            let t = l.trim();
+            if !t.is_empty() {
+                active_facts.push(t.to_string());
+            }
+        }
+    }
+    active_facts.truncate(8);
+    let mut card = crate::lane_c::AnchorCard {
+        goal: req.prompt.clone(),
+        constraints: vec![
+            "Zero deletion (append-only)".into(),
+            "Zero finance".into(),
+            "Reply concisely in user language as JSON {\"reply\":\"...\"}".into(),
+        ],
+        active_facts,
+    };
+    let _ = card.enforce_500_token_budget();
+    let prompt_local = card.render();
+    let schema = json!({
+        "type": "object",
+        "properties": { "reply": { "type": "string" } },
+        "required": ["reply"]
+    });
+    let mut routing = SlotRoutingConfig::default();
+    if let Some(specs) = routing.slots.get_mut(&CapabilitySlot::LocalHeavy) {
+        if let Some(first) = specs.first_mut() {
+            if let Some(m) = model_override {
+                first.model = Some(m.to_string());
+            }
+            if let Some(ka) = keep_alive {
+                first.effort = Some(ka.to_string());
+            }
+        }
+    }
+    let adapter = VirtualModelAdapter::new(routing);
+    let call = adapter
+        .invoke_structured(CapabilitySlot::LocalHeavy, &prompt_local, &schema, &req.repo_root)
+        .map_err(|e| RelayError::Model(e.to_string()))?;
+    let reply_text = call
+        .structured_output
+        .get("reply")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&call.raw_response)
+        .to_string();
+    Ok((reply_text, format!("{:?}", call.provider)))
 }
 
 #[cfg(test)]

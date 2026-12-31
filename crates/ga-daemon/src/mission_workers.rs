@@ -302,6 +302,8 @@ pub fn run_hermes_worker(
     } else {
         format!("{ollama_trimmed}/v1")
     };
+    let plan = crate::gpu_governor::prepare_vram_for_model(&ollama_base, &hermes_model);
+    let selected_hermes_model = plan.selected_model;
     let mut cmd = Command::new(bin);
     crate::no_window(&mut cmd);
     cmd.current_dir(workdir)
@@ -317,7 +319,7 @@ pub fn run_hermes_worker(
         cmd.args(["--provider", &hermes_provider]);
     }
     if !hermes_model.eq_ignore_ascii_case("default") {
-        cmd.arg("-m").arg(&hermes_model);
+        cmd.arg("-m").arg(&selected_hermes_model);
     }
     let toolsets = hermes_toolsets
         .as_deref()
@@ -503,17 +505,24 @@ pub fn run_agy_worker(
     out
 }
 
+/// Check whether an `agy` mission outcome reflects an online refusal/filter worthy of local fallback.
+pub fn should_fallback_agy_mission(out: &ProcOutcome) -> Option<&'static str> {
+    crate::model_adapter::detect_online_refusal(&out.stdout, &out.stderr, &out.error)
+}
+
 pub fn run_local_4090_worker(prompt: &str, timeout_secs: i64) -> ProcOutcome {
     let base_url = env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
-    let model = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
+    let preferred = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
+    let plan = crate::gpu_governor::prepare_vram_for_model(&base_url, &preferred);
     let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(timeout_secs.max(15) as u64))
         .build();
     let payload = json!({
-        "model": model,
+        "model": plan.selected_model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": false,
+        "keep_alive": plan.keep_alive,
         "options": {"temperature": 0.2},
     });
     match agent.post(&url).send_json(payload) {

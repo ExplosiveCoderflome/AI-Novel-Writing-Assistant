@@ -252,7 +252,19 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {
-                Ok(s) => write_json(&mut stream, 200, serde_json::to_value(s).unwrap_or_default()),
+                Ok(s) => {
+                    let ollama_url = "http://127.0.0.1:11434";
+                    let budget = crate::gpu_governor::compute_vram_budget(ollama_url);
+                    let installed = crate::gpu_governor::probe_ollama_tags(ollama_url);
+                    let ladder = crate::gpu_governor::default_refusal_ladder();
+                    let plan_preview = crate::gpu_governor::plan_vram_swap(&budget, &installed, &ladder);
+                    let mut out = serde_json::to_value(s).unwrap_or_default();
+                    if let Some(obj) = out.as_object_mut() {
+                        obj.insert("vram_budget".into(), serde_json::to_value(budget).unwrap_or_default());
+                        obj.insert("refusal_plan_preview".into(), serde_json::to_value(plan_preview).unwrap_or_default());
+                    }
+                    write_json(&mut stream, 200, out)
+                }
                 Err(e) => write_json(&mut stream, 503, json!({"error": e})),
             }
         }
