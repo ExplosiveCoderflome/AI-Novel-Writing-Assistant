@@ -11,6 +11,69 @@ export function describeProviderDefaultTruncation(response?: StructuredResponseE
   return `${result}本次使用服务商默认上限。${reported}可在「设置 → 模型路由管理」关闭此选项并设置最大输出长度，或更换模型后重试。`;
 }
 
+const TASK_ROUTE_LABELS: Record<string, string> = {
+  planner: "大纲策划",
+  writer: "正文生成",
+  review: "章节审校",
+  repair: "章节修复",
+  fact_extraction: "事实提取",
+  summary: "章节摘要",
+  character: "角色设定",
+  world: "世界设定",
+  book_analysis: "拆书分析",
+  title: "标题工坊",
+  style: "写法引擎",
+};
+
+export function describeStructuredBudgetTruncation(
+  response?: StructuredResponseEvidence,
+  context?: { taskType?: string | null; model?: string | null },
+): string | undefined {
+  const providerMessage = describeProviderDefaultTruncation(response);
+  if (providerMessage) return providerMessage;
+  if (response?.failureReason !== "output_budget_exhausted") return undefined;
+  const trace = response.budgetTrace;
+  if (!trace) return undefined;
+
+  const limit = response.maxTokens ?? trace.finalMaxTokens;
+  const limitValue = limit == null ? null : `${limit.toLocaleString("zh-CN")} Token`;
+  const used = response.tokenUsage?.completionTokens;
+  const reported = limit != null && used != null && used < limit
+    ? `服务商报告实际输出了 ${used.toLocaleString("zh-CN")} Token。`
+    : "";
+  const routeLabel = context?.taskType ? (TASK_ROUTE_LABELS[context.taskType] ?? context.taskType) : null;
+  const modelLabel = context?.model?.trim() ? `「${context.model.trim()}」` : "当前运行模型";
+
+  const sourceLabels: Record<NonNullable<typeof trace.source>, string> = {
+    automatic: "任务默认自动预算",
+    route: routeLabel ? `「${routeLabel}」任务路由设置` : "任务路由设置",
+    endpoint: "模型最大输出长度封顶",
+    frozen: "任务启动时冻结的输出上限",
+    structured: "结构化输出设置",
+    task: "当前步骤显式输出上限",
+    provider: "服务商默认上限",
+  };
+  const limitDesc = limitValue ? `本次输出上限为 ${limitValue}（来源：${sourceLabels[trace.source]}）。` : "";
+
+  switch (trace.source) {
+    case "automatic": {
+      const routeTarget = routeLabel ? `「${routeLabel}」路由` : "对应任务路由";
+      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}如需提高输出 Token 上限，请到「设置 → 模型路由管理」将${routeTarget}的厂商与模型设为${modelLabel}后再调高「最大输出长度」（若路由模型与当前运行模型不一致，该路由的最大输出设置不会生效）；也可更换支持更大输出的模型后重试。`;
+    }
+    case "route": {
+      const routeTarget = routeLabel ? `「${routeLabel}」路由` : "对应任务路由";
+      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型路由管理」调高${routeTarget}的「最大输出长度」（提高输出 Token 上限），或更换模型后重试。`;
+    }
+    case "endpoint":
+      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型与厂商」检查${modelLabel}的「最大输出长度」上限（提高输出 Token 上限），或更换支持更大输出的模型后重试。`;
+    case "frozen":
+      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型路由管理」提高输出 Token 上限后重新发起任务，或更换支持更大输出的模型。`;
+    case "task":
+    default:
+      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请提高输出 Token 上限后重试，或更换支持更大输出的模型。`;
+  }
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }

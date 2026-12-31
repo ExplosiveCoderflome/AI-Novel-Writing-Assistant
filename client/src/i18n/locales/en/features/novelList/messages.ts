@@ -1,7 +1,7 @@
 export default {
   "resourceNotAssessed": "Not assessed",
   "matchingBooks": "Matches",
-  "searchLimit": "Search is limited to 120 characters.",
+  "searchLimit": "120-character limit reached (120/120)",
   "allModes": "All types",
   "cancelDelete": "Cancel",
   "deleteWarning": "This cannot be undone.",

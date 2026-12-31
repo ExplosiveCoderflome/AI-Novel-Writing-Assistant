@@ -182,3 +182,18 @@ test("manual create holds submit lock through invalidation and navigation while 
   assert.match(createSrc, /onError:\s*\(\)\s*=>\s*\{\s*submitLockRef\.current = false;\s*setIsSubmittingNavigation\(false\);/s);
   assert.match(formSrc, /if \(isSubmitting\) return;\s*onSubmit\(\);/s);
 });
+
+test("novel list search limit uses neutral limit-reached copy at 120 chars (#757) and title form enforces shared 120-char bound (#758)", () => {
+  const zhList = fs.readFileSync(path.join(root, "src/i18n/locales/zh-CN/features/novelList/messages.ts"), "utf8");
+  const enList = fs.readFileSync(path.join(root, "src/i18n/locales/en/features/novelList/messages.ts"), "utf8");
+  assert.match(zhList, /"searchLimit":\s*"已达 120 字上限（120\/120）"/);
+  assert.match(enList, /"searchLimit":\s*"120-character limit reached \(120\/120\)"/);
+
+  const studioSrc = fs.readFileSync(path.join(root, "src/pages/novels/components/basicInfoForm/BookPositioningStudio.tsx"), "utf8");
+  const formSrc = fs.readFileSync(path.join(root, "src/pages/novels/components/NovelBasicInfoForm.tsx"), "utf8");
+  assert.match(studioSrc, /NOVEL_TITLE_MAX_LENGTH/);
+  assert.match(studioSrc, /aria-invalid=\{basicForm\.title\.trim\(\)\.length > NOVEL_TITLE_MAX_LENGTH\}/);
+  assert.match(studioSrc, /aria-describedby="basic-title-limit"/);
+  assert.match(formSrc, /const invalidTitle = basicForm\.title\.trim\(\)\.length > NOVEL_TITLE_MAX_LENGTH/);
+  assert.match(formSrc, /invalidPenName \|\| invalidTitle/);
+});

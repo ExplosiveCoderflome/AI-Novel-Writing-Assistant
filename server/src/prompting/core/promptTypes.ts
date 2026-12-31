@@ -146,6 +146,7 @@ export interface PromptExecutionOptions {
   structuredStrategy?: string | null;
   structuredDiagnosticContext?: StructuredDiagnosticContext;
   structuredTransportRetryCount?: number;
+  disableAutomaticOutputBudgetRetry?: boolean;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
