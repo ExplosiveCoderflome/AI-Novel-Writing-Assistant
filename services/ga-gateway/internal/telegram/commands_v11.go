@@ -81,6 +81,8 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
 		}
 		return 0, env, nil
+	case strings.HasPrefix(data, "csa:"):
+		return c.handleCsaCallback(cb, env)
 	case strings.HasPrefix(data, "sec:"):
 		parts := strings.Split(data, ":")
 		var secPayload map[string]any
@@ -394,6 +396,10 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 
 	case "/security":
 		return c.formatSecurityStatus()
+
+	case "/audit":
+		arg := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		return c.handleCsaAuditCommand(arg)
 
 	case "/features":
 		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))

@@ -11,6 +11,7 @@ mod capability_bus;
 mod cognitive_bridge;
 mod context_manager;
 mod context_stress;
+mod csa_bridge;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;

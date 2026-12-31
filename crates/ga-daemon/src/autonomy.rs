@@ -176,6 +176,17 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("weekly-csa-whitebox-audit") {
+        store
+            .upsert_autonomy_target(
+                "weekly-csa-whitebox-audit",
+                "csa_weekly_audit",
+                &json!({"alias": "generalagent"}).to_string(),
+                true,
+                604_800,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     if crate::brain_bridge::brain_repo_exists(None) {
         if !has_id("brain-sync-distill") {
             store
