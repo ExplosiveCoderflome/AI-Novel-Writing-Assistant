@@ -2,14 +2,14 @@
 //! Reads `PLAN.md` + `STATE.json` from a registered `branch`/`worktree` workspace,
 //! executes milestones sequentially inside a persistent `feat/*` git worktree,
 //! enforces deterministic verify-fix loops and Security Scope Lock, runs optional
-//! read-only `claude`/`codex` review, and commits verified milestones locally.
+//! read-only `agy` review, and commits verified milestones locally.
 
 use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
 use crate::mission_runner::validate_mission_constitution;
 use crate::mission_ux::validate_porcelain_export_path;
 use crate::mission_workers::{
-    resolve_claude_bin, resolve_codex_bin, run_agy_worker, run_readonly_review_worker, sanitize_effort,
+    resolve_agy_bin, run_agy_worker, run_readonly_review_worker, sanitize_effort,
     strip_ansi,
 };
 use crate::mission_workspace::{
@@ -226,8 +226,7 @@ pub fn inspect_project_status(state: &ControlState, alias: &str) -> Result<Value
         "next_milestone": next_ms,
         "milestones": sf.milestones,
         "reviewers_available": {
-            "claude": resolve_claude_bin().is_some(),
-            "codex": resolve_codex_bin().is_some(),
+            "agy": resolve_agy_bin().is_some(),
         }
     }))
 }
@@ -366,6 +365,10 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
         .unwrap_or(&ms.effort);
     let effort_san = sanitize_effort(effort).to_string();
     let reviewer = payload.get("reviewer").and_then(|v| v.as_str()).unwrap_or("none").trim().to_ascii_lowercase();
+    let reviewer = if reviewer.is_empty() { "none".to_string() } else { reviewer };
+    if reviewer != "none" && reviewer != "agy" {
+        return Err((400, "only 'none' or 'agy' reviewer is supported".into()));
+    }
     let dry_run = payload.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
 
     if dry_run {
@@ -438,10 +441,10 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
                 }
             }
             if verified {
-                if reviewer_t == "claude" || reviewer_t == "codex" {
+                if reviewer_t == "agy" {
                     let rev_prompt = format!("Read-only review of milestone {} ({}) changes in git diff. List concrete bugs or security risks concisely.", ms_clone.id, ms_clone.title);
-                    let rev = run_readonly_review_worker(&reviewer_t, &rev_prompt, &wt_dir, 180, &cancel_flag, &st.halted);
-                    review_note = format!("[{reviewer_t}: {}] {}", rev.status, truncate_chars(strip_ansi(&rev.stdout).trim(), 500));
+                    let rev = run_readonly_review_worker("agy", &rev_prompt, &wt_dir, 180, &cancel_flag, &st.halted);
+                    review_note = format!("[agy: {}] {}", rev.status, truncate_chars(strip_ansi(&rev.stdout).trim(), 500));
                 }
                 append_test_report(&wt_dir, &ms_clone, rounds_used, &verify_out, &review_note);
                 if let Ok(mut cur_sf) = read_state_file(&state_path) {
