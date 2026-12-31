@@ -1,5 +1,6 @@
 //! GeneralAgent v1.1 core daemon binary (`serve`, `evolve`, `--simulate-crash`).
 
+mod artifact_dlp;
 mod autonomy;
 mod autonomy_evolve;
 mod autonomy_gates;
