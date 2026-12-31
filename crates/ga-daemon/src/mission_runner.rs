@@ -334,6 +334,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let source = payload.get("source").and_then(|v| v.as_str()).unwrap_or("api").trim().to_string();
     let max_turns = payload.get("max_turns").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_MAX_TURNS).clamp(1, 30);
     let timeout_secs = payload.get("timeout_secs").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(15, 1800);
+    let effort = payload.get("effort").and_then(|v| v.as_str()).unwrap_or("medium").to_string();
 
     let mission_id = new_mission_id();
     let ws_alias_raw = payload
@@ -476,7 +477,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         );
         let outcome = match w_name.as_str() {
             "hermes" => run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted),
-            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, timeout_secs, &cancel_flag, &st.halted),
+            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, &effort, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
         finished_flag.store(true, Ordering::SeqCst);
