@@ -47,7 +47,7 @@ export type OriginalAcceptanceDecision =
     }
   | {
       kind: "attempt_repair";
-      reasonCode: "style_leakage" | "adaptation_proper_noun_only" | "quality_repair";
+      reasonCode: "style_leakage" | "adaptation_proper_noun_only" | "quality_repair" | "rewrite_needed_recovery";
       effectiveRepairMode: PatchRepairMode;
     };
 

@@ -307,3 +307,90 @@ test("offline replay: buildQualityDebtAttribution classifies repeated obligation
   assert.equal(drift.sameObligationRepeated, false);
   assert.equal(drift.lengthVsContentDrift, true);
 });
+
+test("offline replay: rewrite_needed with severe issues and rewrite directives recovers via heavy_repair while manual/plan pauses stay paused", () => {
+  const pkg = makeRuntimePackage({
+    acceptanceStatus: "needs_manual_review",
+    continuePolicy: "pause",
+    hasBlockingIssues: true,
+    openIssues: [
+      { id: "i1", code: "forbidden_crossing_louxiao_e_onstage", auditType: "plot", severity: "critical", evidence: "提前出场", fixSuggestion: "删去出场段" },
+    ],
+  });
+  const evaluation = evaluateChapterAcceptance({
+    content: "正文内容。",
+    runtimePackage: pkg,
+    qualityThreshold: 75,
+  });
+
+  // Case 1: Explicit rewrite_needed with rewrite directives and critical issue -> triggers bounded heavy_repair
+  const recovered = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "rewrite_needed",
+      blockingIssues: [
+        { code: "forbidden_crossing_louxiao_e_onstage", severity: "critical", category: "plot", evidence: "提前出场", fixSuggestion: "删去出场段" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", issueCode: "forbidden_crossing_louxiao_e_onstage", instruction: "重写并移除提前出场段" },
+      ],
+    },
+  });
+  assert.deepEqual(recovered, {
+    kind: "attempt_repair",
+    reasonCode: "rewrite_needed_recovery",
+    effectiveRepairMode: "heavy_repair",
+  });
+
+  // Case 2: plan_misalignment MUST stay paused
+  const planPaused = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "plan_misalignment",
+      blockingIssues: [
+        { code: "plan_conflict", severity: "critical", category: "plot", evidence: "规划错位", fixSuggestion: "人工调整规划" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", instruction: "重写" },
+      ],
+    },
+  });
+  assert.deepEqual(planPaused, {
+    kind: "commit_original",
+    reasonCode: "pause_for_acceptance",
+    markNeedsRepair: false,
+  });
+
+  // Case 3: Any manual directive MUST stay paused
+  const manualPaused = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "rewrite_needed",
+      blockingIssues: [
+        { code: "world_contradiction", severity: "critical", category: "continuity", evidence: "设定冲突", fixSuggestion: "人工确认" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", instruction: "重写" },
+        { mode: "manual", target: "continuity", instruction: "请作者确认设定" },
+      ],
+    },
+  });
+  assert.deepEqual(manualPaused, {
+    kind: "commit_original",
+    reasonCode: "pause_for_acceptance",
+    markNeedsRepair: false,
+  });
+});
+
+test("getRepairModeHint matches structured length issue codes case-insensitively", () => {
+  const { getRepairModeHint } = require("../dist/services/novel/runtime/repair/chapterRepairRuntime");
+  assert.match(getRepairModeHint("light_repair", ["length_over_hard_max"]), /compress_chapter_for_length/);
+  assert.match(getRepairModeHint("light_repair", ["length_over_soft_max"]), /compress_tail_for_length/);
+  assert.match(getRepairModeHint("light_repair", ["length_under_soft_min"]), /extend_for_length/);
+});

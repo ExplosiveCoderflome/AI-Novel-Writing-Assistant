@@ -165,6 +165,31 @@ export function decideAfterOriginalAcceptance(input: {
     return { kind: "commit_original", reasonCode: "original_accepted", markNeedsRepair: false };
   }
   if (evaluation.shouldPauseForAcceptance) {
+    // Only recover via one bounded heavy_repair when acceptance explicitly diagnosed an executable
+    // chapter-level rewrite (NOT plan_misalignment and ZERO manual-only directives) for high/critical defects.
+    const directives = input.acceptanceAssessment?.repairDirectives
+      ?? evaluation.runtimePackage.meta?.repairDirectives
+      ?? [];
+    const hasSevereBlockingIssue = (input.acceptanceAssessment?.blockingIssues ?? []).some(
+      (issue) => issue.severity === "critical" || issue.severity === "high",
+    ) || (evaluation.runtimePackage.audit?.openIssues ?? []).some(
+      (issue) => issue.severity === "critical" || issue.severity === "high",
+    );
+    const canAutoRecoverRewrite = policy.autoRepair
+      && policy.repairMode !== "detect_only"
+      && attempt < effectiveMaxRetries
+      && input.acceptanceAssessment?.repairability === "rewrite_needed"
+      && directives.length > 0
+      && directives.some((directive) => directive.mode === "rewrite")
+      && directives.every((directive) => directive.mode !== "manual")
+      && hasSevereBlockingIssue;
+    if (canAutoRecoverRewrite) {
+      return {
+        kind: "attempt_repair",
+        reasonCode: "rewrite_needed_recovery",
+        effectiveRepairMode: "heavy_repair",
+      };
+    }
     return { kind: "commit_original", reasonCode: "pause_for_acceptance", markNeedsRepair: false };
   }
   if (!policy.autoRepair || policy.repairMode === "detect_only") {

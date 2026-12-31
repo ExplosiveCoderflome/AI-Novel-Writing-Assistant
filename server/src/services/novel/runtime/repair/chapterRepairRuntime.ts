@@ -39,6 +39,7 @@ export interface ChapterHeavyRepairPromptRequest {
     issuesJson: string;
     ragContext: string;
     modeHint: string;
+    promptConstraintMode?: import("@ai-novel/shared/types/novel").PromptConstraintMode;
   };
   contextBlocks?: ReturnType<typeof buildChapterRepairContextBlocks>;
   options: {
@@ -254,6 +255,8 @@ export async function prepareChapterRepairExecution(
     };
   }
 
+  const promptConstraintMode = resolveRepairContext(input)?.writeContext?.promptConstraintMode
+    ?? input.runtimePackage?.context.chapterWriteContext?.promptConstraintMode;
   return {
     kind: "heavy_repair",
     issues,
@@ -268,6 +271,7 @@ export async function prepareChapterRepairExecution(
         issuesJson: buildRepairIssuesPayload(issues, input.runtimePackage),
         ragContext: buildRepairRagContext(input),
         modeHint,
+        ...(promptConstraintMode ? { promptConstraintMode } : {}),
       },
       contextBlocks: resolveRepairContext(input)
         ? buildChapterRepairContextBlocks(resolveRepairContext(input) as ChapterRepairContext)
@@ -349,13 +353,14 @@ export function getRepairModeHint(
   repairMode: PatchRepairMode | undefined,
   issueCodes: string[] = [],
 ): string {
-  if (issueCodes.includes("LENGTH_OVER_HARD_MAX")) {
+  const normalizedCodes = new Set(issueCodes.map((code) => code.trim().toUpperCase()));
+  if (normalizedCodes.has("LENGTH_OVER_HARD_MAX")) {
     return "compress_chapter_for_length：整章压缩重复表达、解释段和无效回合，保留核心推进与结尾压力。";
   }
-  if (issueCodes.includes("LENGTH_OVER_SOFT_MAX")) {
+  if (normalizedCodes.has("LENGTH_OVER_SOFT_MAX")) {
     return "compress_tail_for_length：优先回收尾段冗余展开，保留结尾 hook 和关键冲突。";
   }
-  if (issueCodes.includes("LENGTH_UNDER_SOFT_MIN")) {
+  if (normalizedCodes.has("LENGTH_UNDER_SOFT_MIN")) {
     return "extend_for_length：只补最后的义务场景或结尾 hook，增加有效推进，不要回顾性凑字数。";
   }
   switch (repairMode) {
