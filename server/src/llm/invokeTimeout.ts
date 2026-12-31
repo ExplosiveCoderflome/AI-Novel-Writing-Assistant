@@ -12,15 +12,15 @@ function readPositiveEnvMs(envKey: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-export function resolveDefaultLlmRequestTimeoutMs(explicitTimeoutMs?: number): number {
+export function resolveDefaultLlmRequestTimeoutMs(explicitTimeoutMs?: number, fallbackMs = DEFAULT_LLM_REQUEST_TIMEOUT_MS): number {
   if (typeof explicitTimeoutMs === "number" && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
     return Math.floor(explicitTimeoutMs);
   }
-  return readPositiveEnvMs("LLM_DEFAULT_TIMEOUT_MS", DEFAULT_LLM_REQUEST_TIMEOUT_MS);
+  return readPositiveEnvMs("LLM_DEFAULT_TIMEOUT_MS", fallbackMs);
 }
 
-export function resolveDefaultStreamIdleTimeoutMs(explicitTimeoutMs?: number): number {
-  const defaultIdleMs = readPositiveEnvMs("LLM_STREAM_IDLE_TIMEOUT_MS", DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS);
+export function resolveDefaultStreamIdleTimeoutMs(explicitTimeoutMs?: number, fallbackMs = DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS): number {
+  const defaultIdleMs = readPositiveEnvMs("LLM_STREAM_IDLE_TIMEOUT_MS", fallbackMs);
   if (typeof explicitTimeoutMs === "number" && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
     return Math.floor(explicitTimeoutMs);
   }

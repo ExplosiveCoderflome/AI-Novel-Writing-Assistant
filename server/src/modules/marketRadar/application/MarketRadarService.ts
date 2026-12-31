@@ -1,4 +1,5 @@
 import type { MarketCreativeBrief as BriefRow } from "@prisma/client";
+import { resolveDefaultLlmRequestTimeoutMs, resolveDefaultStreamIdleTimeoutMs } from "../../../llm/invokeTimeout";
 import { randomUUID } from "node:crypto";
 import type {
   CreateMarketCreativeBriefRequest,
@@ -922,6 +923,11 @@ export class MarketRadarService {
       const allItems = allRows.map(toRankingItem);
       const activePlatforms = requested.filter((platform) => allItems.some((item) => item.platform === platform));
       let completedDigests = 0;
+      // A CLI can buffer the entire structured answer before emitting its first text.
+      const analysisTimeouts = {
+        idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(undefined, 8 * 60_000),
+        timeoutMs: resolveDefaultLlmRequestTimeoutMs(undefined, 15 * 60_000),
+      };
       const platformDigests = await Promise.all(activePlatforms.map(async (platform) => {
         const items = allItems.filter((item) => item.platform === platform);
         try {
@@ -929,6 +935,7 @@ export class MarketRadarService {
             asset: marketPlatformDigestPrompt,
             promptInput: { platformLabel: platformLabel(platform), rankingText: formatRankingItems(items) },
             options: {
+              ...analysisTimeouts,
               temperature: 0.2,
               maxTokens: 3_000,
               reasoningEnabled: false,
@@ -987,6 +994,7 @@ export class MarketRadarService {
             hasComparableHistory: history.hasComparableHistory,
           },
           options: {
+            ...analysisTimeouts,
             temperature: 0.2,
             maxTokens: 6_000,
             reasoningEnabled: false,
