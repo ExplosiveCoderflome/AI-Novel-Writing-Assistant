@@ -1,3 +1,4 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import type { VolumeChapterListProgress } from "@ai-novel/shared/types/volumePlanning";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { consumeVolumeGenerationStream } from "./volumeGenerationStream";
@@ -67,7 +68,7 @@ export async function generateNovelVolumes(
     const response = await fetch(`${API_BASE_URL}/novels/${id}/volumes/generate`, {
       credentials: "include",
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: { ...writingModelHeaders(), "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(payload ?? {}),
       signal: AbortSignal.timeout(API_TIMEOUT_MS),
     });

@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { saveOpeningCast } from "./characterPrep/opening/saveOpeningCast";
 import { prisma } from "../../db/prisma";
@@ -154,8 +155,7 @@ export class NovelProductionService {
       },
       options: {
         novelId: input.novelId,
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.6,
       },
     });

@@ -12,6 +12,7 @@ import {configureDirectorAgentEntry} from "./app/director/entry/agentTools";
 import type { Server } from "node:http";
 import os from "node:os";
 import cors from "cors";
+import { writingModelScope } from "./platform/llm/execution/WritingModelScope";
 import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
@@ -187,6 +188,7 @@ export function createApp() {
 
   app.use("/api", authMiddleware);
   if (isDemoSandbox()) app.use("/api", demoRequestPolicy);
+  else app.use("/api", writingModelScope);
   app.get("/api/runtime/capabilities", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.json({success: true, data: runtimeCapabilities()});

@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../../platform/llm/execution/WritingModelScope";
 import type {
   BookAnalysisDetail,
   BookAnalysisSectionKey,
@@ -294,6 +295,7 @@ export class BookAnalysisCommandService {
           status: "queued",
           provider: input.provider ?? "deepseek",
           model: input.model?.trim() || null,
+          ...requestWritingModel(input),
           temperature,
           maxTokens: maxTokens ?? null,
           budgetTokens,

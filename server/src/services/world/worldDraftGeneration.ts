@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import { prisma } from "../../db/prisma";
 import { streamStructuredPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
@@ -134,8 +135,7 @@ export async function createWorldDraftGenerateStream(
     },
     options: {
       novelId: input.novelId,
-      provider: input.provider ?? "deepseek",
-      model: input.model,
+      ...writingTargetOrDefault(input),
       temperature: 0.7,
     },
   });
@@ -168,8 +168,7 @@ export async function createWorldDraftRefineStream(
   }).catch(() => null);
   const options = {
     novelId: boundNovel?.id,
-    provider: input.provider ?? "deepseek",
-    model: input.model,
+    ...writingTargetOrDefault(input),
     temperature: input.refinementLevel === "deep" ? 0.8 : 0.5,
   };
 

@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import type {
   ChapterRuntimePackage,
@@ -293,11 +294,12 @@ export class ChapterWritingGraph {
     if (!continuationBudget) {
       return input.content;
     }
+    const target = requestWritingModel(input.options) ?? input.options;
     const writerRoute = await resolveModel(chapterWriterPrompt.taskType, {
-      ...(input.options.provider != null ? { provider: input.options.provider } : {}),
-      ...(input.options.model != null ? { model: input.options.model } : {}),
+      ...(target.provider != null ? { provider: target.provider } : {}),
+      ...(target.model != null ? { model: target.model } : {}),
     });
-    const hasExplicitTarget = input.options.provider != null || input.options.model != null;
+    const hasExplicitTarget = target.provider != null || target.model != null;
     const effectiveRouteCap = writerRoute.routeMaxTokens
       ?? (hasExplicitTarget ? undefined : writerRoute.maxTokens);
     const boundedContinuationBudget = {

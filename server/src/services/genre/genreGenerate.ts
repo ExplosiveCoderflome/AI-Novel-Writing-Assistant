@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { resolveLLMClientOptions } from "../../llm/factory";
 import { selectStructuredOutputStrategy } from "../../llm/structuredOutput";
@@ -19,8 +20,9 @@ export interface GenerateGenreTreeInput {
 }
 
 async function shouldForceGenreJsonOutput(input: GenerateGenreTreeInput): Promise<boolean> {
-  const resolved = await resolveLLMClientOptions(input.provider ?? "deepseek", {
-    model: input.model,
+  const writingTarget = writingTargetOrDefault(input);
+  const resolved = await resolveLLMClientOptions(writingTarget.provider, {
+    model: writingTarget.model,
     temperature: input.temperature ?? 0.6,
     maxTokens: input.maxTokens,
     taskType: genreTreePrompt.taskType,

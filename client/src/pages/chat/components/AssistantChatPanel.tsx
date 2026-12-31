@@ -1,3 +1,4 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
@@ -219,6 +220,7 @@ export default function AssistantChatPanel({
             credentials: "include",
             method: "POST",
             headers: {
+              ...writingModelHeaders(),
               "Content-Type": "application/json",
             },
             body: JSON.stringify({

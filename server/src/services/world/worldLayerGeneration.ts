@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { World as PrismaWorld } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { WorldLayerKey } from "@ai-novel/shared/types/world";
@@ -128,8 +129,7 @@ async function localizeLayerGenerationToChineseIfNeeded(
         sourcePayloadJson: JSON.stringify(sourcePayload),
       },
       options: {
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: 0.2,
       },
     });
@@ -198,8 +198,7 @@ export async function buildWorldLayerGeneration(
       ragContext: layerRagContext || "none",
     },
     options: {
-      provider: options.provider ?? "deepseek",
-      model: options.model,
+      ...writingTargetOrDefault(options),
       temperature: options.temperature ?? 0.7,
     },
   });

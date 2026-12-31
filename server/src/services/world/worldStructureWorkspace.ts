@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { WorldVisualizationPayload } from "@ai-novel/shared/types/world";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
@@ -209,8 +210,7 @@ export async function generateWorldStructure(
       currentBindingSupport,
     },
     options: {
-      provider: input.provider ?? "deepseek",
-      model: input.model,
+      ...writingTargetOrDefault(input),
       temperature: 0.4,
     },
   });

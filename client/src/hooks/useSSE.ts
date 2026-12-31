@@ -1,3 +1,4 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SSEFrame, UiMessage } from "@ai-novel/shared/types/api";
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
@@ -114,6 +115,7 @@ export function useSSE(options?: UseSSEOptions) {
           credentials: "include",
           method: "POST",
           headers: {
+            ...(url.startsWith("http") && !url.startsWith(API_BASE_URL + "/") ? {} : writingModelHeaders()),
             "Content-Type": "application/json",
             ...JSON.parse(headersJson),
           },

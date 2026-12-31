@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { CompiledStylePromptBlocks } from "@ai-novel/shared/types/styleEngine";
 import { runTextPrompt } from "../../prompting/core/promptRunner";
@@ -50,8 +51,7 @@ ${input.topic ?? ""}`;
         targetLength,
       },
       options: {
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.7,
       },
     });
