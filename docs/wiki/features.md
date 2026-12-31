@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v2.5.0`
+- **Catalog Version**: `v2.6.0`
 - **Last Updated**: `2026-12-31`
 - **Categories**: `8`
-- **Features**: `38` total (`37` active, `1` standby)
+- **Features**: `39` total (`38` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -158,5 +158,6 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Bombadil Destructive Property-Based UI Fuzzer** | Active | `v2.6.0` | Runs @antithesishq/bombadil@0.9.0 inside a dedicated WSL2 Docker container (ga-bombadil-runner:latest with Chromium) through a strict loopback-only HTTP/1.1 relay to fuzz an isolated ephemeral ga-daemon Control Room or any target URL against LTL invariants (no uncaught exceptions, no unhandled rejections, no console errors, headerAlwaysPresent, noTokenLeakInVisibleText, noBrokenMetricValues). | Run powershell -ExecutionPolicy Bypass -File scripts/run_bombadil_fuzz.ps1 -Mode control-room -DurationSec 30 (or -Mode url -TargetUrl http://127.0.0.1:PORT/). | `tools/bombadil/Dockerfile`, `tools/bombadil/win_http_relay.py`, `tools/bombadil/wsl_loopback_bridge.py` |
 | **One-Click Red-Team Self-Verification** | Active | `v1.2.1` | Read-only PowerShell audit suite verifying resident processes, auth walls, ConstitutionGate, gateway quarantine, Presidio, GPU, L2 KB, backups, Flight Recorder tamper detection, context stress, Aegis shield, secretless proxy, supply-chain RSI, and feature catalog freshness. | Run: powershell -ExecutionPolicy Bypass -File scripts/redteam_verify.ps1 | `scripts/redteam_verify.ps1`, `eval/check_spec_freshness.py`, `eval/security_atomic_redteam.py` |
 | **Standby IMAP Email, RSS Feeds, WeChat MP & Trivy** | Standby | `v1.0` | Implemented read-only/draft-only adapters currently standing by until configured: IMAP email (GA_IMAP_*), custom RSS feeds (GA_FEED_URLS), WeChat Official Accounts (bg-feeds login wechat-mp), and optional Trivy binary auto-bridge for supply-chain scans. | Set GA_IMAP_* / GA_FEED_URLS env vars, run 'bg-feeds login wechat-mp' for WeChat, or install Trivy on PATH. | `services/ga-gateway/internal/channels/imap_readonly.go`, `services/ga-gateway/internal/channels/feed_observer.go`, `services/ga-gateway/internal/channels/bgfeeds_observer.go` |
