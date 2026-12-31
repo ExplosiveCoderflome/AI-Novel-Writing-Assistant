@@ -230,7 +230,7 @@ function ShelfOverflowMenu(props: {
   coverLabel?: string;
   onManageCover?: () => void;
   onCopyCoverPath?: () => void;
-  onDownload: () => void;
+  onDownload?: () => void;
   onDelete: () => void;
   deleteTitle: string;
 }) {
@@ -317,18 +317,20 @@ function ShelfOverflowMenu(props: {
               <span>{uiI18n.t("copyCoverPath", { ns: "novelList" })}</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              props.onDownload();
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted"
-          >
-            <Download className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-            <span>{uiI18n.t("exportWork", { ns: "novelList" })}</span>
-          </button>
+          {props.onDownload ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                props.onDownload?.();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+            >
+              <Download className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>{uiI18n.t("exportWork", { ns: "novelList" })}</span>
+            </button>
+          ) : null}
           <div className="my-1 border-t border-border/60" />
           <button
             type="button"
@@ -354,7 +356,7 @@ export function NovelShelfCard(props: {
   novel: NovelListItem;
   onManageCover?: (novelId: string) => void;
   onCopyCoverPath?: (localPath: string) => void;
-  onDownload: (input: { novelId: string; novelTitle: string }) => void;
+  onDownload?: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
   useUiTranslation("novelList");
@@ -464,7 +466,7 @@ export function NovelShelfCard(props: {
               coverLabel={coverStatusLabel(coverStatus)}
               onManageCover={props.onManageCover ? () => props.onManageCover?.(novel.id) : undefined}
               onCopyCoverPath={props.onCopyCoverPath && primaryCoverLocalPath ? () => props.onCopyCoverPath?.(primaryCoverLocalPath) : undefined}
-              onDownload={() => props.onDownload({ novelId: novel.id, novelTitle: novel.title })}
+              onDownload={props.onDownload ? () => props.onDownload?.({ novelId: novel.id, novelTitle: novel.title }) : undefined}
               onDelete={() => props.onDelete(novel.id, novel.title)}
               deleteTitle={uiI18n.t("deleteWork", { ns: "novelList" })}
             />
@@ -479,7 +481,7 @@ export function NovelContinueCard(props: {
   novel: NovelListItem;
   onManageCover?: (novelId: string) => void;
   onCopyCoverPath?: (localPath: string) => void;
-  onDownload: (input: { novelId: string; novelTitle: string }) => void;
+  onDownload?: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
   useUiTranslation("novelList");
@@ -567,7 +569,7 @@ export function NovelContinueCard(props: {
               coverLabel={uiI18n.t("manageCover", { ns: "novelList" })}
               onManageCover={props.onManageCover ? () => props.onManageCover?.(novel.id) : undefined}
               onCopyCoverPath={props.onCopyCoverPath && primaryCoverLocalPath ? () => props.onCopyCoverPath?.(primaryCoverLocalPath) : undefined}
-              onDownload={() => props.onDownload({ novelId: novel.id, novelTitle: novel.title })}
+              onDownload={props.onDownload ? () => props.onDownload?.({ novelId: novel.id, novelTitle: novel.title }) : undefined}
               onDelete={() => props.onDelete(novel.id, novel.title)}
               deleteTitle={uiI18n.t("deleteWork", { ns: "novelList" })}
             />

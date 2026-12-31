@@ -39,7 +39,7 @@ export function NovelProjectCard(props: {
   onOpenNovel: (novelId: string) => void;
   onOpenCockpit: (novelId: string) => void;
   onContinueWorkflow: (input: { taskId: string; mode?: DirectorContinuationMode }) => void;
-  onDownload: (input: { novelId: string; novelTitle: string }) => void;
+  onDownload?: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
   useUiTranslation("novelList");
@@ -198,23 +198,25 @@ export function NovelProjectCard(props: {
                 </Link>
               </Button>
             ) : null}
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 w-8 px-0"
-              onClick={(event) => {
-                stopCardClick(event);
-                props.onDownload({
-                  novelId: props.novel.id,
-                  novelTitle: props.novel.title,
-                });
-              }}
-              disabled={isDownloadPending}
-              title={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
-              aria-label={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            {props.onDownload ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 w-8 px-0"
+                onClick={(event) => {
+                  stopCardClick(event);
+                  props.onDownload?.({
+                    novelId: props.novel.id,
+                    novelTitle: props.novel.title,
+                  });
+                }}
+                disabled={isDownloadPending}
+                title={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
+                aria-label={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"

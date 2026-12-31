@@ -459,7 +459,7 @@ export async function seedDemoSampleNovels(): Promise<{ novelsSeeded: number }> 
         writingLanguage: sample.writingLanguage,
         writingMode: "original",
         projectMode: "co_pilot",
-        creationExperience: "simple",
+        creationExperience: "professional",
         narrativeForm: "long_novel",
         narrativePov: "third_person",
         pacePreference: "balanced",
@@ -477,6 +477,7 @@ export async function seedDemoSampleNovels(): Promise<{ novelsSeeded: number }> 
         title: sample.title,
         description: sample.description,
         writingLanguage: sample.writingLanguage,
+        creationExperience: "professional",
         worldId: sample.worldId,
         genreId: genreExists?.id ?? null,
         primaryStoryModeId: storyModeExists?.id ?? null,
@@ -588,6 +589,150 @@ export async function seedDemoSampleNovels(): Promise<{ novelsSeeded: number }> 
           taskSheet: chapter.taskSheet,
         },
       });
+    }
+
+    const isZh = sample.writingLanguage === "zh-CN";
+    const firstChapterId = sample.chapters[0]?.id ?? null;
+    await prisma.bookContract.upsert({
+      where: { novelId: sample.id },
+      create: {
+        novelId: sample.id,
+        readingPromise: sample.first30ChapterPromise,
+        protagonistFantasy: isZh
+          ? "以修表匠的精密直觉抽丝剥茧，逐步拆解雾港十七年封锁真相。"
+          : "Use a watchmaker's precision to unravel the seventeen-year fog-harbor mystery.",
+        coreSellingPoint: sample.bookSellingPoint,
+        chapter3Payoff: isZh
+          ? "核对航标钟九分钟误差，确认值夜日志并非人为恶作剧。"
+          : "Verify the nine-minute clock drift and confirm the logbook entry is no prank.",
+        chapter10Payoff: isZh
+          ? "拼出青礁号失踪当夜的真实潮汐时间线与失踪档案缺页。"
+          : "Piece together the true tide timeline and missing archive pages from the night the freighter vanished.",
+        chapter30Payoff: isZh
+          ? "揭晓七号灯塔长明规则的代价，决定雾港航道的命运。"
+          : "Uncover the true price of keeping Beacon No. 7 lit and decide the harbor's fate.",
+        escalationLadder: isZh
+          ? "日志异常 → 档案缺页 → 货轮夜靠 → 灯塔底层秘密"
+          : "Logbook anomaly -> missing archives -> phantom freighter -> lighthouse vault secret",
+        relationshipMainline: isZh
+          ? "沈砚与林栀在猜疑与互保中建立默契，同时试探周老栓的沉默底线。"
+          : "Wary alliance between the keeper and archivist while testing the retired keeper's silence.",
+        absoluteRedLinesJson: JSON.stringify(
+          isZh
+            ? ["不得用梦境或幻觉强行抹平已埋下的物理线索", "主角行动必须与时间误差和潮汐规则严格自洽"]
+            : ["Never hand-wave physical clues as dreams", "Keep all deductions consistent with the tide and clock rules"],
+        ),
+      },
+      update: {
+        readingPromise: sample.first30ChapterPromise,
+        coreSellingPoint: sample.bookSellingPoint,
+      },
+    });
+
+    const samplePayoffs = isZh
+      ? [
+        {
+          ledgerKey: "sample:clock_drift_9min",
+          title: "航标挂钟固定慢九分钟",
+          summary: "灯塔挂钟与涨潮时间存在九分钟误差，指向十七年前青礁号失踪夜的记录篡改。",
+          scopeType: "book" as const,
+          currentStatus: "setup" as const,
+          targetStartChapterOrder: 1,
+          targetEndChapterOrder: 10,
+          firstSeenChapterOrder: 1,
+          lastTouchedChapterOrder: 1,
+          setupChapterId: firstChapterId,
+          lastTouchedChapterId: firstChapterId,
+        },
+        {
+          ledgerKey: "sample:brass_beacon_tag",
+          title: "灯室暗格里的半枚黄铜航标牌",
+          summary: "刻着失踪日期的半枚航标牌与港务档案缺页对应，是追查兄长下落的关键物证。",
+          scopeType: "volume" as const,
+          currentStatus: "hinted" as const,
+          targetStartChapterOrder: 2,
+          targetEndChapterOrder: 15,
+          firstSeenChapterOrder: 1,
+          lastTouchedChapterOrder: 1,
+          setupChapterId: firstChapterId,
+          lastTouchedChapterId: firstChapterId,
+        },
+      ]
+      : [
+        {
+          ledgerKey: "sample:clock_drift_9min",
+          title: "Nine-minute beacon clock drift",
+          summary: "The nine-minute offset between the beacon clock and the tide table points to falsified records from seventeen years ago.",
+          scopeType: "book" as const,
+          currentStatus: "setup" as const,
+          targetStartChapterOrder: 1,
+          targetEndChapterOrder: 10,
+          firstSeenChapterOrder: 1,
+          lastTouchedChapterOrder: 1,
+          setupChapterId: firstChapterId,
+          lastTouchedChapterId: firstChapterId,
+        },
+        {
+          ledgerKey: "sample:brass_beacon_tag",
+          title: "Half brass beacon plate in the lamp-room recess",
+          summary: "A dated brass plate linking the missing freighter crew to the excised port-authority archive pages.",
+          scopeType: "volume" as const,
+          currentStatus: "hinted" as const,
+          targetStartChapterOrder: 2,
+          targetEndChapterOrder: 15,
+          firstSeenChapterOrder: 1,
+          lastTouchedChapterOrder: 1,
+          setupChapterId: firstChapterId,
+          lastTouchedChapterId: firstChapterId,
+        },
+      ];
+
+    for (const payoff of samplePayoffs) {
+      await prisma.payoffLedgerItem.upsert({
+        where: {
+          novelId_ledgerKey: {
+            novelId: sample.id,
+            ledgerKey: payoff.ledgerKey,
+          },
+        },
+        create: {
+          novelId: sample.id,
+          ...payoff,
+          confidence: 0.95,
+        },
+        update: {
+          title: payoff.title,
+          summary: payoff.summary,
+          currentStatus: payoff.currentStatus,
+        },
+      });
+    }
+
+    const starterProfile = await prisma.styleProfile.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (starterProfile) {
+      const existingBinding = await prisma.styleBinding.findFirst({
+        where: {
+          targetType: "novel",
+          targetId: sample.id,
+          styleProfileId: starterProfile.id,
+        },
+        select: { id: true },
+      });
+      if (!existingBinding) {
+        await prisma.styleBinding.create({
+          data: {
+            styleProfileId: starterProfile.id,
+            targetType: "novel",
+            targetId: sample.id,
+            priority: 1,
+            weight: 1,
+            enabled: true,
+          },
+        });
+      }
     }
 
     novelsSeeded += 1;

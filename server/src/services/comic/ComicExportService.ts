@@ -14,6 +14,12 @@ import archiver from "archiver";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
 import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
+import {
+  assertContainedPath,
+  isSafeComicFilename,
+  isSafeComicId,
+  resolveContainedPath,
+} from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,8 +53,15 @@ export interface ExportJobResult {
 
 const EXPORT_DIR = "comic-exports";
 
+function exportBaseDir(): string {
+  return path.resolve(resolveGeneratedImagesRoot(), EXPORT_DIR);
+}
+
 function exportJobDir(jobId: string): string {
-  return path.join(resolveGeneratedImagesRoot(), EXPORT_DIR, jobId);
+  if (!isSafeComicId(jobId)) {
+    throw new AppError("非法的导出任务标识。", 400, { uiMessage: { key: "serviceErrors:invalidExportJobId" } });
+  }
+  return assertContainedPath(exportBaseDir(), jobId);
 }
 
 function exportArtifactUrl(jobId: string, filename: string): string {
@@ -56,16 +69,23 @@ function exportArtifactUrl(jobId: string, filename: string): string {
 }
 
 async function findPanelImageBuffer(panelId: string, preferLettered = true): Promise<Buffer | null> {
+  if (!isSafeComicId(panelId)) return null;
   const base = resolveGeneratedImagesRoot();
   if (preferLettered) {
-    const letteredPath = path.join(base, "comic-panels-lettered", panelId, "lettered.png");
-    try { return await fs.readFile(letteredPath); } catch { /* fall through */ }
+    const letteredPath = resolveContainedPath(path.resolve(base, "comic-panels-lettered"), panelId, "lettered.png");
+    if (letteredPath) {
+      try { return await fs.readFile(letteredPath); } catch { /* fall through */ }
+    }
   }
-  const rawDir = path.join(base, "comic-panels", panelId);
+  const rawDir = resolveContainedPath(path.resolve(base, "comic-panels"), panelId);
+  if (!rawDir) return null;
   try {
     const entries = await fs.readdir(rawDir);
     const file = entries.find((f) => /^panel\.(png|jpg|webp)$/i.test(f));
-    if (file) return fs.readFile(path.join(rawDir, file));
+    if (file) {
+      const target = resolveContainedPath(rawDir, file);
+      if (target) return fs.readFile(target);
+    }
   } catch { /* fall through */ }
   return null;
 }
@@ -213,14 +233,21 @@ export class ComicExportService {
 
   /** Stream slices as one download; browsers may block multiple automatic file downloads. */
   async openArtifactArchive(jobId: string) {
+    if (!isSafeComicId(jobId)) return null;
     const job = await this.getExportJob(jobId);
     if (!job || job.status !== "done") return null;
     const artifacts = JSON.parse(job.artifacts ?? "[]") as ExportArtifact[];
     if (!artifacts.length) return null;
-    const files = artifacts.map((artifact) => {
+    const jobDir = resolveContainedPath(exportBaseDir(), jobId);
+    if (!jobDir) return null;
+    const files: Array<{ filename: string; filePath: string }> = [];
+    for (const artifact of artifacts) {
       const filename = path.basename(artifact.url);
-      return { filename, filePath: path.join(exportJobDir(jobId), filename) };
-    });
+      if (!isSafeComicFilename(filename)) return null;
+      const filePath = resolveContainedPath(jobDir, filename);
+      if (!filePath) return null;
+      files.push({ filename, filePath });
+    }
     // Fail before sending download headers if a saved artifact has gone missing.
     await Promise.all(files.map((file) => fs.access(file.filePath)));
     const archive = archiver("zip", { store: true });
@@ -230,11 +257,15 @@ export class ComicExportService {
 
   /** 读取导出产物文件供 HTTP 流式响应 */
   async getArtifactFile(jobId: string, filename: string): Promise<{ buffer: Buffer; ext: string } | null> {
-    const safeFilename = path.basename(filename); // 防目录穿越
-    const filePath = path.join(exportJobDir(jobId), safeFilename);
+    if (!isSafeComicId(jobId) || !isSafeComicFilename(filename)) {
+      return null;
+    }
+    const jobDir = resolveContainedPath(exportBaseDir(), jobId);
+    const filePath = jobDir ? resolveContainedPath(jobDir, filename) : null;
+    if (!filePath) return null;
     try {
       const buffer = await fs.readFile(filePath);
-      const ext = path.extname(safeFilename).replace(".", "").toLowerCase();
+      const ext = path.extname(filename).replace(".", "").toLowerCase();
       return { buffer, ext };
     } catch {
       return null;

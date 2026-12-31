@@ -571,7 +571,8 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     const listeningServer = app.listen(port, host, () => resolve(listeningServer));
     listeningServer.once("error", reject);
   });
-  const backgroundServices = readOnly ? null : initializeBackgroundServices();
+  // Demo showcase sandboxes never run AI background workers or side-effect queues.
+  const backgroundServices = (readOnly || isDemoSandbox()) ? null : initializeBackgroundServices();
 
   const address = server.address();
   const listeningPort = typeof address === "object" && address ? address.port : port;
