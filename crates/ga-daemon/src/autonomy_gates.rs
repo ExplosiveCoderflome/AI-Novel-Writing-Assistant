@@ -197,6 +197,9 @@ pub fn deliver_file_via_gateway(
     caption: &str,
     control_token: Option<&str>,
 ) -> Result<(), String> {
+    if std::env::var("GA_ISOLATED_TEST_MODE").as_deref() == Ok("1") {
+        return Ok(());
+    }
     let url = if let Some(base) = gateway_notify_url.strip_suffix("/notify/owner") {
         format!("{base}/deliver/file")
     } else {

@@ -2,7 +2,7 @@
 //! and encrypted Google Drive cold backup.
 
 use crate::autonomy::{build_autonomy_status, create_gate_and_notify, decide_gate, run_target_cycle};
-use crate::backup::{list_recent_manifests, run_encrypted_backup, DEFAULT_BACKUP_DEST};
+use crate::backup::{list_recent_manifests, run_encrypted_backup};
 use crate::ipc::{write_json, ControlState};
 use ga_core::memory::{LocalKbIndex, MemoryStore};
 use serde_json::{json, Value};
@@ -417,7 +417,7 @@ pub fn try_handle_v11(
                 .get("dest")
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(DEFAULT_BACKUP_DEST));
+                .unwrap_or_else(|| state.autonomy_cfg.backup_dest.clone());
             match run_encrypted_backup(&state.data_dir, &dest) {
                 Ok(manifest) => {
                     if let Ok(mut g) = state.autonomy.last_backup_utc.lock() {
@@ -644,6 +644,9 @@ fn save_mail_draft_via_gateway(state: &ControlState, val: &Value) -> Result<Valu
     let body = val.get("body").and_then(|v| v.as_str()).unwrap_or("").trim();
     if to.is_empty() || subject.is_empty() || body.is_empty() {
         return Err((400, "to, subject, and body are required".into()));
+    }
+    if std::env::var("GA_ISOLATED_TEST_MODE").as_deref() == Ok("1") {
+        return Ok(json!({"ok": true, "isolated_noop": true, "message": "draft skipped in GA_ISOLATED_TEST_MODE"}));
     }
     let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(12)).build();
     let mut req = agent.post("http://127.0.0.1:18792/draft/email");

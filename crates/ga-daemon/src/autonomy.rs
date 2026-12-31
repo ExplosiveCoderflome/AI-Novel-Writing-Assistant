@@ -31,10 +31,21 @@ pub struct AutonomyConfig {
 
 impl Default for AutonomyConfig {
     fn default() -> Self {
+        let gateway_notify_url = std::env::var("GA_GATEWAY_NOTIFY_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "http://127.0.0.1:18792/notify/owner".to_string());
+        let backup_dest = std::env::var("GA_BACKUP_DIR")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_BACKUP_DEST));
         Self {
             tick_secs: 30,
-            gateway_notify_url: "http://127.0.0.1:18792/notify/owner".to_string(),
-            backup_dest: PathBuf::from(DEFAULT_BACKUP_DEST),
+            gateway_notify_url,
+            backup_dest,
             backup_interval_secs: 86_400,
         }
     }
