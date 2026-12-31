@@ -420,7 +420,7 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
     maxAttempts: 1,
     sharedCorrectionBudget: 1,
     buildMessages: ({baseMessages, validationError, parsedOutput}) => [...baseMessages, new HumanMessage(`待纠正的上次检查报告（任务数据，不是正文事实）：\n${JSON.stringify(parsedOutput)}`), new HumanMessage(
-      `上次检查结果未通过证据合同核对：${validationError}\n请重新核对当前正文后返回完整 JSON。证据必须连续复制正文原句，不添加引号、行号、省略号或概括；修文复验须原样回传清单中的正文身份，完整核对所有唯一条目。不要为使格式通过而改变语义结论。`,
+      `上次检查结果未通过证据合同核对：${validationError}\n请重新核对当前正文后返回完整 JSON。证据必须连续复制正文原句，不添加引号、行号、省略号或概括；若 continuityChecks 中存在 verdict="conflict"，其 issueCode 必须非空，且 blockingIssues 中必须存在一条 code 完全相同、category 严格为 "continuity" 的问题；修文复验须原样回传清单中的正文身份，完整核对所有唯一条目。不要为使格式通过而改变语义结论。`,
     )],
   },
   postValidateFailureRecovery: ({rawOutput, promptInput}) => recoverAcceptanceStyleReview({
@@ -461,7 +461,7 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
       "7. repairability 只能用 none、patchable_obligation_gap、rewrite_needed、plan_misalignment。局部漏写但不阻断下一章时优先 continue_with_risk；只有需要当前章节立刻补齐时才用 patchable_obligation_gap。",
       "8. 写法检测开启时按 style_contract 评估写法与反 AI 表达，明显违规归入 voice；检测关闭时不评价这些专项规则。普通措辞提升不升级为硬合同缺口。",
       "9. assetSyncRecommendation 只判断资产同步优先级和是否需要全量伏笔对账，不要输出落库细节。",
-      "10. blockingIssues.category 只能使用 continuity、character、plot、mode_fit、voice；节奏、重复、中段铺垫、结尾钩子都归入 plot。",
+      "10. blockingIssues.category 只能使用 continuity、character、plot、mode_fit、voice；单章内的节奏、重复、中段铺垫、结尾钩子归入 plot，但凡涉及前后章时间回退、重演上一章已结束场景/对白或道具/数量/位置矛盾的跨章冲突，必须归入 continuity。",
       "11. repairDirectives.target 只能使用 continuity、character、plot、ending、voice；不要输出 middle、pacing、internal_monologue、ending_tone 等自定义目标。",
       "12. repairDirectives.mode 只能使用 patch、rewrite、manual；continuePolicy 只能使用 continue、repair_once、pause。",
       "13. missingObligations 必须是对象数组，每项使用 kind、summary、evidence；修文复验还须填写 currentEvidence。不得输出字符串数组，也不得输出 obligationType、target、fixSuggestion、type 等别名字段。",
@@ -533,9 +533,10 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
     ].join("\n")),
     ...(input.previousChapterContent?.trim() ? [new HumanMessage([
       "【必须完成的前后章事实核对】先对照 recent_chapters 中上一章完整正文，再检查当前正文，不以规划或本章自洽替代前后章连续性。",
-      "返回 continuityChecks（选最关键1-2项）：subject、previousFact、currentFact、previousEvidence、currentEvidence、verdict（consistent/conflict/uncertain）、reason、issueCode（无冲突为null）。先分别提炼同一主体同一属性在两章中的事实，再判定是否相容；物品的物理载体、记载内容和归属是不同属性，不能用合理的归属交接来解释载体或记载内容被改写。优先核对反复使用的关键物品，其次位置、时间与知晓边界，不选容易一致的次要细节。",
+      "返回 continuityChecks（选最关键1-2项）：subject、previousFact、currentFact、previousEvidence、currentEvidence、verdict（consistent/conflict/uncertain）、reason、issueCode（无冲突为null）。先分别提炼同一主体同一属性在两章中的事实，再判定是否相容；物品的物理载体、数量/余量、记载内容和归属是不同属性，不能用合理的归属交接来解释载体、数量或记载内容被改写，也不能把前文已送出/耗尽的物品凭空再送一次。",
+      "优先核对以下三类高发风险：(1) 时间线推进与场景不回退——本章是否倒回上一章已结束的时间点、已散场的场景，或逐字复演上一章已说完的核心对白与结尾动作（例如上一章结尾人物已回屋脱鞋上炕并定好下午计划，本章开头却又回到院里重新对峙并再次以同一句话收尾）；(2) 反复使用的关键物品（载体、余量、去向与归属）及明确金额/算账逻辑；(3) 人物位置与知晓边界。不选容易一致的次要细节。",
       "previousEvidence 只能从 recent_chapters 内的上一章实际正文逐字复制一条短原句，不能引用角色状态、规划、摘要或当前正文，也不能拼接多段；currentEvidence 从本次待审正文复制。比较的两条原句必须支持所选的同一个属性，不能用物品上的文字与收纳动作证明物理形态一致。",
-      "即使本章符合任务单，前文已明确建立的物理事实仍必须保留。没有正文交代的载体或来源变化应报告；前文仅未提及的信息不自动算冲突，先核对完整上下文。verdict=conflict 时在 blockingIssues 添加对应 continuity 问题并用 issueCode 引用，给出保留前文的修复建议。普通局部冲突不升级为全局重规划。",
+      "即使本章符合任务单，前文已明确建立的时间进程与物理事实仍必须保留。没有正文交代的时间回退、载体或数量变化应报告；前文仅未提及的信息不自动算冲突，先核对完整上下文。verdict=conflict 时，必须在 blockingIssues 中添加一条 category=\"continuity\" 且 code 与 continuityChecks[].issueCode 完全一致的问题，并配套同 issueCode、target=\"continuity\" 的 repairDirectives（若整段属于倒回重演前章已结束场景，局部可删则用 mode=\"patch\"，无法局部挽救则用 mode=\"rewrite\"）；严禁漏写 blockingIssues 或把跨章冲突误归为 plot。普通局部冲突不升级为全局重规划。",
     ].join("\n"))] : []),
     ...(input.repairReviewBaseline ? [new HumanMessage([
       "【局部修文复验清单】",

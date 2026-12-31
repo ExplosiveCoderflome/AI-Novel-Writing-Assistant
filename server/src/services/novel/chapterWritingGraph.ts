@@ -22,10 +22,13 @@ import { assertChapterContentNotEmpty } from "./runtime/chapterEmptyContentError
 import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
 import {
-  normalizePromptConstraintMode,
   normalizeWritingLanguage,
   type PromptConstraintMode,
 } from "@ai-novel/shared/types/novel";
+
+function resolvePromptConstraintMode(value?: PromptConstraintMode | null): PromptConstraintMode {
+  return value === "free" ? "free" : "strict";
+}
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
@@ -298,8 +301,31 @@ export class ChapterWritingGraph {
       return input.content;
     }
 
+    const promptConstraintMode = resolvePromptConstraintMode(
+      writeContext.promptConstraintMode ?? input.contextPackage.promptConstraintMode,
+    );
     const currentLength = countChapterCharacters(input.content);
-    const continuationBudget = buildContinuationBudget(currentLength, lengthGoal);
+    // In free mode, avoid force-extending naturally completed chapters with filler;
+    // only trigger bounded length recovery for genuinely truncated drafts below 55% of target.
+    const effectiveLengthGoal = promptConstraintMode === "free"
+      ? (() => {
+          const freeMinWordCount = Math.min(
+            lengthGoal.minWordCount,
+            Math.max(400, Math.floor(lengthGoal.targetWordCount * 0.55)),
+          );
+          const freeTargetWordCount = Math.max(
+            freeMinWordCount,
+            Math.floor(lengthGoal.targetWordCount * 0.75),
+          );
+          const freeMaxWordCount = Math.max(freeTargetWordCount, lengthGoal.targetWordCount);
+          return {
+            targetWordCount: freeTargetWordCount,
+            minWordCount: freeMinWordCount,
+            maxWordCount: freeMaxWordCount,
+          };
+        })()
+      : lengthGoal;
+    const continuationBudget = buildContinuationBudget(currentLength, effectiveLengthGoal);
     if (!continuationBudget) {
       return input.content;
     }
@@ -318,9 +344,6 @@ export class ChapterWritingGraph {
       ),
     };
 
-    const promptConstraintMode = normalizePromptConstraintMode(
-      writeContext.promptConstraintMode ?? input.contextPackage.promptConstraintMode,
-    );
     const platformBlock = await loadWritingPlatformBlock(input.novelId, promptConstraintMode);
     const builtBlocks = [
       ...(platformBlock ? [platformBlock] : []),
@@ -492,7 +515,7 @@ export class ChapterWritingGraph {
       throw new Error("Chapter runtime context is required before chapter generation.");
     }
     const contextPackage = input.contextPackage;
-    const promptConstraintMode = normalizePromptConstraintMode(
+    const promptConstraintMode = resolvePromptConstraintMode(
       chapterWriteContext.promptConstraintMode ?? contextPackage.promptConstraintMode,
     );
     const targetRange = resolveTargetWordRange(chapterWriteContext.chapterMission.targetWordCount);

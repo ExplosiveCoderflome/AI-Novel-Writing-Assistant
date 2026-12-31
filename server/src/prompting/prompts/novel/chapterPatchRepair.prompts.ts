@@ -102,7 +102,7 @@ export const chapterPatchRepairPrompt: PromptAsset<
           "4c. 严格遵守三级约束优先级（hard > mission > optional）：局部修文与二次修复均不得把已解除的可选建议重新变成必写义务，也不得静默削弱硬底线与本章明确任务。",
         ] : []),
         ...(isFreeMode ? [
-          "4d. 【自由创作模式修文准则】仅修复硬事实冲突、保密越界、严重跑题、重复收尾或工程话术泄漏；严禁借修文之名强塞商业冲突、悬念钩子或套路台词，尽量保护原稿语感、标点习惯与自然留白。",
+          "4d. 【自由创作模式修文准则】仅修复硬事实冲突、跨章时间回退或重演前章已结束场景、道具余量/归属与算账硬冲突、保密越界、严重跑题、重复收尾或工程话术泄漏；若整章主体属于倒回重演上一章已结束的场景且无法靠局部删改自然推进，应返回 requiresFullRewrite=true 并说明原因；严禁借修文之名强塞商业冲突、悬念钩子或套路台词，尽量保护原稿语感、标点习惯与自然留白。",
         ] : []),
         "5. 不得新增重大设定、核心角色或与章节任务冲突的剧情转向。",
         "6. 局部补丁只处理正文中能定位到完整句段的问题；审校系统不可用、结构化判断缺失、评分不足等系统风险不属于正文片段修复。",
@@ -118,6 +118,7 @@ export const chapterPatchRepairPrompt: PromptAsset<
         ...STYLE_REWRITE_DISCIPLINE,
         "【替换正文的表达约束】",
         "以下约束只用于 replacement；targetExcerpt 必须保留原文，不能为满足表达约束修改定位片段。",
+        "替换正文保持干净对白与必要动作，避免新增机械微表情堆砌（嘴唇动了动/顿了一下/那意思明摆着）或无意义配角重复议论。",
         ...(isFreeMode ? CHAPTER_PROSE_QUALITY_RULES.slice(2) : CHAPTER_PROSE_QUALITY_RULES),
       ].join("\n")),
       new HumanMessage([

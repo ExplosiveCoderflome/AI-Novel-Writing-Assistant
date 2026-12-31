@@ -269,5 +269,171 @@ test("acceptance and patch repair prompts relax commercial & punctuation constra
 
   assert.match(String(strictPatch[0].content), /避免使用破折号/);
   assert.match(String(freePatch[0].content), /自由创作模式修文准则/);
+  assert.match(String(freePatch[0].content), /跨章时间回退或重演前章已结束场景/);
   assert.doesNotMatch(String(freePatch[0].content), /避免使用破折号/);
+});
+
+test("writer, acceptance, and planning prompts enforce one-way timeline, concrete stakes, and anti-filler discipline", () => {
+  const freeBlocks = buildChapterWriterContextBlocks(buildSampleWriteContext("free"));
+  const strictBlocks = buildChapterWriterContextBlocks(buildSampleWriteContext("strict"));
+
+  const freeTail = freeBlocks.find((b) => b.group === "previous_chapter_tail");
+  assert.ok(freeTail && freeTail.content.includes("不可逆的时间与状态起点"));
+  const freeMission = freeBlocks.find((b) => b.group === "chapter_mission");
+  assert.ok(freeMission && freeMission.content.includes("直接跳过重叠段往后推进"));
+
+  const freeWriter = String(chapterWriterPrompt.render(
+    { novelTitle: "梅雨信箱", chapterOrder: 4, chapterTitle: "雨停后的信封", mode: "draft", promptConstraintMode: "free", targetWordCount: 3000 },
+    { blocks: freeBlocks, selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
+  )[0].content);
+  assert.match(freeWriter, /单向时间线优先/);
+  assert.match(freeWriter, /严禁倒回已散场的旧场景/);
+  assert.match(freeWriter, /禁止跨章只用“那件事\/那张表\/后来出了事”/);
+  assert.match(freeWriter, /严禁用大段旁观者猜测来拖延篇幅/);
+  assert.match(freeWriter, /嘴唇动了动/);
+
+  const strictWriter = String(chapterWriterPrompt.render(
+    { novelTitle: "梅雨信箱", chapterOrder: 4, chapterTitle: "雨停后的信封", mode: "draft", promptConstraintMode: "strict", targetWordCount: 3000 },
+    { blocks: strictBlocks, selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
+  )[0].content);
+  assert.match(strictWriter, /单向时间线铁律/);
+  assert.match(strictWriter, /绝不靠闲聊注水凑字数/);
+
+  const acceptMsgs = chapterAcceptanceAssessmentPrompt.render(
+    {
+      novelTitle: "梅雨信箱",
+      chapterOrder: 4,
+      chapterTitle: "雨停后的信封",
+      content: "测试正文。",
+      previousChapterContent: "上一章正文。",
+      promptConstraintMode: "free",
+    },
+    { blocks: freeBlocks, selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
+  );
+  const acceptAllText = acceptMsgs.map((m) => String(m.content)).join("\n");
+  assert.match(acceptAllText, /时间线推进与场景不回退/);
+  assert.match(acceptAllText, /严禁漏写 blockingIssues 或把跨章冲突误归为 plot/);
+
+  const { createVolumeChapterListPrompt } = require("../dist/prompting/prompts/novel/volume/chapterList.prompts");
+  const { volumeChapterExecutionContractPrompt } = require("../dist/prompting/prompts/novel/volume/chapterDetail.prompts");
+  const listSys = String(createVolumeChapterListPrompt({ targetChapterCount: 3 }).render(
+    { novel: { characters: [] } },
+    { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
+  )[0].content);
+  assert.match(listSys, /禁止用“那件事”“某张表”/);
+  assert.match(listSys, /时代背景、职业身份与制度常识/);
+  const detailSys = String(volumeChapterExecutionContractPrompt.render(
+    { detailMode: "execution_contract" },
+    { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
+  )[0].content);
+  assert.match(detailSys, /禁止用“那件要命事\/某张表”/);
+  assert.match(detailSys, /endingState 须与上一章实质不同/);
+});
+
+test("validateContinuityReview aligns category/case mismatches without weakening quote or empty-issue guards", () => {
+  const { validateContinuityReview, ChapterContinuityReviewValidationError } = require("../dist/prompting/prompts/novel/acceptance/continuityReview");
+  const baseInput = {
+    novelTitle: "四合院",
+    chapterOrder: 3,
+    chapterTitle: "当众立话",
+    previousChapterContent: "何雨柱把棉鞋脱了，盘腿坐到炕上，下午还得去趟食堂。",
+    content: "何雨柱往娄晓娥那边侧了半步，肩膀把她挡了个严实。",
+    styleReviewEnabled: false,
+  };
+  const baseOutput = {
+    status: "repairable",
+    score: { coherence: 60, pacing: 70, repetition: 50, engagement: 68, voice: 80, overall: 65 },
+    summary: "第三章时间线回退至院内对峙。",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "TIMELINE_REWIND",
+      evidence: "何雨柱往娄晓娥那边侧了半步，肩膀把她挡了个严实。",
+      fixSuggestion: "删去回退段，直接从回屋上炕后的下午行动推进。",
+    }],
+    repairDirectives: [{ mode: "rewrite", target: "continuity", instruction: "从上一章结尾往后写", issueCode: "TIMELINE_REWIND" }],
+    missingObligations: [],
+    repairability: "rewrite_needed",
+    decisionReason: "跨章时间回退。",
+    riskTags: [],
+    assetSyncRecommendation: { priority: "normal", reason: "无", requiresFullPayoffReconcile: false },
+    continuePolicy: "repair_once",
+    continuityChecks: [{
+      subject: "时间线推进",
+      previousFact: "上一章结尾已回屋脱鞋上炕",
+      currentFact: "本章重新退回院里挡在身前对峙",
+      previousEvidence: "何雨柱把棉鞋脱了，盘腿坐到炕上",
+      currentEvidence: "何雨柱往娄晓娥那边侧了半步",
+      verdict: "conflict",
+      reason: "时间线倒回至已结束的院内场景",
+      issueCode: "timeline_rewind",
+    }],
+    styleReview: null,
+  };
+
+  // Case 1: Model tagged cross-chapter rewind as "plot" with lowercase issueCode -> normalized to "continuity" + matched code.
+  const aligned = validateContinuityReview(baseOutput, baseInput);
+  assert.equal(aligned.blockingIssues[0].category, "continuity");
+  assert.equal(aligned.continuityChecks[0].issueCode, "TIMELINE_REWIND");
+
+  // Case 2: Unambiguous 1:1 binding when issueCode is null and there is exactly one continuity blockingIssue.
+  const nullCodeOutput = {
+    ...baseOutput,
+    blockingIssues: [{ ...baseOutput.blockingIssues[0], category: "continuity", code: "timeline_rewind" }],
+    continuityChecks: [{ ...baseOutput.continuityChecks[0], issueCode: null }],
+  };
+  const bound = validateContinuityReview(nullCodeOutput, baseInput);
+  assert.equal(bound.continuityChecks[0].issueCode, "timeline_rewind");
+
+  // Case 3: Missing blockingIssues still throws conflict_reference_invalid with explicit retry guidance.
+  assert.throws(
+    () => validateContinuityReview({ ...baseOutput, blockingIssues: [] }, baseInput),
+    (err) => err instanceof ChapterContinuityReviewValidationError
+      && err.code === "conflict_reference_invalid"
+      && err.message.includes("category 为 continuity"),
+  );
+
+  // Case 4: Fabricated evidence quote still throws previous_quote_invalid.
+  assert.throws(
+    () => validateContinuityReview({
+      ...baseOutput,
+      continuityChecks: [{ ...baseOutput.continuityChecks[0], previousEvidence: "这是捏造的上一章原句" }],
+    }, baseInput),
+    (err) => err instanceof ChapterContinuityReviewValidationError && err.code === "previous_quote_invalid",
+  );
+});
+
+test("normalizeAssessment relaxes short-chapter enforcement in free mode while guarding genuine truncation", () => {
+  const { normalizeAssessment } = require("../dist/services/novel/runtime/ChapterAcceptanceAssessmentService");
+  const cleanAccepted = {
+    status: "accepted",
+    score: { coherence: 85, pacing: 84, repetition: 86, engagement: 82, voice: 88, overall: 85 },
+    summary: "自然收束。",
+    blockingIssues: [],
+    repairDirectives: [],
+    missingObligations: [],
+    repairability: "none",
+    decisionReason: "可继续。",
+    riskTags: [],
+    assetSyncRecommendation: { priority: "normal", reason: "常规同步", requiresFullPayoffReconcile: false },
+    continuePolicy: "continue",
+    styleReview: null,
+  };
+
+  // 2000 chars for target 3000 (~66.7%): strict flags severely_short -> repairable; free keeps accepted.
+  const naturalShortDraft = "文".repeat(2000);
+  const strictResult = normalizeAssessment(cleanAccepted, naturalShortDraft, 3000, "strict");
+  assert.equal(strictResult.status, "repairable");
+  assert.ok(strictResult.blockingIssues.some((i) => i.code === "length_under_soft_min"));
+
+  const freeResult = normalizeAssessment(cleanAccepted, naturalShortDraft, 3000, "free");
+  assert.equal(freeResult.status, "accepted");
+  assert.equal(freeResult.blockingIssues.length, 0);
+  assert.equal(freeResult.repairDirectives.length, 0);
+
+  // 1200 chars for target 3000 (40% < 55%): even free mode flags genuinely truncated stub.
+  const truncatedStub = "文".repeat(1200);
+  const freeTruncated = normalizeAssessment(cleanAccepted, truncatedStub, 3000, "free");
+  assert.equal(freeTruncated.status, "repairable");
+  assert.ok(freeTruncated.blockingIssues.some((i) => i.code === "length_under_soft_min"));
 });

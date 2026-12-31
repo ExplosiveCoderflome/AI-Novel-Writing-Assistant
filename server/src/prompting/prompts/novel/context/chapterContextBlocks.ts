@@ -315,7 +315,7 @@ export function buildChapterWriterContextBlocks(
             toListBlock("必须保留", writeContext.chapterMission.mustPreserve, "无"),
             ...((writeContext.scenePlan?.scenes?.length ?? 0) > 0
               ? [
-                  `场景脉络参考：${(writeContext.scenePlan?.scenes ?? [])
+                  `场景脉络参考（若与上一章实际正文已演完的情节重叠，以上一章实际正文为准，直接跳过重叠段往后推进）：${(writeContext.scenePlan?.scenes ?? [])
                     .map((scene, index) => `${index + 1}. ${scene.title}（${compactText(scene.purpose)}）`)
                     .join(" → ")}`,
                 ]
@@ -368,7 +368,7 @@ export function buildChapterWriterContextBlocks(
         required: true,
         allowSummary: false,
         content: [
-          "上一章实际尾段（本章开头必须直接承接这里的时间、地点、人物状态和未兑现动作）：",
+          "上一章实际尾段（不可逆的时间与状态起点：本章开头必须承接此处真实收尾继续往后推，严禁倒回上一章已散场的旧场景或复读已说过的核心对白与结尾动作）：",
           writeContext.previousChapterTail,
         ].join("\n"),
       })

@@ -144,3 +144,22 @@ test('tight context budget keeps the actual end of the draft within the remainin
   assert.ok(excerpt.content.endsWith('真实结尾。'));
   assert.ok(h.input.content.endsWith(excerpt.content));
 });
+
+test('free mode skips auto-extension for naturally complete drafts and only recovers truncated stubs', async () => {
+  // 2100 chars for target 3200 (~65.6% >= 55%): free mode skips writer_extend completely.
+  const naturalFree = graphFixture('unused');
+  naturalFree.input.content = '字'.repeat(2100);
+  naturalFree.input.contextPackage.chapterWriteContext.promptConstraintMode = 'free';
+  assert.equal(await naturalFree.run(), naturalFree.input.content);
+  assert.equal(naturalFree.calls.length, 0);
+
+  // 1200 chars for target 3200 (37.5% < 55%): free mode runs a modest bounded recovery.
+  const stubFree = graphFixture('续'.repeat(900));
+  stubFree.input.content = '字'.repeat(1200);
+  stubFree.input.contextPackage.chapterWriteContext.promptConstraintMode = 'free';
+  const recovered = await stubFree.run();
+  assert.equal(recovered, `${stubFree.input.content}\n\n${'续'.repeat(900)}`);
+  assert.equal(stubFree.calls.length, 1);
+  assert.equal(stubFree.calls[0].promptInput.promptConstraintMode, 'free');
+  assert.equal(stubFree.calls[0].promptInput.continuationBudget.targetAdditionalCharacters, 1200);
+});
