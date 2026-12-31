@@ -419,31 +419,7 @@ pub fn sanitize_effort(raw: &str) -> &'static str {
     }
 }
 
-pub fn resolve_claude_bin() -> Option<PathBuf> {
-    if let Ok(custom) = env::var("CLAUDE_BIN") {
-        let p = PathBuf::from(custom.trim());
-        if p.is_file() { return Some(p); }
-    }
-    if let Ok(profile) = env::var("USERPROFILE") {
-        let p = Path::new(&profile).join(".local").join("bin").join("claude.exe");
-        if p.is_file() { return Some(p); }
-    }
-    which_binary("claude.exe")
-}
-
-pub fn resolve_codex_bin() -> Option<PathBuf> {
-    if let Ok(custom) = env::var("CODEX_BIN") {
-        let p = PathBuf::from(custom.trim());
-        if p.is_file() { return Some(p); }
-    }
-    if let Ok(local_app) = env::var("LOCALAPPDATA") {
-        let p = Path::new(&local_app).join("Programs").join("OpenAI").join("Codex").join("bin").join("codex.exe");
-        if p.is_file() { return Some(p); }
-    }
-    which_binary("codex.exe")
-}
-
-/// Optional strictly read-only second-opinion code review via local `claude.exe` or `codex.exe`.
+/// Optional strictly read-only second-opinion code review via `agy.EXE` only.
 pub fn run_readonly_review_worker(
     reviewer: &str,
     prompt: &str,
@@ -453,28 +429,16 @@ pub fn run_readonly_review_worker(
     halted_flag: &AtomicBool,
 ) -> ProcOutcome {
     let kind = reviewer.trim().to_ascii_lowercase();
-    let (bin_opt, args): (Option<PathBuf>, Vec<String>) = match kind.as_str() {
-        "claude" => (
-            resolve_claude_bin(),
-            vec!["--print".into(), prompt.into(), "--permission-mode".into(), "plan".into(), "--output-format".into(), "text".into()],
-        ),
-        "codex" => (
-            resolve_codex_bin(),
-            vec!["exec".into(), "--sandbox".into(), "read-only".into(), prompt.into()],
-        ),
-        _ => return ProcOutcome { status: "skipped", exit_code: None, stdout: String::new(), stderr: String::new(), error: "reviewer disabled".into() },
-    };
-    let Some(bin) = bin_opt else {
-        return ProcOutcome { status: "skipped", exit_code: None, stdout: String::new(), stderr: String::new(), error: format!("{kind} binary not installed") };
-    };
-    let mut cmd = Command::new(bin);
-    crate::no_window(&mut cmd);
-    cmd.current_dir(workdir).env_clear().envs(safe_worker_env());
-    if let Some(ceiling) = git_ceiling_for_non_worktree(workdir, "ro") {
-        cmd.env("GIT_CEILING_DIRECTORIES", ceiling);
+    if kind != "agy" {
+        return ProcOutcome {
+            status: "skipped",
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: "only agy reviewer is supported".into(),
+        };
     }
-    cmd.args(args);
-    run_monitored_process(cmd, None, cancel_flag, halted_flag, Duration::from_secs(timeout_secs.max(30) as u64))
+    run_agy_worker(prompt, workdir, None, "ro", "medium", timeout_secs, cancel_flag, halted_flag)
 }
 
 pub fn run_agy_worker(
