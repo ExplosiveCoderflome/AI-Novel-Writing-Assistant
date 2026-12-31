@@ -102,7 +102,7 @@ pub fn validate_verify_command(cmd: &str, security_scope_lock: bool) -> Result<(
     if trimmed.contains('\n') || trimmed.contains('\r') {
         return Err("verify_cmd must be a single line".into());
     }
-    for bad in [";", "&&", "||", "|", "`", "$(", ">", "<"] {
+    for bad in [";", "&", "&&", "||", "|", "`", "$(", ">", "<"] {
         if trimmed.contains(bad) {
             return Err(format!("verify_cmd contains forbidden shell operator '{bad}'"));
         }
@@ -207,6 +207,7 @@ mod tests {
         assert!(validate_verify_command("python -m pytest tests/test_a.py -q", true).is_ok());
         assert!(validate_verify_command("cargo test --workspace", true).is_ok());
         assert!(validate_verify_command("pytest && whoami", true).is_err());
+        assert!(validate_verify_command("pytest & whoami", true).is_err());
         assert!(validate_verify_command("powershell -Command Get-Process", true).is_err());
         assert!(validate_verify_command("python -m pytest http://127.0.0.1:8000", true).is_ok());
         assert!(validate_verify_command("python -m pytest http://10.0.0.5:8080", true).is_ok());

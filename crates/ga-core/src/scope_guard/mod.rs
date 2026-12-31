@@ -159,16 +159,39 @@ pub fn compute_file_sha256(path: &Path) -> Result<String, ScopeError> {
     Ok(hex::encode(Sha256::digest(&bytes)))
 }
 
+pub fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
 /// Pre-write optimistic lock (Upgrade 2C CAS guard).
 pub struct CasWriteGuard;
 
 impl CasWriteGuard {
     /// Atomically validate `expected_sha256` against the current file bytes before writing.
+    /// Rejects symlinks and NTFS reparse points fail-closed.
     pub fn write_with_expected_sha256(
         path: &Path,
         expected_sha256: &str,
         content: &[u8],
     ) -> Result<String, ScopeError> {
+        let meta = fs::symlink_metadata(path)?;
+        if is_symlink_or_reparse(&meta) || !meta.is_file() {
+            return Err(ScopeError::PathTraversal(format!(
+                "symlink or non-regular file write blocked: {}",
+                path.display()
+            )));
+        }
         let actual = compute_file_sha256(path)?;
         if !actual.eq_ignore_ascii_case(expected_sha256.trim()) {
             return Err(ScopeError::CasConflict {
@@ -355,6 +378,51 @@ mod tests {
         let h2 = CasWriteGuard::write_with_expected_sha256(&p, &h1, b"v2").unwrap();
         assert_ne!(h1, h2);
         assert_eq!(fs::read(&p).unwrap(), b"v2");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cas_write_guard_blocks_directory_junction_or_symlink() {
+        let dir = std::env::temp_dir().join(format!("ga_cas_sym_{}", uuid::Uuid::new_v4()));
+        let target_dir = dir.join("real_dir");
+        let link_dir = dir.join("link_dir");
+        fs::create_dir_all(&target_dir).unwrap();
+        let target_file = target_dir.join("secret.txt");
+        fs::write(&target_file, b"untouched").unwrap();
+        let h = compute_file_sha256(&target_file).unwrap();
+
+        #[cfg(windows)]
+        {
+            // NTFS directory junction requires no admin privileges and sets REPARSE_POINT.
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link_dir)
+                .arg(&target_dir)
+                .output();
+            if status.map(|o| o.status.success()).unwrap_or(false) {
+                assert!(matches!(
+                    CasWriteGuard::write_with_expected_sha256(&link_dir, &h, b"pwned"),
+                    Err(ScopeError::PathTraversal(_))
+                ));
+            }
+            if let Ok(sym) = std::os::windows::fs::symlink_file(&target_file, dir.join("sym.txt")).map(|_| dir.join("sym.txt")) {
+                assert!(matches!(
+                    CasWriteGuard::write_with_expected_sha256(&sym, &h, b"pwned"),
+                    Err(ScopeError::PathTraversal(_))
+                ));
+                assert_eq!(fs::read(&target_file).unwrap(), b"untouched");
+            }
+        }
+        #[cfg(unix)]
+        {
+            let sym = dir.join("sym.txt");
+            std::os::unix::fs::symlink(&target_file, &sym).unwrap();
+            assert!(matches!(
+                CasWriteGuard::write_with_expected_sha256(&sym, &h, b"pwned"),
+                Err(ScopeError::PathTraversal(_))
+            ));
+            assert_eq!(fs::read(&target_file).unwrap(), b"untouched");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

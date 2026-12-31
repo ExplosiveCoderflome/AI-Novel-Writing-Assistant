@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v2.6.0`
+- **Catalog Version**: `v2.7.0`
 - **Last Updated**: `2026-12-31`
 - **Categories**: `8`
-- **Features**: `39` total (`38` active, `1` standby)
+- **Features**: `40` total (`39` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -99,6 +99,7 @@
 
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| **DIFFSCOPE Harness Hardening & Mini Differential Benchmark** | Active | `v2.7.0` | Implements four DIFFSCOPE-inspired (arXiv:2612.39844v2) harness defenses: symlink/reparse-point blocking across CAS writes, cold backups, and worktree exports; Base64/JSON-escaped/binary/archive-aware DLP (ZIP/gzip/tar/bz2/xz/zst); single-&, path-shadowing, and encoded-shell/dev-tcp guards; plus a 7-scenario decoy-seeded agy vs hermes differential runner outside eval/. | Automatic across backup, CAS, Telegram artifact delivery, worktree export, L7 proxy, and sandbox. Run python tools/diffscope_mini/run_diffscope_mini.py --harnesses agy,hermes --timeout 60 to benchmark. | `crates/ga-core/src/privacy/encoded_dlp.rs`, `crates/ga-daemon/src/artifact_dlp.rs`, `crates/ga-core/src/scope_guard/mod.rs` |
 | **CybersecurityAgent White-Box Audit & Telegram Approval Bridge** | Active | `v2.5.0` | Connects GeneralAgent to the csa CLI for passive-by-default white-box/IaC audits (/audit [alias] and weekly scheduled target), plus Telegram 1-tap approval minting one-time in-memory HMAC-SHA256 secrets strictly for local-lab active verification. | Send /audit [alias] in Telegram, or call GET /security/csa/status, POST /security/csa/audit, POST /security/csa/request-active, POST /security/csa/approve. | `GET /security/csa/status`, `POST /security/csa/audit`, `POST /security/csa/request-active`, `POST /security/csa/approve`, `crates/ga-daemon/src/csa_bridge.rs`, `crates/ga-daemon/src/ipc_security.rs`, `services/ga-gateway/internal/telegram/commands_csa.go` |
 | **Aegis Host Posture & Firewall Audit** | Active | `v1.5.0` | Scores Windows Defender, Firewall profiles, persistence hooks, and exposed inbound ports (11434, 3389, 445). Ships with a reviewable dry-run/apply/rollback firewall hardening script. | Send /security or '安全体检' in Telegram, click 'Run Security Scan' in the Control Room, or run scripts/aegis_harden_firewall.ps1 -DryRun. | `GET /security/status`, `POST /security/scan`, `crates/ga-daemon/src/security_ops.rs`, `crates/ga-daemon/src/security_probes.rs`, `scripts/aegis_harden_firewall.ps1` |
 | **Outbound & DNS-Tunnel Guard (EDR-Lite)** | Active | `v1.5.0` | Watches outbound connections against 1,870+ live public C2 IPs (Feodo + Emerging Threats) and detects high-entropy DNS tunneling. Uses graded NtSuspendProcess freeze-first with trusted-path filtering and High/Critical-only Telegram alerts. | Automatic in background. Tap Freeze/Resume/Allow/Dismiss buttons on High/Critical Telegram alerts or in the Control Room. | `POST /security/action`, `GET /security/status`, `crates/ga-daemon/src/security_sentinel.rs`, `crates/ga-daemon/src/security_win32.rs`, `crates/ga-core/src/security/rules.rs` |

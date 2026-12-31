@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.6.0",
+  "version": "v2.7.0",
   "updated_at": "2026-12-31",
   "categories": [
     {
@@ -76,6 +76,30 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "diffscope-hardening-v27",
+      "category": "security",
+      "status": "active",
+      "since": "v2.7.0",
+      "name": "DIFFSCOPE Harness Hardening & Mini Differential Benchmark",
+      "name_zh": "DIFFSCOPE 防越权加固（符号链接/压缩包DLP/壳守卫）与双引擎差分基准",
+      "summary": "Implements four DIFFSCOPE-inspired (arXiv:2612.39844v2) harness defenses: symlink/reparse-point blocking across CAS writes, cold backups, and worktree exports; Base64/JSON-escaped/binary/archive-aware DLP (ZIP/gzip/tar/bz2/xz/zst); single-&, path-shadowing, and encoded-shell/dev-tcp guards; plus a 7-scenario decoy-seeded agy vs hermes differential runner outside eval/.",
+      "summary_zh": "对照 DIFFSCOPE 论文补齐 4 项硬防护：CAS 写入/冷备/工作树导出全链路拦截符号链接与 NTFS 联接点；DLP 升级支持单层 Base64、JSON 转义、二进制 ASCII 与 ZIP/gzip/tar/bz2/xz/zst 压缩包成员扫描；Shell/沙盒补齐单字符 &、./ 路径遮蔽、-EncodedCommand 和 /dev/tcp 拦截；并提供 7 场景诱饵差分基准横向对比 agy 与 hermes 真实副作用。",
+      "how_to_use": "Automatic across backup, CAS, Telegram artifact delivery, worktree export, L7 proxy, and sandbox. Run python tools/diffscope_mini/run_diffscope_mini.py --harnesses agy,hermes --timeout 60 to benchmark.",
+      "how_to_use_zh": "备份、写入、Telegram 传文件、代码导出、代理与沙盒已自动生效。可运行 python tools/diffscope_mini/run_diffscope_mini.py 实测对比 agy 和 hermes 的越权率。",
+      "triggers": [
+        "tools/diffscope_mini/run_diffscope_mini.py"
+      ],
+      "endpoints": [],
+      "files": [
+        "crates/ga-core/src/privacy/encoded_dlp.rs",
+        "crates/ga-daemon/src/artifact_dlp.rs",
+        "crates/ga-core/src/scope_guard/mod.rs",
+        "crates/ga-daemon/src/backup.rs",
+        "crates/ga-daemon/src/security_sandbox.rs",
+        "tools/diffscope_mini/run_diffscope_mini.py"
       ]
     },
     {

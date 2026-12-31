@@ -455,6 +455,7 @@ fn export_worktree_inner(
     for p in &paths {
         validate_porcelain_export_path(p).map_err(|e| (403, e))?;
     }
+    crate::artifact_dlp::validate_worktree_export_safety(&wd_canon, &paths).map_err(|e| (403, e))?;
 
     let co = crate::no_window(&mut Command::new("git"))
         .arg("-C")

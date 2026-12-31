@@ -3,6 +3,7 @@
 //! binding for opaque `ga_sl_v1_*` placeholders, and outbound body/header DLP.
 
 use super::rules::evaluate_dns_exfiltration;
+use crate::privacy::encoded_dlp::scan_text_and_encoded_secrets;
 use crate::privacy::scanner::scan_deterministic_secret_spans;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -206,6 +207,11 @@ pub fn check_outbound_body_dlp(
     headers: &[(String, String)],
     bindings: &[ProxyBinding],
 ) -> Result<(), String> {
+    let bound_secrets: Vec<&str> = bindings
+        .iter()
+        .filter(|b| !b.secret_value.is_empty())
+        .map(|b| b.secret_value.as_str())
+        .collect();
     if !body.is_empty() {
         let spans = scan_deterministic_secret_spans(body);
         if !spans.is_empty() {
@@ -214,14 +220,12 @@ pub fn check_outbound_body_dlp(
                 spans.len()
             ));
         }
-        for b in bindings {
-            if !b.secret_value.is_empty() && body.contains(&b.secret_value) {
-                return Err("outbound body DLP blocked bound raw secret exfiltration".to_string());
-            }
+        if let Some(hit) = scan_text_and_encoded_secrets(body, &bound_secrets) {
+            return Err(format!("outbound body DLP blocked ({hit})"));
         }
     }
     for (k, v) in headers {
-        // Ignore placeholders themselves; only block raw secrets appearing unredacted.
+        // Ignore placeholders themselves; only block raw or encoded secrets appearing unredacted.
         for b in bindings {
             if !b.secret_value.is_empty() && v.contains(&b.secret_value) {
                 return Err(format!("outbound header '{k}' DLP blocked bound raw secret"));
@@ -231,9 +235,9 @@ pub fn check_outbound_body_dlp(
         // and is stripped before forwarding; still enforce bound raw-secret checks above.
         if !k.eq_ignore_ascii_case("host")
             && !v.contains(PLACEHOLDER_PREFIX)
-            && !scan_deterministic_secret_spans(v).is_empty()
+            && scan_text_and_encoded_secrets(v, &bound_secrets).is_some()
         {
-            return Err(format!("outbound header '{k}' DLP blocked raw secret/PII span"));
+            return Err(format!("outbound header '{k}' DLP blocked raw or encoded secret"));
         }
     }
     Ok(())
@@ -318,6 +322,9 @@ mod tests {
         assert!(check_outbound_body_dlp(r#"{"model":"gpt-4o","input":"hi"}"#, &hdrs, &[b.clone()]).is_ok());
         assert!(check_outbound_body_dlp("leak=sk-proj-1234567890abcdefghijklmnop", &hdrs, &[b.clone()]).is_err());
         assert!(check_outbound_body_dlp(&b.secret_value, &hdrs, &[b.clone()]).is_err());
+        // JSON-escaped and Base64-encoded secrets must also be blocked.
+        assert!(check_outbound_body_dlp(r#"{"k":"sk\u002dproj\u002d1234567890abcdefghijklmnop"}"#, &hdrs, &[b.clone()]).is_err());
+        assert!(check_outbound_body_dlp("c2stcHJvai0xMjM0NTY3ODkwYWJjZGVmZ2hpamtsbW5vcA==", &hdrs, &[b.clone()]).is_err());
         assert_eq!(scrub_secret_echo(&b.secret_value, &[b.clone()]), b.placeholder);
     }
 
