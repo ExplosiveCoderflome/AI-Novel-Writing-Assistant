@@ -30,6 +30,7 @@ Book Contract 的 `chapter3Payoff / chapter10Payoff / chapter30Payoff` 是 Payof
 - AI 对账完成后必须执行 Book Contract 固定来源的生命周期收口。尚未终结、未被本轮输出复用且来源全部属于 `book_contract.*` 的旧账项，在来源被移除或被新账项接管时退出当前正文义务。
 - 退出义务的旧账项复用 `failed / 已失效` 状态，并记录 `source_superseded` 风险原因。原始标题、来源引用和兑现证据必须保留；`paid_off` 永不退役，混合其他有效来源的账项保守保留。
 - `source_superseded` 账项跳过 `sync_stale` 标记，并且后续重复同步不得反复改变其终态。它们不进入 pending、urgent、overdue 分类，也不生成开放 Payoff 冲突。
+- 只读读取链路（包括正文准备与小说导出的 `buildExportBundle`）必须在 `withPayoffLedgerReadScope` 作用域内调用 `getPayoffLedger`，确保空账本不会在只读请求中隐式触发模型同步或产生 Token 费用。
 
 ## Replan Gate
 
@@ -58,6 +59,7 @@ Book Contract 的 `chapter3Payoff / chapter10Payoff / chapter30Payoff` 是 Payof
 - **保存 Book Contract 很慢**：同步不应在保存请求中直接调用 LLM；检查是否绕过持久副作用队列。
 - **普通逾期阻断整本写作**：检查是否错误把局部 payoff 风险直接升级成全局 replan。
 - **局部审计触发全局停止**：检查调用方是否只判断 `recommended`，而没有同时要求 `action === "stop_for_replan"`。
+- **导出或只读页面触发伏笔同步并扣 Token**：检查调用链是否进入 `withPayoffLedgerReadScope` 或显式传入 `syncIfMissing: false`，防止空账本回退执行 `syncLedger`。
 
 ## Related Modules
 

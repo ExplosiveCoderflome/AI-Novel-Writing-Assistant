@@ -4,6 +4,7 @@ import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
 import { shouldToastApiError } from "@/lib/apiErrors";
+import { resolveApiErrorToastPolicy } from "@/lib/apiErrorToastPolicy";
 import { shouldAttachErrorToastGuidance } from "@/lib/diagnosticsFeedback";
 import { ErrorToastDescription } from "@/components/diagnostics";
 import { i18n, localizeMessage, presentApiError } from "@/i18n";
@@ -33,11 +34,6 @@ apiClient.interceptors.request.use(config => {
   if (demoVisitorId()) config.headers.set("X-Demo-Visitor", demoVisitorId());
   return config;
 });
-
-const AUTO_DISMISS_SERVER_ERROR_TOAST = {
-  duration: 4000,
-  closeButton: false,
-} as const;
 
 apiClient.interceptors.response.use(
   (response) => response,
@@ -69,30 +65,32 @@ apiClient.interceptors.response.use(
         url: error.config?.url,
         status,
       });
+      const toastPolicy = resolveApiErrorToastPolicy({
+        status,
+        title,
+        isGenericServerError: isGenericServerErrorToast,
+        attachGuidance,
+        hasSourceAction: Boolean(sourceAction),
+      });
       if (sourceAction) {
-        toast.error(title, { description, action: sourceAction });
+        toast.error(title, { ...toastPolicy, description, action: sourceAction });
       } else if (attachGuidance) {
         toast.error(title, {
+          ...toastPolicy,
           description: React.createElement(ErrorToastDescription, {
             description,
             source: "api_error_toast",
             status,
             errorCode: source?.code ?? error.code,
           }),
-          ...(isGenericServerErrorToast ? { duration: 10000, closeButton: true } : {}),
         });
       } else if (description) {
-        toast.error(
-          title,
-          isGenericServerErrorToast
-            ? {
-                description,
-                ...AUTO_DISMISS_SERVER_ERROR_TOAST,
-              }
-            : { description },
-        );
+        toast.error(title, {
+          ...toastPolicy,
+          description,
+        });
       } else {
-        toast.error(title, isGenericServerErrorToast ? AUTO_DISMISS_SERVER_ERROR_TOAST : undefined);
+        toast.error(title, toastPolicy);
       }
     }
 
