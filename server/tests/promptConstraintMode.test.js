@@ -286,17 +286,19 @@ test("writer, acceptance, and planning prompts enforce one-way timeline, concret
     { novelTitle: "梅雨信箱", chapterOrder: 4, chapterTitle: "雨停后的信封", mode: "draft", promptConstraintMode: "free", targetWordCount: 3000 },
     { blocks: freeBlocks, selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
   )[0].content);
-  assert.match(freeWriter, /单向时间线优先/);
-  assert.match(freeWriter, /严禁倒回已散场的旧场景/);
+  assert.match(freeWriter, /已发生事实与时空自洽优先/);
+  assert.match(freeWriter, /严禁倒回旧场景/);
   assert.match(freeWriter, /禁止跨章只用“那件事\/那张表\/后来出了事”/);
-  assert.match(freeWriter, /严禁用大段旁观者猜测来拖延篇幅/);
+  assert.match(freeWriter, /严禁靠旁观者猜测注水/);
   assert.match(freeWriter, /嘴唇动了动/);
+  assert.match(freeWriter, /点睛 1-2 次即可/);
+  assert.match(freeWriter, /事件的核心当事角色应有独立判断、发声或选择/);
 
   const strictWriter = String(chapterWriterPrompt.render(
     { novelTitle: "梅雨信箱", chapterOrder: 4, chapterTitle: "雨停后的信封", mode: "draft", promptConstraintMode: "strict", targetWordCount: 3000 },
     { blocks: strictBlocks, selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [] },
   )[0].content);
-  assert.match(strictWriter, /单向时间线铁律/);
+  assert.match(strictWriter, /单向时间线与时空自洽铁律/);
   assert.match(strictWriter, /绝不靠闲聊注水凑字数/);
 
   const acceptMsgs = chapterAcceptanceAssessmentPrompt.render(
@@ -313,6 +315,7 @@ test("writer, acceptance, and planning prompts enforce one-way timeline, concret
   const acceptAllText = acceptMsgs.map((m) => String(m.content)).join("\n");
   assert.match(acceptAllText, /时间线推进与场景不回退/);
   assert.match(acceptAllText, /严禁漏写 blockingIssues 或把跨章冲突误归为 plot/);
+  assert.match(acceptAllText, /同章内部是否存在回忆时间线互相打架|单章内部是否存在回忆时间线互相打架/);
 
   const { createVolumeChapterListPrompt } = require("../dist/prompting/prompts/novel/volume/chapterList.prompts");
   const { volumeChapterExecutionContractPrompt } = require("../dist/prompting/prompts/novel/volume/chapterDetail.prompts");
@@ -328,6 +331,7 @@ test("writer, acceptance, and planning prompts enforce one-way timeline, concret
   )[0].content);
   assert.match(detailSys, /禁止用“那件要命事\/某张表”/);
   assert.match(detailSys, /endingState 须与上一章实质不同/);
+  assert.match(detailSys, /不得把现场核心当事角色禁言成沉默背景板/);
 });
 
 test("validateContinuityReview aligns category/case mismatches without weakening quote or empty-issue guards", () => {

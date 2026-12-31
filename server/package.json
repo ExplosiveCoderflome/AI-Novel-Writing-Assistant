@@ -47,6 +47,7 @@
     "db:seed": "prisma db seed --config prisma.config.ts",
     "db:studio": "prisma studio --config prisma.config.ts",
     "db:restore": "node scripts/restore-dev-data.cjs",
+    "db:checkpoint": "node scripts/db-checkpoint.cjs",
     "db:prune-snapshots": "node scripts/prune-snapshots.cjs",
     "prisma:deploy:postgres": "node ../scripts/deploy-prisma-postgres.cjs"
   },

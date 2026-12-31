@@ -52,12 +52,17 @@ test("detectProseQuality keeps common false positives out of blocking findings",
     "他终于明白，这不是黑就是白的问题，而是每个人都要付出代价。",
     "「作为AI，我会保护你。」银色傀儡抬起头，眼底亮起蓝光。",
     "> 不是冷漠，而是克制。",
+    "那疼不在身上，在肋骨底下，像有人拿烧红的铁钩子往里掏，旁边的秤钩子和墙上的衣钩子都晃了一下。",
     "她在纸上写下完整答案，然后把灯熄灭。",
   ].join("\n"));
 
   assert.equal(codes(report).includes("prose_negative_flip"), false);
   assert.equal(codes(report).includes("prose_ai_self_reference"), false);
+  assert.equal(codes(report).includes("prose_engineering_term_leak"), false);
   assert.equal(report.hasBlockingFindings, false);
+
+  const metaLeak = detectProseQuality("这一段主要是为了留钩子，把悬念钩子拉到最后。");
+  assert.equal(codes(metaLeak).includes("prose_engineering_term_leak"), true);
 });
 
 test("buildProseQualityAuditReport maps findings into mode_fit runtime audit issues", () => {
