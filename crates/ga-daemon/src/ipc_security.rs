@@ -77,6 +77,31 @@ pub fn try_handle_security(
             let dry_run = val.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
             Some(write_json(stream, 200, run_security_rsi_script(state, dry_run)))
         }
+        ("GET", "/security/csa/status") => Some(write_json(stream, 200, crate::csa_bridge::build_csa_status(state))),
+        ("POST", "/security/csa/audit") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let alias = val.get("alias").and_then(|v| v.as_str()).unwrap_or("generalagent");
+            match crate::csa_bridge::start_whitebox_audit(state, alias) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/security/csa/request-active") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            match crate::csa_bridge::request_active_lab_approval(state, &val) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/security/csa/approve") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let aid = val.get("approval_id").and_then(|v| v.as_str()).unwrap_or("");
+            let decision = val.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::csa_bridge::resolve_active_lab_approval(state, aid, decision) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
         _ => None,
     }
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v2.4.1",
+  "version": "v2.5.0",
   "updated_at": "2026-12-31",
   "categories": [
     {
@@ -76,6 +76,35 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "csa-bridge-v25",
+      "category": "security",
+      "status": "active",
+      "since": "v2.5.0",
+      "name": "CybersecurityAgent White-Box Audit & Telegram Approval Bridge",
+      "name_zh": "代码安全白盒审计与靶场主动验证审批桥（/audit）",
+      "summary": "Connects GeneralAgent to the csa CLI for passive-by-default white-box/IaC audits (/audit [alias] and weekly scheduled target), plus Telegram 1-tap approval minting one-time in-memory HMAC-SHA256 secrets strictly for local-lab active verification.",
+      "summary_zh": "打通 CybersecurityAgent：Telegram 发「/audit [仓库别名]」或每周自动跑纯被动只读白盒+IaC 安全审计并推回报告附件；需要主动靶场验证时走 Telegram 按钮审批，在内存中签发一次性 HMAC 令牌（严禁公网 IP）。",
+      "how_to_use": "Send /audit [alias] in Telegram, or call GET /security/csa/status, POST /security/csa/audit, POST /security/csa/request-active, POST /security/csa/approve.",
+      "how_to_use_zh": "在 Telegram 发「/audit」或「/audit generalagent」启动只读代码安全体检，完成后自动发回报告。",
+      "triggers": [
+        "/audit",
+        "白盒审计",
+        "代码安全体检",
+        "weekly-csa-whitebox-audit"
+      ],
+      "endpoints": [
+        "GET /security/csa/status",
+        "POST /security/csa/audit",
+        "POST /security/csa/request-active",
+        "POST /security/csa/approve"
+      ],
+      "files": [
+        "crates/ga-daemon/src/csa_bridge.rs",
+        "crates/ga-daemon/src/ipc_security.rs",
+        "services/ga-gateway/internal/telegram/commands_csa.go"
       ]
     },
     {
