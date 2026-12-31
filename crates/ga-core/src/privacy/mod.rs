@@ -5,6 +5,7 @@
 //! - Confidence gate (`max(p0) >= 0.90`, Upgrade 3A)
 //! - Sensitivity-gated read-only semantic cache (`embeddinggemma-2`, Upgrade 3A)
 
+pub mod encoded_dlp;
 pub mod ner_slot;
 pub mod scanner;
 

@@ -2,7 +2,6 @@
 //! brief builder, and fail-closed Telegram artifact DLP validator (v1.8.0).
 
 use ga_core::memory::{LocalKbIndex, MemoryStore};
-use ga_core::privacy::{egress_dlp_check, VaultMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
@@ -476,27 +475,14 @@ pub fn validate_artifact_for_telegram(workdir: &Path, rel_path: &str) -> Result<
         return Err(format!("artifact size {size} out of allowed bounds (1..={MAX_TELEGRAM_ARTIFACT_BYTES})"));
     }
 
-    // Fail-closed DLP scan on text-like files <= 2 MiB.
+    // Fail-closed archive-aware & encoded-content DLP scan (no silent bypass on binaries/archives).
     if size <= MAX_DLP_TEXT_SCAN_BYTES {
-        if let Ok(bytes) = fs::read(&canon_file) {
-            if let Ok(text) = std::str::from_utf8(&bytes) {
-                let empty_vault = VaultMap::default();
-                if let Err(violations) = egress_dlp_check(text, &empty_vault, &[]) {
-                    let msg = violations
-                        .iter()
-                        .map(|v| format!("{:?}", v))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    return Err(format!("artifact blocked by egress DLP: {msg}"));
-                }
-                let lc_text = text.to_ascii_lowercase();
-                for marker in ["sk-proj-", "ghp_", "akia", "-----begin private key-----"] {
-                    if lc_text.contains(marker) {
-                        return Err(format!("artifact blocked: detected secret prefix '{marker}'"));
-                    }
-                }
-            }
-        }
+        let bytes = fs::read(&canon_file).map_err(|e| format!("artifact read failed: {e}"))?;
+        crate::artifact_dlp::inspect_file_bytes_for_dlp(&canon_file, &bytes, &[])?;
+    } else {
+        return Err(format!(
+            "artifact exceeds DLP scan cap ({size} > {MAX_DLP_TEXT_SCAN_BYTES}); refusing unscanned upload"
+        ));
     }
 
     Ok(json!({

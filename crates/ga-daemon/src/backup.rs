@@ -166,21 +166,34 @@ fn collect_dir_safe(
     base: &Path,
     out: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), BackupError> {
+    let base_canon = fs::canonicalize(base)?;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let p = entry.path();
-        if p.is_dir() {
+        let rel = p
+            .strip_prefix(base)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let meta = fs::symlink_metadata(&p)?;
+        if ga_core::scope_guard::is_symlink_or_reparse(&meta) {
+            return Err(BackupError::ForbiddenEntry(format!(
+                "symlink or reparse point blocked in backup: {rel}"
+            )));
+        }
+        if meta.is_dir() {
             collect_dir_safe(&p, base, out)?;
-        } else if p.is_file() {
-            let rel = p
-                .strip_prefix(base)
-                .unwrap_or(&p)
-                .to_string_lossy()
-                .replace('\\', "/");
+        } else if meta.is_file() {
             if is_forbidden_backup_path(&rel) {
                 continue;
             }
-            out.push((rel, fs::read(&p)?));
+            let canon = fs::canonicalize(&p)?;
+            if !canon.starts_with(&base_canon) {
+                return Err(BackupError::ForbiddenEntry(format!(
+                    "backup entry escapes data_dir: {rel}"
+                )));
+            }
+            out.push((rel, fs::read(&canon)?));
         }
     }
     Ok(())
@@ -583,6 +596,35 @@ mod tests {
         assert!(!data_dir.join("vault_map_rly-123.enc").exists());
         assert!(data_dir.join("vault_archives").is_dir());
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn backup_rejects_symlink_or_junction_inside_promoted_patches() {
+        let base = std::env::temp_dir().join(format!("ga_bak_sym_{}", Uuid::new_v4()));
+        let data_dir = base.join("data");
+        let outside_dir = base.join("outside");
+        let patches_dir = data_dir.join("promoted_patches");
+        let dest_dir = base.join("dest");
+        fs::create_dir_all(&patches_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+        fs::write(outside_dir.join("secret.txt"), b"top-secret").unwrap();
+
+        #[cfg(windows)]
+        {
+            let link = patches_dir.join("innocent_dir");
+            let ok = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&outside_dir)
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if ok {
+                let err = run_encrypted_backup(&data_dir, &dest_dir).unwrap_err();
+                assert!(matches!(err, BackupError::ForbiddenEntry(_)));
+            }
+        }
         let _ = fs::remove_dir_all(&base);
     }
 }
