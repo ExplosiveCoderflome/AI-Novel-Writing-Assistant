@@ -210,7 +210,7 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   const displayedOutputValue = outputInput ?? (outputField.value != null ? String(outputField.value) : "");
 
   return (
-    <section className="space-y-3 border-t pt-3 text-sm">
+    <section className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="font-medium">{uiI18n.t("modelCompatibility", { ns: "settingsPages" })}</div>
         {data?.profile.source === "user_override" ? (
@@ -249,105 +249,107 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
       ) : null}
 
       {data ? (
-        <div className="space-y-3 rounded-lg bg-muted/35 p-3">
+        <div className="space-y-3 rounded-xl bg-muted/30 p-4">
           <div className="text-xs font-medium text-foreground">
             {t("modelManagement.capacityConfig.title")}
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs text-muted-foreground">
-                {t("modelManagement.capacityConfig.contextWindowLabel")}
-              </label>
-              <Badge variant={contextField.source === "user_override" ? "default" : "secondary"} className="text-[11px]">
-                {t(`modelManagement.capacityConfig.sources.${contextField.source}`)}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="number"
-                min={1}
-                max={MAX_MODEL_TOKEN_LIMIT}
-                step={1}
-                className="h-8 w-44 text-xs"
-                placeholder={t("modelManagement.capacityConfig.contextPlaceholder")}
-                value={displayedContextValue}
-                onChange={(event) => setContextInput(event.target.value)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={saveCapacityField.isPending}
-                onClick={handleSaveContext}
-              >
-                {t("modelManagement.capacityConfig.saveField")}
-              </Button>
-              {contextField.userOverride != null ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs text-muted-foreground">
+                  {t("modelManagement.capacityConfig.contextWindowLabel")}
+                </label>
+                <Badge variant={contextField.source === "user_override" ? "default" : "secondary"} className="text-[11px]">
+                  {t(`modelManagement.capacityConfig.sources.${contextField.source}`)}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  max={MAX_MODEL_TOKEN_LIMIT}
+                  step={1}
+                  className="h-8 min-w-0 flex-1 text-xs tabular-nums"
+                  placeholder={t("modelManagement.capacityConfig.contextPlaceholder")}
+                  value={displayedContextValue}
+                  onChange={(event) => setContextInput(event.target.value)}
+                />
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
+                  variant="outline"
                   disabled={saveCapacityField.isPending}
-                  onClick={() => saveCapacityField.mutate({ maxContext: null })}
+                  onClick={handleSaveContext}
                 >
-                  {t("modelManagement.capacityConfig.restoreFieldDefault")}
+                  {t("modelManagement.capacityConfig.saveField")}
                 </Button>
-              ) : null}
+                {contextField.userOverride != null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={saveCapacityField.isPending}
+                    onClick={() => saveCapacityField.mutate({ maxContext: null })}
+                  >
+                    {t("modelManagement.capacityConfig.restoreFieldDefault")}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {contextField.recommended != null
+                  ? t("modelManagement.capacityConfig.recommendedHint", { value: contextField.recommended })
+                  : t("modelManagement.capacityConfig.noRecommendedHint")}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {contextField.recommended != null
-                ? t("modelManagement.capacityConfig.recommendedHint", { value: contextField.recommended })
-                : t("modelManagement.capacityConfig.noRecommendedHint")}
-            </p>
-          </div>
 
-          <div className="space-y-1.5 border-t border-border/50 pt-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs text-muted-foreground">
-                {t("modelManagement.capacityConfig.maxOutputTokensLabel")}
-              </label>
-              <Badge variant={outputField.source === "user_override" ? "default" : "secondary"} className="text-[11px]">
-                {t(`modelManagement.capacityConfig.sources.${outputField.source}`)}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="number"
-                min={1}
-                max={MAX_MODEL_TOKEN_LIMIT}
-                step={1}
-                className="h-8 w-44 text-xs"
-                placeholder={t("modelManagement.capacityConfig.outputPlaceholder")}
-                value={displayedOutputValue}
-                onChange={(event) => setOutputInput(event.target.value)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={saveCapacityField.isPending}
-                onClick={handleSaveOutput}
-              >
-                {t("modelManagement.capacityConfig.saveField")}
-              </Button>
-              {outputField.userOverride != null ? (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs text-muted-foreground">
+                  {t("modelManagement.capacityConfig.maxOutputTokensLabel")}
+                </label>
+                <Badge variant={outputField.source === "user_override" ? "default" : "secondary"} className="text-[11px]">
+                  {t(`modelManagement.capacityConfig.sources.${outputField.source}`)}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  max={MAX_MODEL_TOKEN_LIMIT}
+                  step={1}
+                  className="h-8 min-w-0 flex-1 text-xs tabular-nums"
+                  placeholder={t("modelManagement.capacityConfig.outputPlaceholder")}
+                  value={displayedOutputValue}
+                  onChange={(event) => setOutputInput(event.target.value)}
+                />
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
+                  variant="outline"
                   disabled={saveCapacityField.isPending}
-                  onClick={() => saveCapacityField.mutate({ maxOutputTokens: null })}
+                  onClick={handleSaveOutput}
                 >
-                  {t("modelManagement.capacityConfig.restoreFieldDefault")}
+                  {t("modelManagement.capacityConfig.saveField")}
                 </Button>
-              ) : null}
+                {outputField.userOverride != null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={saveCapacityField.isPending}
+                    onClick={() => saveCapacityField.mutate({ maxOutputTokens: null })}
+                  >
+                    {t("modelManagement.capacityConfig.restoreFieldDefault")}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {outputField.recommended != null
+                  ? t("modelManagement.capacityConfig.recommendedHint", { value: outputField.recommended })
+                  : t("modelManagement.capacityConfig.noRecommendedHint")}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {outputField.recommended != null
-                ? t("modelManagement.capacityConfig.recommendedHint", { value: outputField.recommended })
-                : t("modelManagement.capacityConfig.noRecommendedHint")}
-            </p>
           </div>
 
           <p className="text-xs text-muted-foreground">
@@ -355,7 +357,7 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
           </p>
 
           {statusNote ? (
-            <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">
+            <p role="status" className="text-xs text-success">
               {statusNote}
             </p>
           ) : null}

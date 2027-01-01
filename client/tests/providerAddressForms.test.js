@@ -283,10 +283,10 @@ test("provider address: SettingsPage requires a new key when changing a keyed pr
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const getDialogButton = label => {
-    const dialog = document.querySelector('[role="dialog"]');
-    assert.ok(dialog, "dialog should be open");
-    return [...dialog.querySelectorAll("button")].find(node => node.textContent.trim() === label);
+  const getDetailButton = label => {
+    const detail = document.querySelector('[data-testid="provider-detail-workspace"]');
+    assert.ok(detail, "detail workspace should be open");
+    return [...detail.querySelectorAll("button")].find(node => node.textContent.trim() === label);
   };
   const openConfigByName = name => flush(() => {
     const heading = [...document.querySelectorAll("*")].find(node => node.children.length === 0 && node.textContent.trim() === name);
@@ -306,31 +306,31 @@ test("provider address: SettingsPage requires a new key when changing a keyed pr
     await flush(() => root.render(h(MemoryRouter, null, h(QueryClientProvider, { client: cache }, h(c.Form)))));
     await flush();
     await openConfigByName("OpenAI");
-    const urlInput = document.querySelector('[role="dialog"] input[placeholder="https://api.openai.com/v1"]');
-    const keyInput = document.querySelector('[role="dialog"] input[type="password"]');
+    const urlInput = document.querySelector('[data-testid="provider-detail-workspace"] input[placeholder="https://api.openai.com/v1"]');
+    const keyInput = document.querySelector('[data-testid="provider-detail-workspace"] input[type="password"]');
     assert.ok(urlInput && keyInput);
-    assert.equal(getDialogButton("保存")?.disabled, false);
-    assert.equal(getDialogButton("测试连接")?.disabled, false);
+    assert.equal(getDetailButton("保存")?.disabled, false);
+    assert.equal(getDetailButton("测试连接")?.disabled, false);
 
     await setValue(urlInput, "https://other.example.com/v1");
-    assert.ok(document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
-    assert.equal(getDialogButton("保存")?.disabled, true);
-    assert.equal(getDialogButton("测试连接")?.disabled, true);
+    assert.ok(document.querySelector('[data-testid="provider-detail-workspace"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDetailButton("保存")?.disabled, true);
+    assert.equal(getDetailButton("测试连接")?.disabled, true);
 
     await setValue(keyInput, "sk-new-key");
-    assert.ok(!document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
-    assert.equal(getDialogButton("保存")?.disabled, false);
-    assert.equal(getDialogButton("测试连接")?.disabled, false);
+    assert.ok(!document.querySelector('[data-testid="provider-detail-workspace"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDetailButton("保存")?.disabled, false);
+    assert.equal(getDetailButton("测试连接")?.disabled, false);
 
-    // Close dialog by pressing Escape and verify keyless custom provider is not blocked.
+    // Close detail workspace by pressing Escape and verify keyless custom provider is not blocked.
     await flush(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await openConfigByName("Local Relay");
-    const customUrlInput = document.querySelector('[role="dialog"] input[placeholder="http://127.0.0.1:8080/v1"]');
+    const customUrlInput = document.querySelector('[data-testid="provider-detail-workspace"] input[placeholder="http://127.0.0.1:8080/v1"]');
     assert.ok(customUrlInput);
     await setValue(customUrlInput, "http://127.0.0.1:9090/v1");
-    assert.ok(!document.querySelector('[role="dialog"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
-    assert.equal(getDialogButton("保存")?.disabled, false);
-    assert.equal(getDialogButton("测试连接")?.disabled, false);
+    assert.ok(!document.querySelector('[data-testid="provider-detail-workspace"]').textContent.includes("修改接口地址（baseURL）时必须重新输入 API Key"));
+    assert.equal(getDetailButton("保存")?.disabled, false);
+    assert.equal(getDetailButton("测试连接")?.disabled, false);
   } finally {
     await act(() => root.unmount());
     cache.clear();
