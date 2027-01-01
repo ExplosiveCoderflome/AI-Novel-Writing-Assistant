@@ -264,7 +264,7 @@ fn build_milestone_prompt(workdir: &Path, ms: &ProjectMilestone, round: usize, p
     if !plan.is_empty() {
         parts.push(format!("Plan excerpt (PLAN.md):\n{plan}"));
     }
-    parts.push("Keep changes focused, strictly English, <=700 lines per file, record any non-obvious assumptions in assumptions.json, do not touch eval/ or delete historical files, and do not push to git remotes.".into());
+    parts.push("Keep changes focused, strictly English, <=700 lines per file, record any non-obvious assumptions in assumptions.json as [{\"facet\":\"...\",\"choice\":\"...\",\"precedent\":\"...\",\"severity\":\"S1\"}], do not touch eval/ or delete historical files, and do not push to git remotes.".into());
     parts.join("\n\n")
 }
 
@@ -279,7 +279,7 @@ fn append_test_report(workdir: &Path, ms: &ProjectMilestone, round: usize, verif
         truncate_chars(verify_out, 800)
     );
     if !review_note.is_empty() {
-        entry.push_str(&format!("- Read-only review:\n{}\n", truncate_chars(review_note, 600)));
+        entry.push_str(&format!("- Read-only review:\n{}\n", truncate_chars(review_note, 3000)));
     }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
         let _ = f.write_all(entry.as_bytes());
@@ -386,8 +386,15 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
                 json!({
                     "facet": ms.id,
                     "severity": assessment.severity.as_str(),
-                    "default_key": "B",
+                    "default_key": "A",
+                    "asked_before_acting": true,
                     "options": assessment.default_options,
+                    "project_resume": {
+                        "alias": alias,
+                        "milestone_id": ms.id,
+                        "effort": effort_san,
+                        "reviewer": reviewer,
+                    },
                 }),
             )
             .map_err(|e| (500, e))?;
@@ -475,7 +482,7 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
                 if reviewer_t == "agy" {
                     let rev_prompt = format!("Read-only review of milestone {} ({}) changes in git diff. List concrete bugs or security risks concisely.", ms_clone.id, ms_clone.title);
                     let rev = run_readonly_review_worker("agy", &rev_prompt, &wt_dir, 180, &cancel_flag, &st.halted);
-                    review_note = format!("[agy: {}] {}", rev.status, truncate_chars(strip_ansi(&rev.stdout).trim(), 500));
+                    review_note = format!("[agy: {}] {}", rev.status, truncate_chars(strip_ansi(&rev.stdout).trim(), 3000));
                 }
                 append_test_report(&wt_dir, &ms_clone, rounds_used, &verify_out, &review_note);
                 if let Ok(mut cur_sf) = read_state_file(&state_path) {
