@@ -6,6 +6,17 @@ import { createAntiAiRuleFromFeedback } from "@/api/styleEngine";
 import { toast } from "@/components/ui/toast";
 import { feedbackFromResponse, i18n as uiI18n, presentErrorMessage, presentUiFeedback } from "@/i18n";
 
+const MAX_ANTI_AI_PATTERN_LENGTH = 260;
+const MAX_ANTI_AI_NOTE_LENGTH = 240;
+
+function compactFeedbackText(raw: string, maxLength: number): string {
+  const normalized = raw.trim().replace(/\s+/g, " ");
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+  return `${normalized.slice(0, maxLength - 1)}…`;
+}
+
 function resolveTagLabels(issueTags: ReadonlyArray<HumanStyleIssueTag>): string[] {
   const labelMap = new Map(HUMAN_STYLE_ISSUE_TAGS.map((item) => [item.key, item.label]));
   return Array.from(new Set(
@@ -67,9 +78,9 @@ export async function promoteMarkedProseFeedback(input: {
   if (input.alsoAddAntiAiRule) {
     try {
       const response = await createAntiAiRuleFromFeedback({
-        aiPattern: input.excerpt,
+        aiPattern: compactFeedbackText(input.excerpt, MAX_ANTI_AI_PATTERN_LENGTH),
         preferred: input.preferred,
-        note,
+        note: note ? compactFeedbackText(note, MAX_ANTI_AI_NOTE_LENGTH) : undefined,
         globalBaselineEnabled: true,
       });
       if (!response.success) {
