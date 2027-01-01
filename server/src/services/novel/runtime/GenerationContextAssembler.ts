@@ -1,4 +1,5 @@
 import { characterAliases } from "@ai-novel/shared/characters";
+import { normalizePromptConstraintMode } from "@ai-novel/shared/types/novel";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import {
   formatCreativeCarryoverForChapterWriting,
@@ -812,6 +813,8 @@ export class GenerationContextAssembler {
         protectedSecrets: resolvedStateDrivenContext.protectedSecrets,
       })),
     ]);
+    const promptConstraintMode = normalizePromptConstraintMode(novel.promptConstraintMode);
+    chapterWriteContext.promptConstraintMode = promptConstraintMode;
     if (distantProseEvidence.length > 0) {
       chapterWriteContext.distantProseEvidence = distantProseEvidence;
     }
@@ -820,6 +823,7 @@ export class GenerationContextAssembler {
     }
     const enrichedSharedFields = {
       ...sharedFields,
+      promptConstraintMode,
       ...(distantProseEvidence.length > 0 ? { distantProseEvidence } : {}),
       ...(characterEpistemicBoundaries.length > 0 ? { characterEpistemicBoundaries } : {}),
     };

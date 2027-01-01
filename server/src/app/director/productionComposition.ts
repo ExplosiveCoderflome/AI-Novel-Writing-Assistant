@@ -26,6 +26,7 @@ import { ChapterService } from "../../services/novel/ChapterService";
 import { CharacterPreparationService } from "../../services/novel/characterPrep/CharacterPreparationService";
 import { generateAutoCharacterCastDraft, appendCharacterCastOptionsDraft } from "../../services/novel/characterPrep/characterCastGeneration";
 import { NovelCorePipelineService } from "../../services/novel/novelCorePipelineService";
+import { NovelCoreSnapshotService } from "../../services/novel/novelCoreSnapshotService";
 import {buildDirectorCompletionProfile} from "@ai-novel/shared/types/directorCompletion";
 import { DIRECTOR_ISSUE_CATALOG_BY_CODE, DIRECTOR_ISSUE_CODES, DIRECTOR_ISSUE_POLICY_PRESETS, directorIssuePolicySchema, type DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 import { requireLaunch, modelOptions, bookContractInput, targetVolume, ensureExecutionWindowRoutes, readExecutionWindow } from "./productionInputs";
@@ -59,6 +60,40 @@ function snapshotOpeningPolicy(policy: DirectorIssuePolicy) {
     version: "director-next-policy-v1", pipelinePolicy};
 }
 
+function withPreBatchSnapshot(
+  snapshots: Pick<NovelCoreSnapshotService, "createNovelSnapshot">,
+  handler: StepHandler,
+): StepHandler {
+  return async (context) => {
+    const range = context.contract.chapterRange;
+    const isManualSingleChapter = Boolean(readManualChapterRequest(context.contract));
+    if (!isManualSingleChapter && range) {
+      const label = `before-chapters-${range.from}-${range.to}-${context.runId.slice(0, 8)}`;
+      try {
+        const existing = await prisma.novelSnapshot.findFirst({
+          where: {
+            novelId: context.contract.novelId,
+            triggerType: "before_pipeline",
+            label,
+          },
+          select: { id: true },
+        });
+        if (!existing) {
+          await snapshots.createNovelSnapshot(context.contract.novelId, "before_pipeline", label);
+        }
+      } catch (error) {
+        console.warn("[director.next] pre-batch snapshot skipped", {
+          novelId: context.contract.novelId,
+          runId: context.runId,
+          label,
+          error,
+        });
+      }
+    }
+    return handler(context);
+  };
+}
+
 function withNonBlockingBatchStageSummary(handler: StepHandler): StepHandler {
   return async (context) => {
     const result = await handler(context);
@@ -88,7 +123,7 @@ function withNonBlockingBatchStageSummary(handler: StepHandler): StepHandler {
 export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   const continuation = new NovelContinuationService();
   const macro = new StoryMacroPlanService(), book = new BookContractService(), volumes = new NovelVolumeService();
-  const characters = new CharacterPreparationService(), pipeline = new NovelCorePipelineService(), events = new PrismaEventLog();
+  const characters = new CharacterPreparationService(), pipeline = new NovelCorePipelineService(), snapshots = new NovelCoreSnapshotService(), events = new PrismaEventLog();
   const contentHash = artifactContentHash;
   const fullVolumeRoutes = createVolumeChapterListStepHandler({volumeService: volumes, inputProvider: async context => {
     const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});
@@ -168,7 +203,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       const approved = await matchesApprovedChapterPlans(context, window.workspace);
       return {...window, approvedPlanVersionId: approved ? window.workspace.activeVersionId ?? undefined : undefined};
     }, contentHash}),
-    chapter_batch: withNonBlockingBatchStageSummary(createKernelProductionStep({db: prisma, runtime: context => createNativeKernelRuntime(prisma, context),
+    chapter_batch: withPreBatchSnapshot(snapshots, withNonBlockingBatchStageSummary(createKernelProductionStep({db: prisma, runtime: context => createNativeKernelRuntime(prisma, context),
       legacy: createChapterBatchStepHandler({pipelineService: pipeline, inputProvider: async context => {
       const input = requireLaunch(context.contract), range = context.contract.chapterRange;
       if (!range) throw new Error("正文生成缺少章节授权范围。");
@@ -191,7 +226,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       const payload = event.payload as {jobId?: unknown};if (typeof payload?.jobId !== "string" || !payload.jobId) throw new Error("正文作业绑定损坏。");return payload.jobId;
     }, save: async (runId, jobId) => events.append({runId, type: "chapter_batch_job", payload: {jobId}})},
       readOutcome: readBatchOutcome, waitForPoll: () => new Promise(resolve => setTimeout(resolve, 1000)),
-      isRunActive: async runId => (await prisma.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}))?.status === "running", contentHash})})),
+      isRunActive: async runId => (await prisma.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}))?.status === "running", contentHash})}))),
   }, volumes)));
   const manualPlan = {version: MANUAL_CHAPTER_PLAN_VERSION, externalArtifacts: ["novel_seed"],
     steps: [{...directorProductionPlan.steps.find(step => step.id === "chapter_batch")!, requires: ["novel_seed"], overwrites: [], gateable: false}]};

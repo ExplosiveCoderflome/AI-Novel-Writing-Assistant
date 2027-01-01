@@ -478,6 +478,7 @@ export const chapterCharacterHardFactSchema = z.object({
 });
 
 export const chapterWriteContextSchema = z.object({
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   bookContract: bookContractContextSchema,
   productionFoundationPrompt: z.string().default(""),
   macroConstraints: macroConstraintContextSchema.nullable(),
@@ -584,6 +585,7 @@ export const generationContextPackageSchema = z.object({
   continuation: runtimeContinuationSchema,
   styleContext: runtimeStyleContextSchema.nullable().optional(),
   // Snapshot the book's review choice; older context producers retain the enabled default.
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   styleSignalPolicy: styleSignalPolicySchema.optional(),
   adaptationForbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),

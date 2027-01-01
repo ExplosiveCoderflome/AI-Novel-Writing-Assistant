@@ -81,6 +81,7 @@ export default {
   "aiCollaboration": "AI 协作方式",
   "chooseHowYouAndAiShareTheWorkAnd": "这部分定义你和 AI 如何分工，以及系统后续可以自动推进到什么程度。",
   "projectMode": "项目模式",
+  "promptConstraintMode": "正文提示词模式",
   "aiFreedom": "AI 自由度",
   "resourceReadiness": "资源自评",
   "meansJustStartingMeansTheSettingCharactersAndPlans": "0 表示刚起步，100 表示设定、角色和规划都比较完备。",

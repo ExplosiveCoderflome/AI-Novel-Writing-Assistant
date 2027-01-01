@@ -6,6 +6,7 @@ import { chapterAcceptanceAssessmentPrompt, resolveChapterAcceptanceOutputTokens
 import { chapterPatchRepairPrompt } from "../../../../../prompting/prompts/novel/chapterPatchRepair.prompts";
 import { buildChapterReviewContextBlocks, buildChapterPatchRepairContextBlocks } from "../../../../../prompting/prompts/novel/chapterLayeredContext";
 import { isStyleIssueRewritable } from "@ai-novel/shared/types/styleEngine";
+import { normalizePromptConstraintMode, type PromptConstraintMode } from "@ai-novel/shared/types/novel";
 import { STYLE_REWRITE_WHOLE_CHAPTER_BUDGET } from "../../../../../services/styleEngine/rewrite";
 import { applyAcceptanceStyleContext, buildAcceptanceStyleSignals, getAcceptanceNarrativePov,
   getAcceptanceStyleRuleIds, isAcceptanceStyleReviewEnabled } from "../../../../../services/novel/runtime/acceptance/styleReview";
@@ -20,12 +21,17 @@ export async function buildKernelAcceptancePromptRequest(input: ChapterAcceptanc
     entrypoint:"chapter_pipeline",novelId:input.novelId,chapterId:input.chapterId,
     metadata:{chapterReviewContext:input.contextPackage.chapterReviewContext},
   },fallbackBlocks:applyAcceptanceStyleContext(input.contextPackage,fallbackBlocks)});
+  const promptConstraintMode: PromptConstraintMode =
+    (input.contextPackage.promptConstraintMode ?? input.contextPackage.chapterWriteContext?.promptConstraintMode) === "free"
+      ? "free"
+      : "strict";
   return {asset:chapterAcceptanceAssessmentPrompt,promptInput:{
     novelTitle:input.novelTitle,chapterOrder:input.chapterOrder,chapterTitle:input.chapterTitle,targetWordCount:input.targetWordCount ?? null,
     content:input.content,previousChapterContent:input.contextPackage.previousChapterContent,
     styleReviewEnabled:isAcceptanceStyleReviewEnabled(input.contextPackage),styleRuleIds:getAcceptanceStyleRuleIds(input.contextPackage),
     expectedNarrativePov:getAcceptanceNarrativePov(input.contextPackage),repairReviewBaseline:input.repairReviewBaseline,
     styleRewriteBaseline:input.styleRewriteBaseline,styleSignals:buildAcceptanceStyleSignals(input.contextPackage,input.content),
+    promptConstraintMode,
   },contextBlocks:applyAcceptanceStyleContext(input.contextPackage,resolved.blocks),options:{
     provider:input.provider,model:input.model,temperature:Math.min(input.temperature ?? 0.2,0.35),
     automaticMaxTokens:resolveChapterAcceptanceOutputTokens(input),novelId:input.novelId,chapterId:input.chapterId,
@@ -44,8 +50,12 @@ export function buildKernelPatchPromptRequest(input: ChapterPatchRepairInput) {
   const obligationIds = (input.runtimePackage?.obligationCoverage?.missing ?? []).map(item=>`${item.kind}:${item.summary}`);
   const allowedIssueIds = [...new Set([...allowedStyleIds,...nonStyleIds,...obligationIds])];
   const protectedTerms = repairContext?.writeContext.characterHardFacts?.map(item=>item.name) ?? [];
+  const promptConstraintMode = normalizePromptConstraintMode(
+    repairContext?.writeContext.promptConstraintMode ?? input.runtimePackage?.context.promptConstraintMode,
+  );
   return {asset:chapterPatchRepairPrompt,promptInput:{
     novelTitle:input.novelTitle,chapterTitle:input.chapterTitle,chapterContent:input.content,issuesJson,modeHint:input.modeHint,
+    promptConstraintMode,
     styleProtection:styleIssues.length ? JSON.stringify({allowedIssueIds,styleIssueIds:allowedStyleIds,
       reportOnly:styleIssues.filter(issue=>!isStyleIssueRewritable(issue)),protectedTerms,
       ...STYLE_REWRITE_WHOLE_CHAPTER_BUDGET}) : undefined,

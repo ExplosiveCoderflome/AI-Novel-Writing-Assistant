@@ -101,6 +101,7 @@ export async function createNovel(payload: {
   styleTone?: string;
   emotionIntensity?: EmotionIntensity;
   aiFreedom?: AIFreedom;
+  promptConstraintMode?: import("@ai-novel/shared/types/novel").PromptConstraintMode;
   postGenerationStyleReviewEnabled?: boolean;
   defaultChapterLength?: number;
   estimatedChapterCount?: number;
@@ -180,6 +181,7 @@ export async function updateNovel(
     styleTone: string | null;
     emotionIntensity: EmotionIntensity | null;
     aiFreedom: AIFreedom | null;
+    promptConstraintMode: import("@ai-novel/shared/types/novel").PromptConstraintMode;
     postGenerationStyleReviewEnabled: boolean;
     defaultChapterLength: number | null;
     estimatedChapterCount: number | null;

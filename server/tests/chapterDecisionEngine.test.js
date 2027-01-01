@@ -307,3 +307,145 @@ test("offline replay: buildQualityDebtAttribution classifies repeated obligation
   assert.equal(drift.sameObligationRepeated, false);
   assert.equal(drift.lengthVsContentDrift, true);
 });
+
+test("offline replay: rewrite_needed with severe issues and rewrite directives recovers via heavy_repair while manual/plan pauses stay paused", () => {
+  const pkg = makeRuntimePackage({
+    acceptanceStatus: "needs_manual_review",
+    continuePolicy: "pause",
+    hasBlockingIssues: true,
+    openIssues: [
+      { id: "i1", code: "forbidden_crossing_louxiao_e_onstage", auditType: "plot", severity: "critical", evidence: "提前出场", fixSuggestion: "删去出场段" },
+    ],
+  });
+  const evaluation = evaluateChapterAcceptance({
+    content: "正文内容。",
+    runtimePackage: pkg,
+    qualityThreshold: 75,
+  });
+
+  // Case 1: Explicit rewrite_needed with rewrite directives and critical issue -> triggers bounded heavy_repair
+  const recovered = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "rewrite_needed",
+      blockingIssues: [
+        { code: "forbidden_crossing_louxiao_e_onstage", severity: "critical", category: "plot", evidence: "提前出场", fixSuggestion: "删去出场段" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", issueCode: "forbidden_crossing_louxiao_e_onstage", instruction: "重写并移除提前出场段" },
+      ],
+    },
+  });
+  assert.deepEqual(recovered, {
+    kind: "attempt_repair",
+    reasonCode: "rewrite_needed_recovery",
+    effectiveRepairMode: "heavy_repair",
+  });
+
+  // Case 2: plan_misalignment MUST stay paused
+  const planPaused = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "plan_misalignment",
+      blockingIssues: [
+        { code: "plan_conflict", severity: "critical", category: "plot", evidence: "规划错位", fixSuggestion: "人工调整规划" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", instruction: "重写" },
+      ],
+    },
+  });
+  assert.deepEqual(planPaused, {
+    kind: "commit_original",
+    reasonCode: "pause_for_acceptance",
+    markNeedsRepair: false,
+  });
+
+  // Case 3: Any manual directive MUST stay paused
+  const manualPaused = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "rewrite_needed",
+      blockingIssues: [
+        { code: "world_contradiction", severity: "critical", category: "continuity", evidence: "设定冲突", fixSuggestion: "人工确认" },
+      ],
+      repairDirectives: [
+        { mode: "rewrite", target: "plot", instruction: "重写" },
+        { mode: "manual", target: "continuity", instruction: "请作者确认设定" },
+      ],
+    },
+  });
+  assert.deepEqual(manualPaused, {
+    kind: "commit_original",
+    reasonCode: "pause_for_acceptance",
+    markNeedsRepair: false,
+  });
+});
+
+test("getRepairModeHint matches structured length issue codes case-insensitively", () => {
+  const { getRepairModeHint } = require("../dist/services/novel/runtime/repair/chapterRepairRuntime");
+  assert.match(getRepairModeHint("light_repair", ["length_over_hard_max"]), /compress_chapter_for_length/);
+  assert.match(getRepairModeHint("light_repair", ["length_over_soft_max"]), /compress_tail_for_length/);
+  assert.match(getRepairModeHint("light_repair", ["length_under_soft_min"]), /extend_for_length/);
+});
+
+test("length_over_hard_max escalates automatic repair to heavy_repair instead of 4-patch light_repair", async () => {
+  const { prepareChapterRepairExecution } = require("../dist/services/novel/runtime/repair/chapterRepairRuntime");
+  const pkg = makeRuntimePackage({
+    acceptanceStatus: "repairable",
+    continuePolicy: "repair_once",
+    hasBlockingIssues: true,
+    score: { overall: 83 },
+    openIssues: [
+      { id: "i-len", code: "length_over_hard_max", auditType: "plot", severity: "high", evidence: "正文实际约 5146 字，超过硬上限 3750 字", fixSuggestion: "压缩至 2550-3450 字" },
+    ],
+  });
+  const evaluation = evaluateChapterAcceptance({
+    content: "文".repeat(5146),
+    runtimePackage: pkg,
+    qualityThreshold: 75,
+  });
+  const decision = decideAfterOriginalAcceptance({
+    evaluation,
+    policy: DEFAULT_POLICY,
+    attempt: 0,
+    acceptanceAssessment: {
+      repairability: "patchable_obligation_gap",
+      blockingIssues: [
+        { code: "length_over_hard_max", severity: "high", category: "plot", evidence: "5146 > 3750", fixSuggestion: "压缩至 2550-3450 字" },
+      ],
+      repairDirectives: [
+        { mode: "patch", target: "plot", issueCode: "length_over_hard_max", instruction: "压缩篇幅" },
+      ],
+    },
+  });
+  assert.equal(decision.kind, "attempt_repair");
+  assert.equal(decision.effectiveRepairMode, "heavy_repair");
+
+  const prepared = await prepareChapterRepairExecution({
+    novelId: "n1",
+    chapterId: "c2",
+    novelTitle: "测试书",
+    chapterTitle: "巷口截人",
+    content: "文".repeat(5146),
+    issues: [{ severity: "high", category: "plot", evidence: "5146 > 3750", fixSuggestion: "压缩至 2550-3450 字" }],
+    runtimePackage: {
+      ...pkg,
+      styleReview: {
+        report: {
+          violations: [{ ruleId: "r1", severity: "low", excerpt: "测试", reason: "测试" }],
+        },
+      },
+    },
+    options: { repairMode: "light_repair" },
+  });
+  assert.equal(prepared.kind, "heavy_repair");
+  assert.equal(prepared.finalRepairMode, "heavy_repair");
+  assert.match(prepared.modeHint, /compress_chapter_for_length/);
+});
