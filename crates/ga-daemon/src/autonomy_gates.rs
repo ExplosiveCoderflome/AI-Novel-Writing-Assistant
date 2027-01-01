@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) fn ping_machine_b(bridge_script: &Path, runner_root: &str) -> Value {
@@ -145,7 +146,7 @@ pub fn create_gate_and_notify(
 /// Resolve a `T` decision gate; rejections with a note automatically become L2 `LessonCard`s,
 /// and approvals execute follow-up patch checks/applies via `autonomy_evolve`.
 pub fn decide_gate(
-    state: &ControlState,
+    state: &Arc<ControlState>,
     gate_id: &str,
     decision: &str,
     note: &str,
@@ -182,7 +183,11 @@ pub fn decide_gate(
             let payload: Value = serde_json::from_str(&resolved.payload_json).unwrap_or_else(|_| json!({}));
             let facet = payload.get("facet").and_then(|v| v.as_str()).unwrap_or(&resolved.title);
             let sev = payload.get("severity").and_then(|v| v.as_str()).unwrap_or("S2");
-            let def_key = payload.get("default_key").and_then(|v| v.as_str()).unwrap_or("B");
+            let def_key = payload.get("default_key").and_then(|v| v.as_str()).unwrap_or("A");
+            let asked_before_acting = payload
+                .get("asked_before_acting")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let label = payload
                 .get("options")
                 .and_then(|v| v.as_array())
@@ -190,14 +195,47 @@ pub fn decide_gate(
                 .and_then(|o| o.get("label").and_then(|x| x.as_str()))
                 .unwrap_or(k);
             let matched_default = k.eq_ignore_ascii_case(def_key);
+            // Calibrated asked gates must not penalize BrierBrake when the owner picks either option.
+            let (prior_conf, succeeded) = if asked_before_acting {
+                (0.50, true)
+            } else {
+                (0.80, matched_default)
+            };
             let _ = crate::decision_feedback::record_decision_replay(
-                &state.data_dir, &resolved.id, &resolved.target_id, facet, 0.80, matched_default,
+                &state.data_dir, &resolved.id, &resolved.target_id, facet, prior_conf, succeeded,
                 &format!("owner selected {k} ({label})"),
             );
             let solidified = crate::decision_feedback::maybe_solidify_preference(
                 state, &resolved.target_id, facet, k, label, sev, force_rem,
             );
-            action_result = json!({"selected_option": k, "matched_default": matched_default, "solidified": solidified});
+            let mut obj = json!({
+                "selected_option": k,
+                "matched_default": matched_default,
+                "asked_before_acting": asked_before_acting,
+                "solidified": solidified,
+            });
+            if let Some(resume) = payload.get("project_resume").and_then(|v| v.as_object()) {
+                let alias_ok = resume
+                    .get("alias")
+                    .and_then(|v| v.as_str())
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false);
+                if alias_ok {
+                    let mut r_val = Value::Object(resume.clone());
+                    if let Some(m) = r_val.as_object_mut() {
+                        m.insert("approved_gate_id".into(), Value::String(resolved.id.clone()));
+                    }
+                    match crate::project_loop::start_project_step(state, &r_val) {
+                        Ok(res) => {
+                            obj["project_resumed"] = res;
+                        }
+                        Err((code, msg)) => {
+                            obj["resume_error"] = json!({"status": code, "error": msg});
+                        }
+                    }
+                }
+            }
+            action_result = obj;
         } else if resolved.category == "eval_case_proposal" {
             action_result = crate::decision_feedback::apply_approved_eval_proposal(&state.repo_root, &resolved);
         } else {
@@ -333,4 +371,61 @@ pub fn build_autonomy_status(state: &ControlState) -> Value {
         "pending_gates": pending_gates,
         "recent_gates": recent_gates.into_iter().take(10).collect::<Vec<_>>(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decision_boundary::assess_decision_boundary;
+
+    struct TempDir(std::path::PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+            let p = std::env::temp_dir().join(format!("ga-ag-{tag}-{nanos}-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&p);
+            Self(p)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn asked_gate_opt_a_does_not_trip_brier_brake() {
+        let repo = TempDir::new("repo");
+        let data = TempDir::new("data");
+        let state = Arc::new(ControlState::new(repo.path(), data.path()));
+        let store = DurableStore::open(&data.path().join("control.sqlite")).unwrap();
+        let gate = store
+            .create_decision_gate(
+                "ws-ask",
+                "s3_decision",
+                "ws-ask · M1 gate",
+                "Check",
+                "Pick A or B",
+                &json!({
+                    "facet": "M1",
+                    "severity": "S3",
+                    "default_key": "B",
+                    "asked_before_acting": true,
+                    "options": [
+                        {"key": "A", "label": "Opt A", "behavior": "New contract", "basis": "spec"},
+                        {"key": "B", "label": "Opt B", "behavior": "Keep legacy", "basis": "precedent"}
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+        let (_resolved, act) = decide_gate(&state, &gate.id, "opt:A", "owner chose A").unwrap();
+        assert_eq!(act["asked_before_acting"], true);
+        let a = assess_decision_boundary(data.path(), "ws-ask", "Add comment doc");
+        assert!(!a.brier_tripped, "asked_before_acting gate approval must not trip BrierBrake");
+    }
 }

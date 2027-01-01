@@ -8,7 +8,7 @@ use crate::autonomy_gates::create_gate_and_notify;
 use crate::ipc::ControlState;
 use crate::rsi_flywheel::build_rsi_report;
 use chrono::Utc;
-use ga_core::durable::{DecisionGate, DurableStore, TaskStateCard};
+use ga_core::durable::{DecisionGate, DurableStore};
 use ga_core::ledger::FlightRecorder;
 use ga_core::memory::MemoryStore;
 use ga_core::privacy::VaultMap;
@@ -18,6 +18,7 @@ use std::fs;
 use std::path::Path;
 
 const CONSECUTIVE_SOLIDIFY_THRESHOLD: usize = 3;
+#[allow(dead_code)]
 const SHADOW_PROMOTE_MATCHES: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,6 +406,7 @@ pub fn run_shadow_cluster_checks(state: &ControlState, scope: &str, diff_or_outp
 /// Update a shadow check rule's true-positive or false-alarm count.
 /// Promotes `shadow -> active` at `>= 2` matches with `0` false alarms;
 /// archives to `refuted_hypothesis` (zero deletion) on false alarm.
+#[allow(dead_code)]
 pub fn record_shadow_check_feedback(
     data_dir: &Path,
     rule_id: &str,
@@ -536,7 +538,7 @@ mod tests {
         let repo = TempDir::new("bad_repo");
         let st = test_state(dir.path(), repo.path());
         let store = DurableStore::open(&dir.path().join("control.sqlite")).unwrap();
-        store.upsert_task_state_card(&TaskStateCard {
+        store.upsert_task_state_card(&ga_core::durable::TaskStateCard {
             task_id: "msn-bad1".into(),
             goal: "Update C:\\Users\\alice\\secret.txt handler".into(),
             constraints_json: r#"["workspace=api"]"#.into(),

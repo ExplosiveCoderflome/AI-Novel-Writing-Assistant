@@ -174,29 +174,112 @@ fn overlap_tokens(a: &str, b: &str) -> usize {
     tok_a.intersection(&tok_b).count()
 }
 
+const SCHEMA_DB_CONTEXT: &[&str] = &[
+    "sql",
+    "sqlite",
+    "postgres",
+    "mysql",
+    "database",
+    "db",
+    "table",
+    "column",
+    "migration",
+    "alter",
+    "drop",
+];
+
+fn is_ascii_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn contains_ascii_word(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return false;
+    }
+    let need_left = is_ascii_word_char(n[0]);
+    let need_right = is_ascii_word_char(n[n.len() - 1]);
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let idx = start + rel;
+        let end = idx + n.len();
+        let left_ok = !need_left || idx == 0 || !is_ascii_word_char(h[idx - 1]);
+        let right_ok = !need_right || end == h.len() || !is_ascii_word_char(h[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn matches_keyword(prompt: &str, lc: &str, kw: &str) -> bool {
+    if kw.is_ascii() {
+        contains_ascii_word(lc, kw)
+    } else {
+        prompt.contains(kw)
+    }
+}
+
+fn has_db_schema_context(lc: &str) -> bool {
+    SCHEMA_DB_CONTEXT.iter().any(|ctx| contains_ascii_word(lc, ctx))
+}
+
+fn match_s3_keyword(prompt: &str, lc: &str) -> Option<&'static str> {
+    for kw in S3_KEYWORDS {
+        let kw_trim = kw.trim();
+        let hit = if *kw == "delete " {
+            lc.contains("delete ")
+        } else if *kw == "schema" {
+            contains_ascii_word(lc, "schema") && has_db_schema_context(lc)
+        } else if *kw == "api/v" {
+            lc.contains("api/v")
+        } else {
+            matches_keyword(prompt, lc, kw_trim)
+        };
+        if hit {
+            return Some(*kw);
+        }
+    }
+    S3_ZH_KEYWORDS.iter().find(|k| prompt.contains(**k)).copied()
+}
+
+fn find_sentence_local_conflict(prompt: &str) -> Option<(&'static str, &'static str)> {
+    for clause in prompt.split(|c: char| matches!(c, '\n' | '.' | ';' | '。' | '；')) {
+        let trimmed = clause.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lc = trimmed.to_ascii_lowercase();
+        if let (Some(v), Some(t)) = (
+            CONFLICT_VERBS.iter().find(|k| matches_keyword(trimmed, &lc, k)),
+            ARCH_TERMS.iter().find(|k| matches_keyword(trimmed, &lc, k)),
+        ) {
+            return Some((*v, *t));
+        }
+    }
+    None
+}
+
 /// Pure deterministic assessment combining static S3 detection, precedent-conflict
 /// scanning, active `LessonCard` conflict lookup, and live `BrierBrake` status.
 pub fn assess_decision_boundary(data_dir: &Path, scope: &str, prompt: &str) -> BoundaryAssessment {
     let lc = prompt.to_ascii_lowercase();
     let mut reasons = Vec::new();
 
-    let s3_hit = S3_KEYWORDS.iter().find(|k| lc.contains(**k)).copied().or_else(|| {
-        S3_ZH_KEYWORDS.iter().find(|k| prompt.contains(**k)).copied()
-    });
-    let conflict_verb = CONFLICT_VERBS.iter().find(|k| lc.contains(**k) || prompt.contains(**k)).copied();
-    let arch_term = ARCH_TERMS.iter().find(|k| lc.contains(**k) || prompt.contains(**k)).copied();
+    let s3_hit = match_s3_keyword(prompt, &lc);
+    let local_conflict = find_sentence_local_conflict(prompt);
 
     let severity = if let Some(kw) = s3_hit {
-        reasons.push(format!("S3 surface matched: '{kw}'"));
+        reasons.push(format!("S3 surface matched: '{}'", kw.trim()));
         DecisionSeverity::S3
-    } else if conflict_verb.is_some() && arch_term.is_some() {
-        reasons.push(format!(
-            "Precedent conflict signal: '{}' + '{}'",
-            conflict_verb.unwrap_or_default(),
-            arch_term.unwrap_or_default()
-        ));
+    } else if let Some((verb, term)) = local_conflict {
+        reasons.push(format!("Precedent conflict signal: '{verb}' + '{term}'"));
         DecisionSeverity::S2
-    } else if conflict_verb.is_some() || arch_term.is_some() {
+    } else if CONFLICT_VERBS.iter().any(|k| matches_keyword(prompt, &lc, k))
+        || ARCH_TERMS.iter().any(|k| matches_keyword(prompt, &lc, k))
+    {
         DecisionSeverity::S2
     } else {
         DecisionSeverity::S1
@@ -230,7 +313,7 @@ pub fn assess_decision_boundary(data_dir: &Path, scope: &str, prompt: &str) -> B
         reasons.push(format!("BrierBrake tripped for scope '{scope}'"));
     }
 
-    let has_conflict_signal = conflict_verb.is_some() && arch_term.is_some();
+    let has_conflict_signal = local_conflict.is_some();
     let should_gate = severity.is_s3() || brier_tripped || !lesson_conflicts.is_empty() || has_conflict_signal;
 
     let default_options = if should_gate {
@@ -316,27 +399,23 @@ pub fn parse_assumptions_file(workdir: &Path) -> Vec<AssumptionEntry> {
     };
     let mut out = Vec::new();
     for item in arr {
-        let facet = item
-            .get("facet")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let choice = item
-            .get("choice")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let pick = |keys: &[&str]| -> String {
+            for k in keys {
+                if let Some(s) = item.get(*k).and_then(|v| v.as_str()) {
+                    let t = s.trim();
+                    if !t.is_empty() {
+                        return t.to_string();
+                    }
+                }
+            }
+            String::new()
+        };
+        let facet = pick(&["facet", "area", "id"]);
+        let choice = pick(&["choice", "assumption"]);
         if facet.is_empty() || choice.is_empty() {
             continue;
         }
-        let precedent = item
-            .get("precedent")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let precedent = pick(&["precedent", "rationale"]);
         let severity = item
             .get("severity")
             .and_then(|v| v.as_str())
@@ -478,5 +557,41 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].facet, "empty list");
         assert!(format_assumptions_summary(&items).contains("静默假设(1)"));
+    }
+
+    #[test]
+    fn word_boundaries_contextual_schema_and_sentence_local_conflict() {
+        let dir = TempDir::new("bounds");
+        // 'regressions' must not match 'egress'; 'author' must not match 'auth'
+        let a_reg = assess_decision_boundary(dir.path(), "ws", "Ensure all tests pass with zero regressions for author bio.");
+        assert!(!a_reg.should_gate, "unexpected gate: {:?}", a_reg.reasons);
+
+        // 'prompt/schema' / 'json_schema' without DB context must not trigger S3
+        let a_json = assess_decision_boundary(dir.path(), "ws", "Add optional plain_summary field to prompt/schema and json_schema hint.");
+        assert!(!a_json.should_gate, "unexpected S3 on prompt/schema: {:?}", a_json.reasons);
+
+        // Real DB schema migration MUST still trigger S3
+        let a_db = assess_decision_boundary(dir.path(), "ws", "Run sqlite schema migration on orders table.");
+        assert!(a_db.severity.is_s3() && a_db.should_gate);
+
+        // Cross-sentence verb + arch term must not falsely trigger S2 conflict
+        let a_cross = assess_decision_boundary(dir.path(), "ws", "Use X instead of Y.\nParse response field cleanly.");
+        assert!(!a_cross.should_gate, "unexpected cross-sentence S2: {:?}", a_cross.reasons);
+
+        // Same-sentence verb + arch term MUST still trigger S2 conflict
+        let a_same = assess_decision_boundary(dir.path(), "ws", "Replace API response format for missing items.");
+        assert!(a_same.should_gate && a_same.severity == DecisionSeverity::S2);
+
+        // Flexible worker-emitted assumptions.json keys ({id, area, assumption, rationale})
+        fs::write(
+            dir.path().join("assumptions.json"),
+            r#"{"assumptions":[{"id":"a1","area":"brain_pkg/ui.py","assumption":"Use ASCII escapes","rationale":"English scanner"}]}"#,
+        )
+        .unwrap();
+        let parsed = parse_assumptions_file(dir.path());
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].facet, "brain_pkg/ui.py");
+        assert_eq!(parsed[0].choice, "Use ASCII escapes");
+        assert_eq!(parsed[0].precedent, "English scanner");
     }
 }
