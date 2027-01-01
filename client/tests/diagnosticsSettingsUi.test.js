@@ -436,8 +436,14 @@ test("ErrorDiagnosticsGuidance resets on context/resetKey changes, ignores stale
   for (const [name, value] of Object.entries({
     window: dom.window,
     document,
+    Node: dom.window.Node,
+    Element: dom.window.Element,
+    DocumentFragment: dom.window.DocumentFragment,
     HTMLElement: dom.window.HTMLElement,
     HTMLFormElement: dom.window.HTMLFormElement,
+    SVGElement: dom.window.SVGElement,
+    MutationObserver: dom.window.MutationObserver,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);

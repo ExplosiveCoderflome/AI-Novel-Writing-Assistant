@@ -22,10 +22,13 @@ import {
   mapAuditReport,
   mapChapterPlan,
   mapExportNovelDetail,
+  mapExportQualityReport,
+  mapExportShortStoryContent,
   mapPipelineJob,
 } from "./novelExport.mappers";
 import type { NovelExportBundle } from "./novelExport.types";
 import { readActiveManuscriptChapters } from "../novel/manuscript/application/ManuscriptIsolation";
+import { withPayoffLedgerReadScope } from "../../services/payoff/readScope";
 
 export class NovelExportService {
   private readonly novelService = getSharedNovelServices();
@@ -134,141 +137,155 @@ export class NovelExportService {
   }
 
   private async buildExportBundle(novelId: string): Promise<NovelExportBundle> {
-    const rawNovel = await this.novelService.getNovelById(novelId);
-    if (!rawNovel) {
-      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
-    }
-    const novel = mapExportNovelDetail(rawNovel);
-    const activeChapters = await readActiveManuscriptChapters(prisma as never, novelId);
-    if (activeChapters) {
-      const summaries = new Map((novel.chapters ?? []).map(chapter => [chapter.id, chapter.chapterSummary]));
-      novel.chapters = activeChapters.map(chapter => ({...chapter, createdAt: chapter.createdAt.toISOString(), updatedAt: chapter.updatedAt.toISOString(), chapterSummary: summaries.get(chapter.id) ?? null}));
-    }
+    return withPayoffLedgerReadScope(async () => {
+      const rawNovel = await this.novelService.getNovelById(novelId);
+      if (!rawNovel) {
+        throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
+      }
+      const novel = mapExportNovelDetail(rawNovel);
+      const activeChapters = await readActiveManuscriptChapters(prisma as never, novelId);
+      if (activeChapters) {
+        const summaries = new Map((novel.chapters ?? []).map(chapter => [chapter.id, chapter.chapterSummary]));
+        novel.chapters = activeChapters.map(chapter => ({...chapter, createdAt: chapter.createdAt.toISOString(), updatedAt: chapter.updatedAt.toISOString(), chapterSummary: summaries.get(chapter.id) ?? null}));
+      }
 
-    const chapterMetaById = new Map(
-      (novel.chapters ?? []).map((chapter) => [
-        chapter.id,
-        {
-          chapterOrder: chapter.order,
-          chapterTitle: chapter.title,
-        },
-      ]),
-    );
+      const chapterMetaById = new Map(
+        (novel.chapters ?? []).map((chapter) => [
+          chapter.id,
+          {
+            chapterOrder: chapter.order,
+            chapterTitle: chapter.title,
+          },
+        ]),
+      );
 
-    const [
-      storyMacroPlan,
-      worldSlice,
-      characterRelations,
-      characterCastOptions,
-      volumeWorkspace,
-      latestStateSnapshot,
-      payoffLedger,
-      qualityReport,
-      latestPipelineJobRow,
-      chapterPlanRows,
-      auditReportRows,
-      characterTimelineRows,
-    ] = await Promise.all([
-      this.storyMacroPlanService.getPlan(novelId),
-      this.novelService.getWorldSlice(novelId),
-      this.novelService.listCharacterRelations(novelId),
-      this.novelService.listCharacterCastOptions(novelId),
-      this.novelService.getVolumes(novelId),
-      this.novelService.getLatestStateSnapshot(novelId),
-      this.novelService.getPayoffLedger(novelId).catch(() => null),
-      this.novelService.getQualityReport(novelId),
-      prisma.generationJob.findFirst({
-        where: { novelId },
-        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
-      }),
-      prisma.storyPlan.findMany({
-        where: {
-          novelId,
-          level: "chapter",
+      const [
+        storyMacroPlan,
+        worldSlice,
+        characterRelations,
+        characterCastOptions,
+        volumeWorkspace,
+        latestStateSnapshot,
+        payoffLedger,
+        qualityReport,
+        latestPipelineJobRow,
+        chapterPlanRows,
+        auditReportRows,
+        characterTimelineRows,
+        shortStorySegmentRows,
+      ] = await Promise.all([
+        this.storyMacroPlanService.getPlan(novelId),
+        this.novelService.getWorldSlice(novelId),
+        this.novelService.listCharacterRelations(novelId),
+        this.novelService.listCharacterCastOptions(novelId),
+        this.novelService.getVolumes(novelId),
+        this.novelService.getLatestStateSnapshot(novelId),
+        this.novelService.getPayoffLedger(novelId).catch(() => null),
+        this.novelService.getQualityReport(novelId),
+        prisma.generationJob.findFirst({
+          where: { novelId },
+          orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+        }),
+        prisma.storyPlan.findMany({
+          where: {
+            novelId,
+            level: "chapter",
+          },
+          include: {
+            scenes: {
+              orderBy: { sortOrder: "asc" },
+            },
+          },
+          orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+        }),
+        prisma.auditReport.findMany({
+          where: { novelId },
+          include: {
+            issues: {
+              orderBy: [{ createdAt: "asc" }],
+            },
+          },
+          orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+        }),
+        prisma.characterTimeline.findMany({
+          where: { novelId },
+          orderBy: [{ chapterOrder: "asc" }, { createdAt: "asc" }],
+        }),
+        novel.narrativeForm === "short_story"
+          ? prisma.shortStorySegment.findMany({
+            where: { novelId },
+            select: { id: true, order: true, content: true, createdAt: true, updatedAt: true },
+            orderBy: { order: "asc" },
+          })
+          : Promise.resolve([]),
+      ]);
+
+      const chapterPlans = chapterPlanRows
+        .map((row) => mapChapterPlan(row, chapterMetaById.get(row.chapterId ?? "") ?? {}))
+        .sort((left, right) => {
+          const leftOrder = left.chapterOrder ?? Number.MAX_SAFE_INTEGER;
+          const rightOrder = right.chapterOrder ?? Number.MAX_SAFE_INTEGER;
+          return leftOrder - rightOrder || left.createdAt.localeCompare(right.createdAt);
+        });
+
+      const chapterAuditReports = auditReportRows
+        .map((row) => mapAuditReport(row, chapterMetaById.get(row.chapterId) ?? {}))
+        .sort((left, right) => {
+          const leftOrder = left.chapterOrder ?? Number.MAX_SAFE_INTEGER;
+          const rightOrder = right.chapterOrder ?? Number.MAX_SAFE_INTEGER;
+          return leftOrder - rightOrder || right.createdAt.localeCompare(left.createdAt);
+        });
+
+      const timelines = buildExportTimelineGroups(novel.characters ?? [], characterTimelineRows);
+      const shortStory = novel.narrativeForm === "short_story"
+        ? mapExportShortStoryContent(shortStorySegmentRows, novel.writingLanguage)
+        : undefined;
+
+      return {
+        metadata: {
+          exportedAt: new Date().toISOString(),
+          novelId: novel.id,
+          novelTitle: novel.title,
         },
-        include: {
-          scenes: {
-            orderBy: { sortOrder: "asc" },
+        sections: {
+          basic: {
+            novel,
+            worldSlice,
+          },
+          story_macro: {
+            storyMacroPlan,
+            bookContract: novel.bookContract ?? null,
+          },
+          character: {
+            characters: novel.characters ?? [],
+            relations: characterRelations,
+            castOptions: characterCastOptions,
+            timelines,
+          },
+          outline: {
+            workspace: volumeWorkspace,
+          },
+          structured: {
+            workspace: volumeWorkspace,
+          },
+          chapter: {
+            chapters: novel.chapters ?? [],
+            chapterPlans,
+            latestStateSnapshot,
+            ...(shortStory ? { shortStory } : {}),
+          },
+          pipeline: {
+            latestPipelineJob: latestPipelineJobRow ? mapPipelineJob(latestPipelineJobRow) : null,
+            qualityReport: mapExportQualityReport(qualityReport),
+            bible: novel.bible ?? null,
+            plotBeats: novel.plotBeats ?? [],
+            payoffLedger,
+            latestStateSnapshot,
+            chapterAuditReports,
           },
         },
-        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
-      }),
-      prisma.auditReport.findMany({
-        where: { novelId },
-        include: {
-          issues: {
-            orderBy: [{ createdAt: "asc" }],
-          },
-        },
-        orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
-      }),
-      prisma.characterTimeline.findMany({
-        where: { novelId },
-        orderBy: [{ chapterOrder: "asc" }, { createdAt: "asc" }],
-      }),
-    ]);
-
-    const chapterPlans = chapterPlanRows
-      .map((row) => mapChapterPlan(row, chapterMetaById.get(row.chapterId ?? "") ?? {}))
-      .sort((left, right) => {
-        const leftOrder = left.chapterOrder ?? Number.MAX_SAFE_INTEGER;
-        const rightOrder = right.chapterOrder ?? Number.MAX_SAFE_INTEGER;
-        return leftOrder - rightOrder || left.createdAt.localeCompare(right.createdAt);
-      });
-
-    const chapterAuditReports = auditReportRows
-      .map((row) => mapAuditReport(row, chapterMetaById.get(row.chapterId) ?? {}))
-      .sort((left, right) => {
-        const leftOrder = left.chapterOrder ?? Number.MAX_SAFE_INTEGER;
-        const rightOrder = right.chapterOrder ?? Number.MAX_SAFE_INTEGER;
-        return leftOrder - rightOrder || right.createdAt.localeCompare(left.createdAt);
-      });
-
-    const timelines = buildExportTimelineGroups(novel.characters ?? [], characterTimelineRows);
-
-    return {
-      metadata: {
-        exportedAt: new Date().toISOString(),
-        novelId: novel.id,
-        novelTitle: novel.title,
-      },
-      sections: {
-        basic: {
-          novel,
-          worldSlice,
-        },
-        story_macro: {
-          storyMacroPlan,
-          bookContract: novel.bookContract ?? null,
-        },
-        character: {
-          characters: novel.characters ?? [],
-          relations: characterRelations,
-          castOptions: characterCastOptions,
-          timelines,
-        },
-        outline: {
-          workspace: volumeWorkspace,
-        },
-        structured: {
-          workspace: volumeWorkspace,
-        },
-        chapter: {
-          chapters: novel.chapters ?? [],
-          chapterPlans,
-          latestStateSnapshot,
-        },
-        pipeline: {
-          latestPipelineJob: latestPipelineJobRow ? mapPipelineJob(latestPipelineJobRow) : null,
-          qualityReport,
-          bible: novel.bible ?? null,
-          plotBeats: novel.plotBeats ?? [],
-          payoffLedger,
-          latestStateSnapshot,
-          chapterAuditReports,
-        },
-      },
-    };
+      };
+    });
   }
 
   /** A read-only copy of saved prose, independent of AI credentials and final approval. */

@@ -138,9 +138,15 @@ function buildKnownCloudCatalog(
     };
   }
   if (provider === "kimi") {
-    const supportsVision = /vision|kimi-latest|kimi-k2\.5|kimi-2\.5|kimi2\.5/.test(normalizedModel);
+    const supportsVision = /vision|kimi-latest|kimi-k2\.5|kimi-2\.5|kimi2\.5|kimi-k3/.test(normalizedModel);
     return {
-      contextWindow: normalizedModel.includes("8k") ? 8_192 : normalizedModel.includes("32k") ? 32_768 : 128_000,
+      contextWindow: normalizedModel.includes("8k")
+        ? 8_192
+        : normalizedModel.includes("32k")
+          ? 32_768
+          : normalizedModel.startsWith("kimi-k3")
+            ? 1_000_000
+            : 128_000,
       maxOutputTokens: 16_384,
       promptCache: "unknown",
       toolCalling: "supported",

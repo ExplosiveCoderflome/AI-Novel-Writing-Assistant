@@ -92,6 +92,7 @@ export interface StructuredChapterListGenerationRequest {
 export interface BasicTabProps {
   novelId: string;
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   genreOptions: Array<{ id: string; label: string; path: string }>;
   storyModeOptions: Array<{
     id: string;

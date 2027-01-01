@@ -66,16 +66,49 @@ function buildPayoffDirective(
   }
 
   const targetStart = payoff.targetStartChapterOrder;
-  const operation: ChapterPayoffDirective["operation"] = payoff.currentStatus === "setup"
-    ? (typeof targetStart === "number" && targetStart <= chapterOrder ? "touch" : "seed")
-    : payoff.currentStatus === "hinted"
-      ? "touch"
-      : payoff.currentStatus === "pending_payoff" || payoff.currentStatus === "overdue"
-        ? "pressure"
+  const targetEnd = payoff.targetEndChapterOrder;
+  const hasStart = typeof targetStart === "number";
+  const hasEnd = typeof targetEnd === "number";
+  const inPayoffWindow = chapterOrder > 0 && (
+    (hasStart && hasEnd && chapterOrder >= targetStart && chapterOrder <= targetEnd)
+    || (!hasStart && hasEnd && chapterOrder === targetEnd)
+  );
+  const approachingPayoffWindow = chapterOrder > 0 && !inPayoffWindow && (
+    (hasStart && chapterOrder === targetStart - 1)
+    || (!hasStart && hasEnd && chapterOrder === targetEnd - 1)
+  );
+
+  let operation: ChapterPayoffDirective["operation"];
+  if (payoff.currentStatus === "overdue") {
+    operation = "pressure";
+  } else if (payoff.currentStatus === "pending_payoff") {
+    operation = inPayoffWindow
+      ? "payoff"
+      : approachingPayoffWindow
+        ? "partial_reveal"
+        : "pressure";
+  } else if (payoff.currentStatus === "hinted") {
+    operation = inPayoffWindow
+      ? "payoff"
+      : approachingPayoffWindow
+        ? "partial_reveal"
         : "touch";
+  } else if (payoff.currentStatus === "setup") {
+    operation = hasStart && chapterOrder >= targetStart ? "touch" : "seed";
+  } else {
+    operation = "touch";
+  }
+
+  const fallbackReason = payoff.currentStatus === "overdue"
+    ? "该伏笔已超过原定兑现窗口，本章需持续施压并推动尽快兑现。"
+    : operation === "payoff"
+      ? "该伏笔已进入兑现窗口，本章应推动正面揭晓或实质兑现。"
+      : operation === "partial_reveal"
+        ? "该伏笔临近兑现窗口，本章宜释放局部线索或半揭晓信息。"
+        : "按当前章节窗口轻触该伏笔，不提前兑现。";
   const reason = payoff.statusReason?.trim()
     || payoff.summary?.trim()
-    || "按当前章节窗口轻触该伏笔，不提前兑现。";
+    || fallbackReason;
   return {
     title: payoff.title,
     ledgerKey: payoff.ledgerKey,
@@ -85,16 +118,56 @@ function buildPayoffDirective(
   };
 }
 
+function isPayoffEligibleForActiveDirectives(
+  payoff: CanonicalPayoffState,
+  chapterOrder: number,
+): boolean {
+  if (payoff.currentStatus === "overdue" || payoff.currentStatus === "setup") {
+    return true;
+  }
+  if (chapterOrder > 0 && payoff.currentStatus === "pending_payoff") {
+    if (
+      typeof payoff.targetStartChapterOrder === "number"
+      && chapterOrder < payoff.targetStartChapterOrder - 1
+    ) {
+      return false;
+    }
+    if (
+      payoff.targetStartChapterOrder == null
+      && typeof payoff.targetEndChapterOrder === "number"
+      && chapterOrder < payoff.targetEndChapterOrder - 1
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function buildChapterPayoffDirectives(
   snapshot: Awaited<ReturnType<typeof canonicalStateService.getSnapshot>>,
   protectedSecrets: string[],
 ): ChapterPayoffDirective[] {
   const chapterOrder = snapshot.narrative.currentChapterOrder ?? 0;
-  return takeTop([
+  const seen = new Set<string>();
+  const deduped: CanonicalPayoffState[] = [];
+  for (const payoff of [
     ...snapshot.narrative.overduePayoffs,
     ...snapshot.narrative.urgentPayoffs,
     ...snapshot.narrative.pendingPayoffs,
-  ], 5).map((payoff) => buildPayoffDirective(payoff, chapterOrder, protectedSecrets));
+  ]) {
+    if (!isPayoffEligibleForActiveDirectives(payoff, chapterOrder)) {
+      continue;
+    }
+    const key = normalizeForBoundaryMatch(payoff.ledgerKey) || normalizeForBoundaryMatch(payoff.title);
+    if (key && seen.has(key)) {
+      continue;
+    }
+    if (key) {
+      seen.add(key);
+    }
+    deduped.push(payoff);
+  }
+  return takeTop(deduped, 5).map((payoff) => buildPayoffDirective(payoff, chapterOrder, protectedSecrets));
 }
 
 function buildChapterStateGoal(

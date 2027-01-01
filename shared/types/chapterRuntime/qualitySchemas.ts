@@ -60,7 +60,7 @@ export const chapterAcceptanceRepairabilitySchema = z.enum([
 export const chapterAcceptanceAssetSyncRecommendationSchema = z.object({
   priority: z.enum(["normal", "high"]),
   reason: z.string(),
-  requiresFullPayoffReconcile: z.boolean(),
+  requiresFullPayoffReconcile: z.boolean().optional(),
 });
 
 export const runtimeAuditReportSchema = z.object({

@@ -1,5 +1,6 @@
 import {
   isLikelyAnthropicBaseUrl,
+  isOpenAiOnlyOfficialBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -94,7 +95,11 @@ export async function resolveEffectiveModelRoutePreflight(
   ) {
     providerDefaultProtocol = "anthropic";
   }
-  const effectiveProtocol = resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
+  const requestedProtocol = resolveEffectiveProtocol(input.requestProtocol, providerDefaultProtocol);
+  const effectiveProtocol: ProviderRequestProtocol =
+    requestedProtocol === "anthropic" && isOpenAiOnlyOfficialBaseUrl(input.provider, effectiveBaseUrl)
+      ? "openai_compatible"
+      : requestedProtocol;
 
   const [capability, useProviderDefaultSetting] = await Promise.all([
     loadCapability(

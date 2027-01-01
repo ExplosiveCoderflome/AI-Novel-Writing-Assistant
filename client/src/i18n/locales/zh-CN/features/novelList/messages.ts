@@ -1,7 +1,7 @@
 export default {
   "resourceNotAssessed": "未评估",
   "matchingBooks": "符合条件",
-  "searchLimit": "搜索词最多 120 个字符。",
+  "searchLimit": "已达 120 字上限（120/120）",
   "allModes": "全部类型",
   "cancelDelete": "取消",
   "deleteWarning": "删除后无法恢复。",
@@ -97,6 +97,7 @@ export default {
   "clearShelfFilters": "清除筛选",
   "draftDownloadStarted": "已开始下载正文备份。",
   "draftDownloadFailed": "下载正文备份失败，请重试。",
+  "exportFormatHint": "TXT 与分章 ZIP 导出纯正文稿件；Markdown 与 JSON 包含完整项目设定与已保存正文。",
   "sampleNovelBadge": "示例",
   "moreCreateWays": "更多开书方式",
   "allStatuses": "全部状态",

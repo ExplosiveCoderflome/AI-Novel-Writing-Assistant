@@ -34,6 +34,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
     phase() {}, observe: callback => callback(), delta() {}, reasoning() {}, usage() {}, complete() {}, fail() {},
   };
   const runner = loadRuntimeSource("../../../prompting/core/promptRunner.ts", {
+    "../../platform/llm/execution/WritingModelScope": { requestWritingModel: () => undefined },
     "@ai-novel/shared/types/llmLive": { LLM_LIVE_SYSTEM_MESSAGES: {
       receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
     } },
@@ -270,6 +271,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
     const secondaryCardUsage = { promptTokens: 10, completionTokens: 2, totalTokens: 12 };
 
     const runner = loadRuntimeSource("../../../prompting/core/promptRunner.ts", {
+      "../../platform/llm/execution/WritingModelScope": { requestWritingModel: () => undefined },
       "@ai-novel/shared/types/llmLive": { LLM_LIVE_SYSTEM_MESSAGES: {
         receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
       } },

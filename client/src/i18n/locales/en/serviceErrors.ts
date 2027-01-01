@@ -35,6 +35,9 @@ export default {
   "connectionTestFailed": "The model connection test failed.",
   "connectivityResponsesOnAnthropicUrl": "This API endpoint looks like an Anthropic-compatible path and does not support the Responses API (/v1/responses). Switch the request protocol to \"Anthropic-compatible (/v1/messages)\".",
   "connectivityResponsesUnsupported": "This API endpoint does not appear to support the Responses API (/v1/responses). Switch the request protocol back to \"OpenAI-compatible (Chat Completions)\", or check that the base URL ends with /v1.",
+  "connectivityAnthropicUnsupported": "This channel does not support the Anthropic protocol (/v1/messages). Switch the request protocol to \"OpenAI-compatible (Chat Completions)\", or verify whether the provider offers a dedicated Anthropic endpoint.",
+  "connectivityModelNotFound": "The selected model \"{{model}}\" does not exist or has been retired for this API key. Click \"Refresh models\" to fetch currently available models and test again.",
+  "connectivityModelNotFoundGeneric": "The selected model does not exist or has been retired for this API key. Click \"Refresh models\" to fetch currently available models and test again.",
   "connectivityReasoningEffortUnsupported": "This model or gateway does not support the reasoning effort parameter ({{effort}}). Choose another tier or set reasoning effort to \"Follow provider default\".",
   "invalidBudget": "The budget for this chapter is invalid.",
   "outlineSaveFailed": "Check the outline and try saving again.",
@@ -1071,5 +1074,9 @@ export default {
   "readerBranchDraftUnavailable": "This experimental branch has no draft prose to read. Read the main manuscript instead.",
   "carryoverInvalidAdaptationPlan": "The adaptation plan needs hooks, conflict loops, payoff pacing, a conversion plan and directions for chapters 1–3. Please regenerate it.",
   "carryoverInvalidContinuationPlan": "The continuation plan needs final character states, unresolved threads and directions for chapters 1–3. Please regenerate it.",
-  "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it."
+  "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it.",
+  "novelTitleRequired": "Title cannot be empty.",
+  "novelTitleTooLong": "Use up to {{max}} characters for the novel title.",
+  "invalidResourcePath": "Invalid resource path.",
+  "invalidExportJobId": "Invalid export job identifier."
 } as const;

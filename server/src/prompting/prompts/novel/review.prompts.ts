@@ -35,6 +35,7 @@ export interface ChapterRepairPromptInput {
   ragContext: string;
   modeHint?: string;
   endingHookPreference?: string | null;
+  promptConstraintMode?: import("@ai-novel/shared/types/novel").PromptConstraintMode;
 }
 
 export const chapterSummaryPrompt: PromptAsset<
@@ -216,8 +217,9 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       input.endingHookPreference,
       context.slots?.text("writer.endingHookPreference"),
     );
-    const relaxedPacing = isCommercialPacingRelaxedProfile();
-    const unifiedTiering = isUnifiedTieredConstraintProfile();
+    const isFreeMode = input.promptConstraintMode === "free";
+    const relaxedPacing = isFreeMode || isCommercialPacingRelaxedProfile();
+    const unifiedTiering = isFreeMode || isUnifiedTieredConstraintProfile();
     return [
     new SystemMessage([
       "你是资深网络小说修文编辑。",
@@ -255,7 +257,7 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "1. 保持与原章相近的叙述视角、语言风格与人物说话方式。",
       "2. 不要把修文写成另一种风格的新章。",
       "3. 控制 AI 味、总结味和说明味，优先用具体动作、对话、细节与局面变化完成修复。",
-      ...CHAPTER_PROSE_QUALITY_RULES,
+      ...(isFreeMode ? CHAPTER_PROSE_QUALITY_RULES.slice(2) : CHAPTER_PROSE_QUALITY_RULES),
       "",
       "【禁止事项】",
       "禁止加入问题清单未要求的大幅扩写。",

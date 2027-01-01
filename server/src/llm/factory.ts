@@ -1,12 +1,14 @@
 import { AppError } from "../middleware/errorHandler";
+import { requestWritingModel } from "../platform/llm/execution/WritingModelScope";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
-import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
+import {createDemoAiDisabledError, isDemoSandbox} from "../platform/deployment/demo/config";
 import { invalidateCapabilityCache, isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import {
   DEFAULT_MODEL_OUTPUT_TOKENS,
   isLikelyAnthropicBaseUrl,
+  isOpenAiOnlyOfficialBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -30,6 +32,7 @@ import {
 import { resolveModelTemperature } from "./capabilities";
 import { createAnthropicLLM } from "./anthropicClient";
 import { resolveOpenAICompatibleRequestHeaders } from "./authHeaders";
+import { getActiveEnforcedSilentTimeoutMs, shouldDisableDefaultTransportTimeouts } from "./invokeTimeout";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
@@ -366,9 +369,17 @@ export async function resolveLLMClientOptions(
   provider?: LLMProvider,
   rawOptions: LLMOptions = {},
 ): Promise<ResolvedLLMClientOptions> {
-  const demo = isDemoSandbox() ? demoModelConnection() : null;
-  const options: LLMOptions = { ...rawOptions, ...demo };
-  if (demo) provider = demo.provider;
+  if (isDemoSandbox()) {
+    throw createDemoAiDisabledError();
+  }
+  const options: LLMOptions = { ...rawOptions };
+  if (options.taskType && !options.apiKey) {
+    const selected = requestWritingModel({ provider, model: options.model, baseURL: options.baseURL });
+    if (selected) {
+      provider = selected.provider;
+      options.model = selected.model;
+    }
+  }
   let resolvedProvider = provider ?? options.fallbackProvider ?? "deepseek";
   let resolvedModel = normalizeOptionalText(options.model);
   let resolvedTemperature: number | undefined = options.temperature;
@@ -426,7 +437,7 @@ export async function resolveLLMClientOptions(
     }
   }
 
-  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
+  const dbSecret = await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
   const providerName = isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
@@ -455,15 +466,12 @@ export async function resolveLLMClientOptions(
     throw new AppError(`未配置 ${providerName} 的 API URL，请到「模型与厂商」补充配置。`, 400, { uiMessage: { key: "errors:providerUrlMissing", params: { provider: providerName } } });
   }
   const authMode = normalizeProviderAuthMode(options.authMode ?? dbSecret?.authMode);
-  let capabilityBaseURL = baseURL;
-  if (demo) {
-    try { capabilityBaseURL = demoPublicModelProfile().baseURL; } catch { capabilityBaseURL = baseURL; }
-  }
-  const capabilityProvider = demo ? resolveDemoCapabilityProvider(capabilityBaseURL, resolvedProvider) : resolvedProvider;
+  const capabilityBaseURL = baseURL;
+  const capabilityProvider = resolvedProvider;
 
   const explicitBaseUrlOverride = Boolean(options.baseURL && options.baseURL.trim() !== dbSecret?.baseURL?.trim());
   let providerDefaultProtocol: ProviderRequestProtocol = dbSecret?.requestProtocol
-    ?? (demo ? "openai_compatible" : await getProviderRequestProtocol(resolvedProvider, baseURL));
+    ?? await getProviderRequestProtocol(resolvedProvider, baseURL);
   if (
     explicitBaseUrlOverride
     && isLikelyAnthropicBaseUrl(baseURL)
@@ -471,7 +479,7 @@ export async function resolveLLMClientOptions(
   ) {
     providerDefaultProtocol = "anthropic";
   }
-  const requestProtocol: ProviderRequestProtocol =
+  const requestedProtocol: ProviderRequestProtocol =
     options.requestProtocol === "anthropic"
       ? "anthropic"
       : options.requestProtocol === "openai_responses"
@@ -479,6 +487,10 @@ export async function resolveLLMClientOptions(
         : options.requestProtocol === "openai_compatible"
           ? "openai_compatible"
           : providerDefaultProtocol;
+  const requestProtocol: ProviderRequestProtocol =
+    requestedProtocol === "anthropic" && isOpenAiOnlyOfficialBaseUrl(resolvedProvider, baseURL)
+      ? "openai_compatible"
+      : requestedProtocol;
 
   const capability = await loadCapability(
     { provider: capabilityProvider, model, baseURL: capabilityBaseURL, requestProtocol },
@@ -503,7 +515,7 @@ export async function resolveLLMClientOptions(
     ? normalizeOptionalReasoningEffort(options.reasoningEffort)
     : routeReasoningEffort;
   const requestedReasoningEnabled = options.reasoningEnabled
-    ?? (explicitEffortOverride != null ? true : (demo ? false : (dbSecret?.reasoningEnabled ?? true)));
+    ?? (explicitEffortOverride != null ? true : (dbSecret?.reasoningEnabled ?? true));
   const requestedReasoningEffort: ReasoningEffort | null = options.reasoningEffort !== undefined
     ? normalizeOptionalReasoningEffort(options.reasoningEffort)
     : routeReasoningEffort ?? normalizeOptionalReasoningEffort(dbSecret?.reasoningEffort);
@@ -518,7 +530,7 @@ export async function resolveLLMClientOptions(
     && explicitEffortOverride == null;
   const reasoningEnabled = !shouldForceDisableReasoning && !defaultStructuredThinkingOff && requestedReasoningEnabled;
   const frozenMaxTokens = resolveScopedTaskOutputTokens(resolvedProvider, model, resolvedModelRoute ?? options.taskType, undefined);
-  const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({ demo: Boolean(demo), requestProtocol, frozenMaxTokens });
+  const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({ demo: false, requestProtocol, frozenMaxTokens });
   const outputBudget = computeEffectiveOutputBudget({
     requestedMaxTokens: options.maxTokens ?? null,
     routeMaxTokens: routeMaxTokens ?? null,
@@ -605,7 +617,9 @@ export function buildOpenAICompatibleDefaultHeaders(
 }
 
 export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions): ChatOpenAI {
-  if (isDemoSandbox()) resolved = {...resolved, ...demoModelConnection()};
+  if (isDemoSandbox()) {
+    throw createDemoAiDisabledError();
+  }
   assertLlmExecutionConfiguration(resolved);
   const llm = resolved.requestProtocol === "anthropic"
     ? createAnthropicLLM({
@@ -642,6 +656,9 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
             authMode: resolved.authMode,
             apiKey: resolved.apiKey,
           }),
+          ...(init?.signal && shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs())
+            ? { disableDefaultTimeouts: true }
+            : {}),
         }),
         defaultHeaders: buildOpenAICompatibleDefaultHeaders(resolved.authMode, resolved.apiKey),
       },

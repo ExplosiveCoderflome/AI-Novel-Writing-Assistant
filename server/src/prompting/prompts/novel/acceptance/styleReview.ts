@@ -85,23 +85,22 @@ export function validateAcceptanceStyleReview(
 
 /** A failed style citation cannot authorize a rewrite or erase the independent story review. */
 export function recoverAcceptanceStyleReview(output: ChapterAcceptanceAssessmentOutput, input: ChapterAcceptancePromptInput) {
-  validateRepairReview(output, input);
-  validateContinuityReview(output, input);
+  const repaired = validateContinuityReview(validateRepairReview(output, input), input);
   try {
-    return validateAcceptanceStyleReview(output, input);
+    return validateAcceptanceStyleReview(repaired, input);
   } catch (error) {
     if (!(error instanceof ChapterStyleReviewValidationError)) throw error;
     return {
-      ...output,
+      ...repaired,
       styleReview: null,
       styleReviewFailure: {code: error.code, message: error.message},
-      blockingIssues: [...output.blockingIssues.filter(issue => issue.category !== "voice"), {
+      blockingIssues: [...repaired.blockingIssues.filter(issue => issue.category !== "voice"), {
         category: "mode_fit" as const, severity: "medium" as const, code: "style_review_unavailable",
         evidence: error.message, fixSuggestion: "正文已保留，请从章节页面重新检查写法。",
       }],
-      repairDirectives: output.repairDirectives.filter(directive => directive.target !== "voice"),
-      status: output.status === "accepted" ? "continue_with_risk" as const : output.status,
-      riskTags: [...new Set([...output.riskTags, "style_review_unavailable", `style_review_${error.code}`])],
+      repairDirectives: repaired.repairDirectives.filter(directive => directive.target !== "voice"),
+      status: repaired.status === "accepted" ? "continue_with_risk" as const : repaired.status,
+      riskTags: [...new Set([...repaired.riskTags, "style_review_unavailable", `style_review_${error.code}`])],
     };
   }
 }

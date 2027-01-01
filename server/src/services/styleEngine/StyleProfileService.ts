@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   StyleExtractionDraft,
@@ -630,8 +631,7 @@ export class StyleProfileService {
       asset: styleProfileFromBookAnalysisPrompt,
       promptInput: { ...promptInput, compactRetry },
       options: {
-        provider: llmInput.provider ?? "deepseek",
-        model: llmInput.model,
+        ...writingTargetOrDefault(llmInput),
         temperature: compactRetry ? Math.min(temperature, 0.25) : temperature,
         timeoutMs: llmInput.timeoutMs,
         signal: llmInput.signal,
@@ -671,8 +671,7 @@ export class StyleProfileService {
       asset: styleProfileFromBriefPrompt,
       promptInput,
       options: {
-        provider: llmInput.provider ?? "deepseek",
-        model: llmInput.model,
+        ...writingTargetOrDefault(llmInput),
         temperature: llmInput.temperature ?? 0.6,
         timeoutMs: llmInput.timeoutMs,
         signal: llmInput.signal,
@@ -692,8 +691,7 @@ export class StyleProfileService {
     logStyleExtractionRuntimeEvent("extract_start", {
       name: input.name,
       category: input.category ?? null,
-      provider: input.provider ?? "deepseek",
-      model: input.model ?? null,
+      ...writingTargetOrDefault(input),
       temperature: input.temperature ?? 0.5,
       maxTokens: STYLE_EXTRACTION_MAX_TOKENS,
       timeoutMs: input.timeoutMs ?? null,
@@ -708,8 +706,7 @@ export class StyleProfileService {
         sourceText: input.sourceText,
       },
       options: {
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.5,
         maxTokens: STYLE_EXTRACTION_MAX_TOKENS,
         timeoutMs: input.timeoutMs,
@@ -742,8 +739,7 @@ export class StyleProfileService {
         retryForFeatures: true,
       },
       options: {
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.5,
         maxTokens: STYLE_EXTRACTION_MAX_TOKENS,
         timeoutMs: input.timeoutMs,
@@ -910,8 +906,7 @@ export class StyleProfileService {
         styleDigest: buildStyleMetadataDigest(input.coreDraft),
       },
       options: {
-        provider: input.llmInput.provider ?? "deepseek",
-        model: input.llmInput.model,
+        ...writingTargetOrDefault(input.llmInput),
         temperature: 0.2,
         maxTokens: STYLE_METADATA_MAX_TOKENS,
         timeoutMs: input.llmInput.timeoutMs,
@@ -943,8 +938,7 @@ export class StyleProfileService {
         maxRuleCount: 4,
       },
       options: {
-        provider: input.llmInput.provider ?? "deepseek",
-        model: input.llmInput.model,
+        ...writingTargetOrDefault(input.llmInput),
         temperature: 0.2,
         maxTokens: STYLE_ANTI_AI_SELECTION_MAX_TOKENS,
         timeoutMs: input.llmInput.timeoutMs,

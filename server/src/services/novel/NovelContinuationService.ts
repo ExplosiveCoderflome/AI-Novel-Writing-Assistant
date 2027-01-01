@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import { BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS } from "@ai-novel/shared/types/bookAnalysis";
@@ -695,8 +696,7 @@ ${summaryBlock || "暂无"}`;
         },
         options: {
           novelId: input.novelId,
-          provider: input.provider ?? "deepseek",
-          model: input.model,
+          ...writingTargetOrDefault(input),
           temperature: input.temperature ?? 0.7,
           ...(input.signal ? { signal: input.signal } : {}),
         },

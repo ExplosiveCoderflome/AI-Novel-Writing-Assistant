@@ -1,5 +1,6 @@
 import { NOVEL_LIST_PAGE_LIMIT_DEFAULT, NOVEL_LIST_PAGE_LIMIT_MAX } from "@ai-novel/shared/types/pagination";
 import type { NovelExportFormat, NovelExportScope } from "@ai-novel/shared/types/novelExport";
+import type { NovelListWorkbenchSummary } from "@ai-novel/shared/types/novelListSummary";
 import type {
   Chapter,
   Character,
@@ -106,6 +107,7 @@ export interface NovelListResponse {
   limit: number;
   total: number;
   totalPages: number;
+  workbenchSummary?: NovelListWorkbenchSummary;
 }
 
 export interface NovelDetailResponse extends Novel, NovelWorkspaceEntry {

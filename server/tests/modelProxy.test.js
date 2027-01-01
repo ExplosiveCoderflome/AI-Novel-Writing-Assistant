@@ -252,3 +252,217 @@ test("strips authorization and x-api-key headers on cross-origin redirects while
     },
   ]);
 });
+
+test("modelFetch preserves undici default timeouts unless caller opts in with disableDefaultTimeouts and explicit init.signal", { timeout: 25_000 }, async (t) => {
+  const port = await listen(http.createServer((req, res) => {
+    if (req.url === "/slow-headers") {
+      // Exceed undici's ~1s fast-timer granularity so headersTimeout fires deterministically.
+      const timer = setTimeout(() => {
+        if (!res.destroyed) {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("headers-after-delay");
+        }
+      }, 1300);
+      req.on("close", () => clearTimeout(timer));
+      return;
+    }
+    if (req.url === "/slow-body") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.flushHeaders();
+      const timer = setTimeout(() => {
+        if (!res.destroyed) {
+          res.end("data: body-after-delay\n\n");
+        }
+      }, 1300);
+      req.on("close", () => clearTimeout(timer));
+      return;
+    }
+    if (req.url === "/redirect-slow") {
+      res.writeHead(307, { location: "/slow-headers" });
+      res.end();
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  }), t);
+
+  const isHeadersTimeout = (error) =>
+    error?.cause?.code === "UND_ERR_HEADERS_TIMEOUT" || error?.code === "UND_ERR_HEADERS_TIMEOUT";
+  const isBodyTimeout = (error) =>
+    error?.cause?.code === "UND_ERR_BODY_TIMEOUT" || error?.code === "UND_ERR_BODY_TIMEOUT";
+
+  const modelFetch = createModelFetch(async () => "", {
+    defaultHeadersTimeoutMs: 100,
+    defaultBodyTimeoutMs: 100,
+  });
+
+  // 1. Without AbortSignal, undici headersTimeout / bodyTimeout enforce the configured limits.
+  await assert.rejects(() => modelFetch(`http://127.0.0.1:${port}/slow-headers`), isHeadersTimeout);
+  await assert.rejects(async () => {
+    const res = await modelFetch(`http://127.0.0.1:${port}/slow-body`);
+    return res.text();
+  }, isBodyTimeout);
+
+  // 2. With a plain AbortSignal (no opt-in, e.g. EmbeddingService whose timer clears after headers),
+  // undici headersTimeout / bodyTimeout MUST still fire.
+  const plainHeadersAc = new AbortController();
+  await assert.rejects(
+    () => modelFetch(`http://127.0.0.1:${port}/slow-headers`, { signal: plainHeadersAc.signal }),
+    isHeadersTimeout,
+  );
+  const plainBodyAc = new AbortController();
+  await assert.rejects(async () => {
+    const res = await modelFetch(`http://127.0.0.1:${port}/slow-body`, { signal: plainBodyAc.signal });
+    return res.text();
+  }, isBodyTimeout);
+
+  // 3. A Request object always carries a non-null request.signal per Fetch spec; it MUST NOT bypass timeouts.
+  await assert.rejects(() => modelFetch(new Request(`http://127.0.0.1:${port}/slow-headers`)), isHeadersTimeout);
+  await assert.rejects(async () => {
+    const res = await modelFetch(new Request(`http://127.0.0.1:${port}/slow-body`));
+    return res.text();
+  }, isBodyTimeout);
+
+  // 4. disableDefaultTimeouts without an explicit init.signal (even on a Request object) MUST NOT bypass timeouts.
+  await assert.rejects(
+    () => modelFetch(`http://127.0.0.1:${port}/slow-headers`, { disableDefaultTimeouts: true }),
+    isHeadersTimeout,
+  );
+  await assert.rejects(
+    () => modelFetch(new Request(`http://127.0.0.1:${port}/slow-headers`), { disableDefaultTimeouts: true }),
+    isHeadersTimeout,
+  );
+  await assert.rejects(async () => {
+    const res = await modelFetch(new Request(`http://127.0.0.1:${port}/slow-body`), { disableDefaultTimeouts: true });
+    return res.text();
+  }, isBodyTimeout);
+
+  // 5. Explicit opt-in WITH init.signal bypasses default timers for headers, body and redirects.
+  const okHeadersAc = new AbortController();
+  const headersRes = await modelFetch(`http://127.0.0.1:${port}/slow-headers`, {
+    signal: okHeadersAc.signal,
+    disableDefaultTimeouts: true,
+  });
+  assert.equal(await headersRes.text(), "headers-after-delay");
+
+  const okBodyAc = new AbortController();
+  const bodyRes = await modelFetch(`http://127.0.0.1:${port}/slow-body`, {
+    signal: okBodyAc.signal,
+    disableDefaultTimeouts: true,
+  });
+  assert.equal(await bodyRes.text(), "data: body-after-delay\n\n");
+
+  const okRedirectAc = new AbortController();
+  const redirectRes = await modelFetch(`http://127.0.0.1:${port}/redirect-slow`, {
+    signal: okRedirectAc.signal,
+    disableDefaultTimeouts: true,
+  });
+  assert.equal(await redirectRes.text(), "headers-after-delay");
+
+  // 6. Aborting via AbortSignal still cancels immediately when opt-in is enabled.
+  const abortAc = new AbortController();
+  const abortTimer = setTimeout(() => abortAc.abort(new Error("caller-aborted")), 40);
+  t.after(() => clearTimeout(abortTimer));
+  await assert.rejects(
+    () => modelFetch(`http://127.0.0.1:${port}/slow-headers`, {
+      signal: abortAc.signal,
+      disableDefaultTimeouts: true,
+    }),
+    (error) => error?.message === "caller-aborted" || error?.name === "AbortError",
+  );
+
+  // 7. Proxy path respects the exact same opt-in rule.
+  const httpProxy = http.createServer();
+  httpProxy.on("connect", (_req, socket) => {
+    forward(socket, port, () => socket.write("HTTP/1.1 200 Connection Established\r\n\r\n"));
+  });
+  const proxyPort = await listen(httpProxy, t);
+  const proxiedFetch = createModelFetch(async () => `http://127.0.0.1:${proxyPort}`, {
+    defaultHeadersTimeoutMs: 100,
+    defaultBodyTimeoutMs: 100,
+  });
+  const proxyPlainAc = new AbortController();
+  await assert.rejects(
+    () => proxiedFetch(`http://models.example.test:${port}/slow-headers`, { signal: proxyPlainAc.signal }),
+    isHeadersTimeout,
+  );
+  const proxyOptInAc = new AbortController();
+  const proxiedRes = await proxiedFetch(`http://models.example.test:${port}/slow-headers`, {
+    signal: proxyOptInAc.signal,
+    disableDefaultTimeouts: true,
+  });
+  assert.equal(await proxiedRes.text(), "headers-after-delay");
+});
+
+test("OpenAI-compatible factory only sets disableDefaultTimeouts when active enforced silent timeout exceeds 300s", async (t) => {
+  const { HumanMessage } = require("@langchain/core/messages");
+  const modelProxy = require("../dist/services/settings/modelProxy");
+  const { createLLMFromResolvedOptions } = require("../dist/llm/factory");
+  const { runWithEnforcedTimeout } = require("../dist/llm/invokeTimeout");
+
+  const calls = [];
+  t.mock.method(modelProxy, "modelFetch", async (_url, init) => {
+    calls.push({
+      disableDefaultTimeouts: init?.disableDefaultTimeouts,
+      hasSignal: init?.signal != null,
+    });
+    return new Response(
+      'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+  });
+
+  const llm = createLLMFromResolvedOptions({
+    provider: "custom",
+    providerName: "Custom",
+    model: "test-model",
+    temperature: 0,
+    apiKey: "test-key",
+    baseURL: "https://example.invalid/v1",
+    authMode: "bearer",
+    maxTokens: 128,
+    concurrencyLimit: 0,
+    requestIntervalMs: 0,
+    reasoningEnabled: false,
+    reasoningEffort: null,
+    includeRawResponse: false,
+    requestProtocol: "openai_compatible",
+    executionMode: "plain",
+    reasoningForcedOff: false,
+  });
+
+  // 1. Direct stream without outer enforced timeout guard -> must keep default undici timeouts.
+  for await (const _chunk of await llm.stream([new HumanMessage("hi")])) {
+    // drain
+  }
+
+  // 2. Outer guard with idle timeout <= 300s (90s) -> must keep default undici timeouts.
+  await runWithEnforcedTimeout({
+    label: "default-idle",
+    timeoutMs: 900_000,
+    idleTimeoutMs: 90_000,
+    run: async (signal) => {
+      for await (const _chunk of await llm.stream([new HumanMessage("hi")], { signal })) {
+        // drain
+      }
+    },
+  });
+
+  // 3. Outer guard with idle timeout > 300s (480s / 900s, Market Radar) -> opts in with signal.
+  await runWithEnforcedTimeout({
+    label: "market-radar-idle",
+    timeoutMs: 900_000,
+    idleTimeoutMs: 480_000,
+    run: async (signal) => {
+      for await (const _chunk of await llm.stream([new HumanMessage("hi")], { signal })) {
+        // drain
+      }
+    },
+  });
+
+  assert.deepEqual(calls, [
+    { disableDefaultTimeouts: undefined, hasSignal: true },
+    { disableDefaultTimeouts: undefined, hasSignal: true },
+    { disableDefaultTimeouts: true, hasSignal: true },
+  ]);
+});

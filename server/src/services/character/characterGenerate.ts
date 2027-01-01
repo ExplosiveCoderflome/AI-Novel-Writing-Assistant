@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
 import { prisma } from "../../db/prisma";
@@ -371,8 +372,7 @@ export async function generateBaseCharacterFromAI(input: CharacterGenerateInput)
     bookAnalysisIds: input.bookAnalysisIds,
   });
 
-  const provider = input.provider ?? "deepseek";
-  const model = input.model;
+  const { provider, model } = writingTargetOrDefault(input);
   const temperature = 0.6;
 
   const constraintsText = buildConstraintsText(constraints);

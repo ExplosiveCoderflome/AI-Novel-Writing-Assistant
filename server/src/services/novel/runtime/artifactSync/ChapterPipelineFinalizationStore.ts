@@ -13,8 +13,21 @@ const resultSchema = z.object({
   issues: z.array(z.object({severity: z.enum(["low", "medium", "high", "critical"]), category: z.string(), evidence: z.string(), fixSuggestion: z.string()})),
   runtimePackage: z.custom<ChapterRuntimePackage>(value => !!value && typeof value === "object" && "audit" in value && "context" in value).nullable(),
   retryCountUsed: z.number().int().nonnegative(),
-  reviewRetries: chapterReviewRetryPolicySchema.extend({used: z.number().int().nonnegative(), exhausted: z.boolean()})
-    .refine(state => state.used <= state.maxRetries, "检查重试记录超过保存的次数上限。").optional(),
+  reviewRetries: chapterReviewRetryPolicySchema.extend({
+    used: z.number().int().nonnegative(),
+    usedByScope: z.object({
+      initial: z.number().int().nonnegative(),
+      candidate: z.number().int().nonnegative(),
+    }).optional(),
+    exhausted: z.boolean(),
+  }).refine(state => {
+    if (state.usedByScope) {
+      return state.usedByScope.initial <= state.maxRetries
+        && state.usedByScope.candidate <= state.maxRetries
+        && state.used === state.usedByScope.initial + state.usedByScope.candidate;
+    }
+    return state.used <= state.maxRetries;
+  }, "检查重试记录超过保存的次数上限。").optional(),
 }).passthrough();
 const receiptSchema = z.object({schemaVersion: z.literal(1), result: resultSchema});
 

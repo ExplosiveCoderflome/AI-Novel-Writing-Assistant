@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { CreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { WorldLayerKey } from "@ai-novel/shared/types/world";
@@ -195,8 +196,7 @@ export async function generateWorldPropertyOptions(
         forbiddenElements: input.forbiddenElements,
       },
       options: {
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: retryStrict ? 0.25 : 0.4,
         timeoutMs,
       },

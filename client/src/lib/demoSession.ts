@@ -42,9 +42,6 @@ export function setDemoVisitorNamespace(id: string) {
       if (response.status === 409) void response.clone().json().then(data => {
         if (data.code === "DEMO_SESSION_CHANGED") window.location.reload();
       }).catch(() => {});
-      if (response.status === 412) void response.clone().json().then(data => {
-        if (data.code === "DEMO_MODEL_REQUIRED") window.dispatchEvent(new Event("ai-novel:demo-model-required"));
-      }).catch(() => {});
       return response;
     });
   };

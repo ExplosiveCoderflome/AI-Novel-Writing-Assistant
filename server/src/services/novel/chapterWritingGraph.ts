@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import type {
   ChapterRuntimePackage,
@@ -21,13 +22,20 @@ import { NovelContinuationService } from "./NovelContinuationService";
 import { assertChapterContentNotEmpty } from "./runtime/chapterEmptyContentError";
 import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
-import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import {
+  normalizeWritingLanguage,
+  type PromptConstraintMode,
+} from "@ai-novel/shared/types/novel";
+
+function resolvePromptConstraintMode(value?: PromptConstraintMode | null): PromptConstraintMode {
+  return value === "free" ? "free" : "strict";
+}
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
 import { buildContinuationBudget, continuationAfterOverlap, draftTail } from "./runtime/writing";
 
-async function loadWritingPlatformBlock(novelId: string) {
+async function loadWritingPlatformBlock(novelId: string, promptConstraintMode: PromptConstraintMode = "strict") {
   const [novel, directives] = await Promise.all([
     prisma.novel.findUnique({
       where: { id: novelId },
@@ -35,6 +43,16 @@ async function loadWritingPlatformBlock(novelId: string) {
     }),
     readBookSteeringDirectives(novelId),
   ]);
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
+    directives,
+    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
+  );
+  if (promptConstraintMode === "free") {
+    if (!steeringBlock) {
+      return null;
+    }
+    return createContextBlock({ id: "writing_platform", group: "writing_platform", priority: 105, required: true, content: steeringBlock });
+  }
   let content = "沿用通用中文商业网文写法，保持情节推进、人物主动、因果清晰和章节回报。";
   if (novel?.writingPlatformSnapshotJson) {
     try {
@@ -42,10 +60,6 @@ async function loadWritingPlatformBlock(novelId: string) {
       content = `${snapshot.label}（配置版本 ${snapshot.profileVersion}）：${snapshot.guidance.drafting}`;
     } catch { /* 旧数据继续使用通用合同。 */ }
   }
-  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
-    directives,
-    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
-  );
   if (steeringBlock) {
     content = `${content}\n\n${steeringBlock}`;
   }
@@ -288,16 +302,40 @@ export class ChapterWritingGraph {
       return input.content;
     }
 
+    const promptConstraintMode = resolvePromptConstraintMode(
+      writeContext.promptConstraintMode ?? input.contextPackage.promptConstraintMode,
+    );
     const currentLength = countChapterCharacters(input.content);
-    const continuationBudget = buildContinuationBudget(currentLength, lengthGoal);
+    // In free mode, avoid force-extending naturally completed chapters with filler,
+    // while preventing severe under-length chapters (< 75% of target) and extending into ~90% of target.
+    const effectiveLengthGoal = promptConstraintMode === "free"
+      ? (() => {
+          const freeMinWordCount = Math.min(
+            lengthGoal.minWordCount,
+            Math.max(400, Math.floor(lengthGoal.targetWordCount * 0.75)),
+          );
+          const freeTargetWordCount = Math.max(
+            freeMinWordCount,
+            Math.floor(lengthGoal.targetWordCount * 0.9),
+          );
+          const freeMaxWordCount = Math.max(freeTargetWordCount, lengthGoal.targetWordCount);
+          return {
+            targetWordCount: freeTargetWordCount,
+            minWordCount: freeMinWordCount,
+            maxWordCount: freeMaxWordCount,
+          };
+        })()
+      : lengthGoal;
+    const continuationBudget = buildContinuationBudget(currentLength, effectiveLengthGoal);
     if (!continuationBudget) {
       return input.content;
     }
+    const target = requestWritingModel(input.options) ?? input.options;
     const writerRoute = await resolveModel(chapterWriterPrompt.taskType, {
-      ...(input.options.provider != null ? { provider: input.options.provider } : {}),
-      ...(input.options.model != null ? { model: input.options.model } : {}),
+      ...(target.provider != null ? { provider: target.provider } : {}),
+      ...(target.model != null ? { model: target.model } : {}),
     });
-    const hasExplicitTarget = input.options.provider != null || input.options.model != null;
+    const hasExplicitTarget = target.provider != null || target.model != null;
     const effectiveRouteCap = writerRoute.routeMaxTokens
       ?? (hasExplicitTarget ? undefined : writerRoute.maxTokens);
     const boundedContinuationBudget = {
@@ -308,7 +346,11 @@ export class ChapterWritingGraph {
       ),
     };
 
-    const builtBlocks = [await loadWritingPlatformBlock(input.novelId), ...buildChapterWriterContextBlocks(writeContext)];
+    const platformBlock = await loadWritingPlatformBlock(input.novelId, promptConstraintMode);
+    const builtBlocks = [
+      ...(platformBlock ? [platformBlock] : []),
+      ...buildChapterWriterContextBlocks(writeContext),
+    ];
     const sanitized = sanitizeWriterContextBlocks([
       createContextBlock({
         id: "current_draft_excerpt",
@@ -349,6 +391,7 @@ export class ChapterWritingGraph {
         chapterOrder: input.chapter.order,
         chapterTitle: input.chapter.title,
         mode: "continue" as const,
+        promptConstraintMode,
         targetWordCount: lengthGoal.targetWordCount,
         minWordCount: lengthGoal.minWordCount,
         maxWordCount: lengthGoal.maxWordCount,
@@ -474,8 +517,15 @@ export class ChapterWritingGraph {
       throw new Error("Chapter runtime context is required before chapter generation.");
     }
     const contextPackage = input.contextPackage;
+    const promptConstraintMode = resolvePromptConstraintMode(
+      chapterWriteContext.promptConstraintMode ?? contextPackage.promptConstraintMode,
+    );
     const targetRange = resolveTargetWordRange(chapterWriteContext.chapterMission.targetWordCount);
-    const builtBlocks = [await loadWritingPlatformBlock(input.novelId), ...buildChapterWriterContextBlocks(chapterWriteContext)];
+    const platformBlock = await loadWritingPlatformBlock(input.novelId, promptConstraintMode);
+    const builtBlocks = [
+      ...(platformBlock ? [platformBlock] : []),
+      ...buildChapterWriterContextBlocks(chapterWriteContext),
+    ];
     const sanitized = sanitizeWriterContextBlocks(builtBlocks);
     if (sanitized.removedBlockIds.length > 0) {
       this.deps.logWarn("Writer context blocks removed by guard", {
@@ -505,6 +555,7 @@ export class ChapterWritingGraph {
         chapterOrder: input.chapter.order,
         chapterTitle: input.chapter.title,
         mode: "draft",
+        promptConstraintMode,
         targetWordCount: chapterWriteContext.chapterMission.targetWordCount ?? null,
         minWordCount: targetRange.minWordCount,
         maxWordCount: targetRange.maxWordCount,

@@ -71,7 +71,7 @@ export async function readNovelBookDirector(book: Book): Promise<BookDirector | 
   };
 }
 
-async function readBatchNovelBookDirectors(books: Book[]): Promise<Map<string, BookDirector>> {
+export async function readBatchNovelBookDirectors(books: Book[]): Promise<Map<string, BookDirector>> {
   const candidates = books.filter((book) => book.narrativeForm !== "short_story" && book.directorVersion !== "v1");
   if (candidates.length === 0) return new Map();
 
@@ -106,6 +106,37 @@ async function readBatchNovelBookDirectors(books: Book[]): Promise<Map<string, B
     }
   }
 
+  return result;
+}
+
+export async function readBatchShortStoryProgress(
+  shortStoryIds: string[],
+): Promise<Map<string, { writtenWords: number; shortStoryCompleted: boolean }>> {
+  const uniqueIds = Array.from(new Set(shortStoryIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return new Map();
+  const result = new Map<string, { writtenWords: number; shortStoryCompleted: boolean }>();
+  for (const chunk of chunkArray(uniqueIds, 300)) {
+    const plans = await prisma.shortStoryPlan.findMany({
+      where: { novelId: { in: chunk } },
+      select: {
+        novelId: true,
+        status: true,
+        novel: { select: { writingLanguage: true } },
+        segments: { select: { content: true } },
+      },
+    });
+    for (const plan of plans) {
+      const writingLanguage = plan.novel?.writingLanguage;
+      const writtenWords = plan.segments.reduce(
+        (total, segment) => total + countShortStoryWords(segment.content ?? "", writingLanguage),
+        0,
+      );
+      result.set(plan.novelId, {
+        writtenWords,
+        shortStoryCompleted: plan.status === "completed" && writtenWords > 0,
+      });
+    }
+  }
   return result;
 }
 
@@ -170,29 +201,10 @@ export async function readNovelBookProgress(
   }
 
   const shortStoryIds = books.filter((book) => book.narrativeForm === "short_story").map((book) => book.id);
-  const [shortStories, directorsByNovelId] = await Promise.all([
-    shortStoryIds.length
-      ? prisma.shortStoryPlan.findMany({
-        where: { novelId: { in: shortStoryIds } },
-        select: {
-          novelId: true,
-          status: true,
-          novel: { select: { writingLanguage: true } },
-          segments: { select: { content: true } },
-        },
-      })
-      : Promise.resolve([]),
+  const [shortStoryProgress, directorsByNovelId] = await Promise.all([
+    readBatchShortStoryProgress(shortStoryIds),
     options?.skipDirector ? new Map<string, BookDirector>() : readBatchNovelBookDirectors(books),
   ]);
-
-  const shortStoryProgress = new Map(shortStories.map((plan) => {
-    const writingLanguage = plan.novel?.writingLanguage;
-    const writtenWords = plan.segments.reduce(
-      (total, segment) => total + countShortStoryWords(segment.content ?? "", writingLanguage),
-      0,
-    );
-    return [plan.novelId, { writtenWords, shortStoryCompleted: plan.status === "completed" && writtenWords > 0 }];
-  }));
 
   return new Map(books.map((book) => {
     const director = directorsByNovelId.get(book.id) ?? null;

@@ -14,6 +14,7 @@ import { deleteNovel, downloadNovelExport, downloadNovelSavedDraft, getNovelList
 import { queryKeys } from "@/api/queryKeys";
 import AICockpit from "@/components/autoDirector/AICockpit";
 import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
+import { DemoShowcaseBanner } from "@/components/layout/demo/DemoShowcaseBanner";
 import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,8 @@ import { NovelCoverDialog } from "./components/cover/NovelCoverDialog";
 import { createDefaultNovelBasicFormState, type NovelBasicFormState } from "./novelBasicInfo.shared";
 import {
   buildNovelListSummary,
+  buildNovelListSummaryItems,
+  classifyNovelListStatus,
   getNovelWorkflowTask,
   isNovelInContinueSection,
   NOVEL_LIST_PAGE_SIZE,
@@ -91,15 +94,13 @@ export default function NovelList() {
     },
     staleTime: 30_000,
     refetchInterval: (query) => {
-      const items = query.state.data?.data?.items ?? [];
-      return items.some((novel) => {
-        const task = novel.narrativeForm === "short_story"
-          ? novel.latestCreationStudioTask
-          : novel.latestAutoDirectorTask;
-        return task?.status === "queued" || task?.status === "running" || task?.status === "waiting_approval";
-      })
-        ? 4000
-        : false;
+      const data = query.state.data?.data;
+      const activeOnPage = data?.items.some((novel) => {
+        const status = classifyNovelListStatus(novel);
+        return status === "running" || status === "waiting";
+      });
+      if (activeOnPage) return 4000;
+      return data?.workbenchSummary?.running ? 30_000 : false;
     },
   });
 
@@ -202,7 +203,13 @@ export default function NovelList() {
     };
     return allNovels.slice().sort((left, right) => rank(left.id) - rank(right.id));
   }, [allNovels, currentLocale, demo, sort]);
-  const summary = useMemo(() => buildNovelListSummary(allNovels), [allNovels]);
+  const serverWorkbenchSummary = novelListQuery.data?.data?.workbenchSummary;
+  const summary = useMemo(
+    () => serverWorkbenchSummary
+      ? buildNovelListSummaryItems(serverWorkbenchSummary)
+      : buildNovelListSummary(allNovels),
+    [allNovels, serverWorkbenchSummary],
+  );
 
   useEffect(() => {
     if (totalNovels !== undefined && page > totalPages) updateFilters({page: totalPages});
@@ -302,7 +309,11 @@ export default function NovelList() {
         onViewChange={handleViewChange}
       />
 
-      <FirstNovelJourneyStrip />
+      {demo ? (
+        <DemoShowcaseBanner featuredNovel={novels[0] ?? null} />
+      ) : (
+        <FirstNovelJourneyStrip />
+      )}
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
@@ -357,7 +368,7 @@ export default function NovelList() {
                         novel={novel}
                         onManageCover={demo ? undefined : setCoverNovelId}
                         onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
-                        onDownload={setExportNovel}
+                        onDownload={demo ? undefined : setExportNovel}
                         onDelete={handleDelete}
                       />
                     ))}
@@ -373,7 +384,7 @@ export default function NovelList() {
                       novel={novel}
                       onManageCover={demo ? undefined : setCoverNovelId}
                       onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
-                      onDownload={setExportNovel}
+                      onDownload={demo ? undefined : setExportNovel}
                       onDelete={handleDelete}
                     />
                   ))}
@@ -397,7 +408,7 @@ export default function NovelList() {
                   onOpenNovel={openNovelEditor}
                   onOpenCockpit={setCockpitNovelId}
                   onContinueWorkflow={continueWorkflowMutation.mutate}
-                  onDownload={setExportNovel}
+                  onDownload={demo ? undefined : setExportNovel}
                   onDelete={handleDelete}
                 />
               ))}
@@ -448,13 +459,16 @@ export default function NovelList() {
             </Button>
             <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("savedDraftNoAi", {ns: "novelList"})}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
-              <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}
-                onClick={() => { if (exportNovel) downloadNovelMutation.mutate({ ...exportNovel, format }); }}>
-                {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? uiI18n.t("exporting2", {ns: "novelList"}) : label}
-              </Button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
+                <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}
+                  onClick={() => { if (exportNovel) downloadNovelMutation.mutate({ ...exportNovel, format }); }}>
+                  {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? uiI18n.t("exporting2", {ns: "novelList"}) : label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("exportFormatHint", {ns: "novelList"})}</p>
           </div>
         </AppDialogContent>
       </Dialog>

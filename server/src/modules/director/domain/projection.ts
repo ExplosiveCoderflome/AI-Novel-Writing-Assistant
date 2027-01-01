@@ -339,11 +339,40 @@ export function project(input: ProjectionInput): DashboardView {
         availableActions = [{id: "unknown_claims", label: "查看待确认步骤", kind: "navigate", primary: true,
           target: `${sourceRoute}#director-unknown-claims`}, CANCEL_ACTION];
       }
+      const truncationSource = [control.pause?.reason, input.executionFailure, detail].filter(Boolean).join("\n");
+      const isOutputTruncationPause = pauseKind === "manual_recovery"
+        && /(?:output_budget_exhausted|reasoning_budget_exhausted|finish_reason=length|输出.*Token.*上限.*截断)/i.test(truncationSource);
+      const openModelRoutesAction: ActionDescriptor = {
+        id: "open_model_routes",
+        label: "调整模型输出上限",
+        kind: "navigate",
+        primary: false,
+        target: "/settings/model-routes",
+      };
       if (input.production?.chapterBudget && pauseKind === "manual_recovery") {
         headline = `第 ${input.production.chapterBudget.chapterOrder} 章需要追加额度后继续`;
-        nextActionGuidance = "查看下方用量，选择是否增加预算后继续；可仅调整本章，或同时应用于本任务后续章节。";
-        availableActions = [{id: "chapter_budget", label: "调整本章额度", kind: "navigate", primary: true,
-          target: `${sourceRoute}#director-chapter-budget`}, CANCEL_ACTION];
+        nextActionGuidance = isOutputTruncationPause
+          ? "查看下方用量并调整本章额度后继续；若上次调用因单次输出上限截断，请先到「设置 → 模型路由管理」将对应任务路由的模型与最大输出长度调高后再继续。"
+          : "查看下方用量，选择是否增加预算后继续；可仅调整本章，或同时应用于本任务后续章节。";
+        availableActions = [
+          {id: "chapter_budget", label: "调整本章额度", kind: "navigate", primary: true,
+            target: `${sourceRoute}#director-chapter-budget`},
+          ...(isOutputTruncationPause ? [openModelRoutesAction] : []),
+          CANCEL_ACTION,
+        ];
+      } else if (isOutputTruncationPause && !input.production?.unknownClaims && !replanTarget) {
+        nextActionGuidance = "本次单次模型输出达到 Token 上限被截断，直接原样继续仍可能再次截断。请先到「设置 → 模型路由管理」把对应任务路由的厂商与模型设为当前运行模型并调高「最大输出长度」，或更换支持更大输出的模型后再继续。";
+        availableActions = [
+          openModelRoutesAction,
+          {
+            id: "resume",
+            label: "从保存进度继续",
+            kind: "command",
+            primary: false,
+            command: "resume",
+          },
+          CANCEL_ACTION,
+        ];
       }
       break;
     }

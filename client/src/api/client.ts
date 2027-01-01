@@ -1,9 +1,11 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import React from "react";
 import axios, { AxiosError } from "axios";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
 import { shouldToastApiError } from "@/lib/apiErrors";
+import { resolveApiErrorToastPolicy } from "@/lib/apiErrorToastPolicy";
 import { shouldAttachErrorToastGuidance } from "@/lib/diagnosticsFeedback";
 import { ErrorToastDescription } from "@/components/diagnostics";
 import { i18n, localizeMessage, presentApiError } from "@/i18n";
@@ -30,14 +32,12 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 apiClient.interceptors.request.use(config => {
+  if (config.method?.toLowerCase() === "post" && !/^([a-z]+:)?\/\//i.test(config.url ?? "")) {
+    config.headers.set(writingModelHeaders());
+  }
   if (demoVisitorId()) config.headers.set("X-Demo-Visitor", demoVisitorId());
   return config;
 });
-
-const AUTO_DISMISS_SERVER_ERROR_TOAST = {
-  duration: 4000,
-  closeButton: false,
-} as const;
 
 apiClient.interceptors.response.use(
   (response) => response,
@@ -56,43 +56,51 @@ apiClient.interceptors.response.use(
         // Non-JSON download failures retain the original status and fallback message.
       }
     }
-    if (status === 412 && source?.code === "DEMO_MODEL_REQUIRED" && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("ai-novel:demo-model-required"));
-    }
+    const isDemoShowcaseNotice = status === 403 && (source?.code === "DEMO_AI_DISABLED" || source?.code === "DEMO_EXPORT_DISABLED");
     const sourceRoute = typeof source?.sourceRoute === "string" && /^\/(?!\/)/.test(source.sourceRoute) ? source.sourceRoute : null;
     const sourceAction = status === 409 && sourceRoute ? {label: localizeMessage(source?.sourceActionUiMessage,
       typeof source?.sourceActionLabel === "string" ? source.sourceActionLabel : i18n.t("openSourcePage", {ns: "errors"})), onClick: () => window.location.assign(sourceRoute)} : undefined;
     const {title, description, isGenericServerError: isGenericServerErrorToast} = presentApiError(status, source, error.message, error.code);
 
     if (shouldToastApiError(error.config ?? {}, status)) {
-      const attachGuidance = !sourceAction && shouldAttachErrorToastGuidance({
-        url: error.config?.url,
-        status,
-      });
-      if (sourceAction) {
-        toast.error(title, { description, action: sourceAction });
-      } else if (attachGuidance) {
-        toast.error(title, {
-          description: React.createElement(ErrorToastDescription, {
-            description,
-            source: "api_error_toast",
-            status,
-            errorCode: source?.code ?? error.code,
-          }),
-          ...(isGenericServerErrorToast ? { duration: 10000, closeButton: true } : {}),
+      if (isDemoShowcaseNotice) {
+        toast.info(title, {
+          id: `demo-showcase:${source?.code ?? "notice"}`,
+          duration: 6000,
+          closeButton: true,
         });
-      } else if (description) {
-        toast.error(
-          title,
-          isGenericServerErrorToast
-            ? {
-                description,
-                ...AUTO_DISMISS_SERVER_ERROR_TOAST,
-              }
-            : { description },
-        );
       } else {
-        toast.error(title, isGenericServerErrorToast ? AUTO_DISMISS_SERVER_ERROR_TOAST : undefined);
+        const attachGuidance = !sourceAction && shouldAttachErrorToastGuidance({
+          url: error.config?.url,
+          status,
+        });
+        const toastPolicy = resolveApiErrorToastPolicy({
+          status,
+          title,
+          isGenericServerError: isGenericServerErrorToast,
+          attachGuidance,
+          hasSourceAction: Boolean(sourceAction),
+        });
+        if (sourceAction) {
+          toast.error(title, { ...toastPolicy, description, action: sourceAction });
+        } else if (attachGuidance) {
+          toast.error(title, {
+            ...toastPolicy,
+            description: React.createElement(ErrorToastDescription, {
+              description,
+              source: "api_error_toast",
+              status,
+              errorCode: source?.code ?? error.code,
+            }),
+          });
+        } else if (description) {
+          toast.error(title, {
+            ...toastPolicy,
+            description,
+          });
+        } else {
+          toast.error(title, toastPolicy);
+        }
       }
     }
 

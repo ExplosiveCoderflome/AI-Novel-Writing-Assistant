@@ -127,8 +127,25 @@ export interface ExportTimelineGroup {
   events: CharacterTimeline[];
 }
 
+export interface ExportShortStorySegment {
+  id: string;
+  order: number;
+  content: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ExportShortStoryContent {
+  segments: ExportShortStorySegment[];
+  content: string;
+  segmentCount: number;
+  nonEmptySegmentCount: number;
+  wordCount: number;
+}
+
 export interface ExportQualityReport {
   novelId: string;
+  hasQualityReport: boolean;
   summary: {
     coherence: number;
     repetition: number;
@@ -136,7 +153,7 @@ export interface ExportQualityReport {
     voice: number;
     engagement: number;
     overall: number;
-  };
+  } | null;
   chapterReports: Array<{
     chapterId?: string | null;
     coherence: number;
@@ -147,7 +164,7 @@ export interface ExportQualityReport {
     overall: number;
     issues?: string | null;
   }>;
-  totalReports?: number;
+  totalReports: number;
 }
 
 export interface NovelExportBasicSection {
@@ -179,6 +196,7 @@ export interface NovelExportChapterSection {
   chapters: ExportChapter[];
   chapterPlans: ExportChapterPlan[];
   latestStateSnapshot: unknown | null;
+  shortStory?: ExportShortStoryContent;
 }
 
 export interface NovelExportPipelineSection {

@@ -50,7 +50,7 @@ async function fixture(t, overrides = {}) {
       })));
     },
   };
-  const gateway = await startGateway(config, { manager, modelHandler: async (_req, res) => { res.writeHead(204); res.end(); } });
+  const gateway = await startGateway(config, { manager });
   t.after(gateway.close);
   const { url } = gateway;
   function request(route, init = {}) { return fetch(url + route, init); }
@@ -64,10 +64,14 @@ function credential(response, name) {
   return response.headers.getSetCookie().find(line => line.startsWith(name + "=")).split(";")[0];
 }
 
-test("并发创建复用同一访客，独立会话代理凭据、SPA、配额及内部模型入口", async t => {
+test("并发创建复用同一访客，独立会话代理凭据、SPA、配额并关闭模型入口", async t => {
   const f = await fixture(t, { maxSandboxes: 2 });
   const initial = await f.request("/api/demo/status");
-  assert.equal((await initial.json()).hasSession, false);
+  const initialBody = await initial.json();
+  assert.equal(initialBody.hasSession, false);
+  assert.equal(initialBody.showcaseOnly, true);
+  assert.equal(initialBody.aiEnabled, false);
+  assert.equal(initialBody.exportEnabled, false);
   const pre = credential(initial, "ai_novel_demo_boot");
   const [first, replay] = await Promise.all([f.create(pre), f.create(pre)]);
   assert.deepEqual([first.status, replay.status].sort(), [200, 201]);
@@ -106,7 +110,16 @@ test("并发创建复用同一访客，独立会话代理凭据、SPA、配额�
   assert.equal((await f.request("/api/novels")).status, 401);
   assert.equal((await f.request("/api/access/session", { headers: { cookie: a } })).status, 404);
   assert.equal((await f.request("/api/demo/sessions", { method: "POST", headers: { origin: "https://another.example" } })).status, 403);
-  assert.equal((await f.request("/internal/model/v1/models")).status, 204);
+  assert.equal((await f.request("/internal/model/v1/models")).status, 404);
+  const modelRes = await f.request("/api/demo/model", { headers: { cookie: a } });
+  assert.equal(modelRes.status, 403);
+  assert.equal((await modelRes.json()).code, "DEMO_AI_DISABLED");
+  const capsRes = await f.request("/api/runtime/capabilities", { headers: { cookie: a } });
+  const caps = (await capsRes.json()).data;
+  assert.equal(caps.showcaseOnly, true);
+  assert.equal(caps.features.aiGeneration, false);
+  assert.equal(caps.features.exports, false);
+  assert.equal(caps.features.visitorModelSettings, false);
   assert.equal(await (await f.request("/novels/work")).text(), "public application");
   const head = await f.request("/novels/work", { method: "HEAD" });
   assert.equal(await head.text(), "");
@@ -240,41 +253,28 @@ test("admin policy endpoint rate limits repeated invalid credentials per network
   assert.ok(Number(limited.headers.get("retry-after")) >= 1);
 });
 
-test("default business payload limit supports base64 assistant attachments within policy ceiling", () => {
-  const { DEFAULT_POLICY, loadConfig } = require("../src/config.cjs");
-  const { validatePatch } = require("../src/control/policy.cjs");
-  const maxEncodedSingleImageBytes = Math.ceil((8 * 1024 * 1024 * 4) / 3) + 64 * 1024;
-  assert.ok(DEFAULT_POLICY.maxBusinessBytes >= maxEncodedSingleImageBytes);
-  assert.equal(validatePatch({ maxBusinessBytes: DEFAULT_POLICY.maxBusinessBytes }), true);
-  assert.equal(validatePatch({ maxBusinessBytes: 20 * 1024 * 1024 + 1 }), false);
-  const config = loadConfig({});
-  assert.equal(config.maxAssistantTurnBytes, 32 * 1024 * 1024);
-  assert.ok(config.maxAssistantTurnBytes >= 4 * 6 * 1024 * 1024);
+test("upgrading an existing control.sqlite cleanly drops retired hosted/BYOK policy keys", async t => {
+  const f = await fixture(t);
+  f.registry.db.prepare("UPDATE policy SET settings = ? WHERE id = 1").run(JSON.stringify({
+    maxSandboxes: 42,
+    hostedTrialEnabled: true,
+    hostedVisitorDailyRequests: 25,
+    maxVisitorRequests: 100,
+    maxModelConcurrency: 2,
+  }));
+  const policy = f.registry.getPolicy();
+  assert.equal(policy.maxSandboxes, 42);
+  assert.equal(Object.hasOwn(policy, "hostedTrialEnabled"), false);
+  assert.equal(Object.hasOwn(policy, "maxVisitorRequests"), false);
+  const cookie = credential(await f.create(), "ai_novel_demo");
+  const admin = { authorization: "Bearer " + f.config.adminToken, origin: f.url, "content-type": "application/json", cookie };
+  assert.equal((await f.request("/api/demo/admin/hosted/reset-cooldown", { method: "POST", headers: admin })).status, 404);
+  assert.equal((await f.request("/api/demo/admin/policy", { method: "PUT", headers: admin, body: JSON.stringify({ hostedTrialEnabled: true }) })).status, 400);
 });
 
-test("assistant turn POST routes use maxAssistantTurnBytes while other business routes keep maxBusinessBytes", async t => {
-  const f = await fixture(t, { maxBusinessBytes: 16, maxAssistantTurnBytes: 64 });
-  const cookie = credential(await f.create(), "ai_novel_demo");
-  const headers = { cookie, origin: f.url, "content-type": "application/json" };
-  const body32 = JSON.stringify({ text: "a".repeat(21) });
-  assert.equal(Buffer.byteLength(body32), 32);
-  const body65 = "x".repeat(65);
-
-  const regular = await f.request("/api/novels", { method: "POST", headers, body: body32 });
-  assert.equal(regular.status, 413);
-
-  const nonPost = await f.request("/api/outlines/o1/conversation/turns", { method: "PUT", headers, body: body32 });
-  assert.equal(nonPost.status, 413);
-
-  const assistantRoutes = [
-    "/api/director-next/book-opening-agent/sessions/s1/messages",
-    "/api/director-next/novels/n1/book-edit-agent/messages",
-    "/api/outlines/o1/conversation/turns",
-    "/api/outlines/o1/volumes/v1/conversation/turns",
-    "/api/outlines/o1/chapters/c1/conversation/turns",
-  ];
-  for (const route of assistantRoutes) {
-    assert.equal((await f.request(route, { method: "POST", headers, body: body32 })).status, 200, `expected 200 for ${route}`);
-    assert.equal((await f.request(route, { method: "POST", headers, body: body65 })).status, 413, `expected 413 for oversized ${route}`);
-  }
+test("default business payload limit stays within showcase policy ceiling", () => {
+  const { DEFAULT_POLICY } = require("../src/config.cjs");
+  const { validatePatch } = require("../src/control/policy.cjs");
+  assert.equal(validatePatch({ maxBusinessBytes: DEFAULT_POLICY.maxBusinessBytes }), true);
+  assert.equal(validatePatch({ maxBusinessBytes: 20 * 1024 * 1024 + 1 }), false);
 });

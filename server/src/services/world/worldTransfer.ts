@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { World as PrismaWorld } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
@@ -314,8 +315,7 @@ export async function importWorldData(
         content: input.content,
       },
       options: {
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: 0.3,
       },
     });

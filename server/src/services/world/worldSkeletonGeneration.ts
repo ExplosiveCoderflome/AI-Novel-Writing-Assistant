@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import { resolveGenreRequirements } from "../genre/genreRequirements";
 import { buildCreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -58,8 +59,7 @@ export async function generateWorldSkeleton(
       options,
     },
     options: {
-      provider: input.provider ?? "deepseek",
-      model: input.model,
+      ...writingTargetOrDefault(input),
       temperature: 0.7,
       maxTokens: WORLD_SKELETON_GENERATION_MAX_TOKENS,
       timeoutMs,

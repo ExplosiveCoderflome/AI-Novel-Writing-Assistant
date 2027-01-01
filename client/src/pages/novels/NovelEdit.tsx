@@ -591,6 +591,7 @@ export default function NovelEdit() {
   } = useNovelEditMutations({
     id,
     basicForm,
+    initialTitle: novelDetailQuery.data?.data?.title,
     hasCharacters,
     outlineText,
     outlineOptimizeInstruction,
@@ -730,6 +731,7 @@ export default function NovelEdit() {
   const { basicTab, outlineTab, structuredTab } = buildNovelEditPlanningTabs({
     id,
     basicForm,
+    initialTitle: novelDetailQuery.data?.data?.title,
     genreOptions,
     storyModeOptions,
     worldOptions: worldListQuery.data?.data ?? [],

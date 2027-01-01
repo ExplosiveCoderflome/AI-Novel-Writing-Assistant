@@ -7,6 +7,8 @@
 ## 当前规则
 
 - `Novel.directorVersion` 显式绑定优先。未绑定的历史长篇存在 V2 Run 时识别为 V2，其余识别为 V1；读取不得回填数据。短篇不参与导演版本选择。
+- `/novels/:id/edit` 的编辑器和侧栏共享作品详情。没有可用详情时只展示加载或重试入口，禁止挂载长篇编辑器或发起导演请求。拿到详情后，短篇跳转 `/story`，已加载但缺少形式字段的历史作品沿用长篇入口。
+- 书架当前页与跨页统计只采纳本代次、未归档的 V1 任务。手动恢复标记优先于排队、运行或等待确认状态，避免已暂停的书被计为仍在创作。跨页统计复用当前页结果，其余作品只查询状态，不能为统计装载任务详情或逐本计算正文字数。
 - 小说维护 `directorEpoch`。V1 工作流冻结 `directorVersion` 和 `directorEpoch`；V2 将通用 `executionEpoch` 冻结在不可变 Run 契约（`PrismaCommandRepository.openRun` 与 `prepareOpen` 必须通过 `beforeOpen` 原子读取并写入当前 `directorEpoch`，不能漏写为默认 0，否则切换过版本的旧书在 `epoch >= 1` 下新开任务会被 Worker 与当前态查询全部忽略并形成 409 死锁）。缺失的历史 epoch 仅兼容为 0。
 - V2 活跃运行校验（`findActiveRunIdByNovel`、`openRun`、`successor` 批次与失败恢复）必须按当前 `directorEpoch` 过滤；旧代次或已切回 V1 的残留活跃 `DirectorNextRunControl` 在服务启动与新开 Run 事务中自动收敛为终态 `failed`，不阻塞当前代次创作。当前态查询 `readCurrentRunId` 在当前 `directorEpoch` 内优先返回活跃 Run，避免被更新的终态记录遮蔽；409 冲突响应附带 `code: "ACTIVE_RUN_CONFLICT"` 与 `activeRunId`，供导演台展示直接查看或取消入口。
 - 切换使用事务锁定小说行和期望 epoch。当前流程的任务、确认门、人工暂停、正文作业或有效执行租约未结束时拒绝切换。切换仅保存目标版本并递增 epoch，不调用模型、不创建生产任务。

@@ -6,7 +6,8 @@ import { formatModelError } from "@ai-novel/shared/errors";
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { describeProviderDefaultTruncation, describeStructuredTransportFailure, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeStructuredBudgetTruncation, describeStructuredTransportFailure, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import type { ZodType } from "zod";
 import { HumanMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
@@ -117,6 +118,8 @@ export interface StructuredInvokeInput<T> {
   repairGuidance?: string;
   promptMeta?: PromptInvocationMeta;
   disableFallbackModel?: boolean;
+  /** Set by callers that already manage their own outer output-budget retry loop. */
+  disableAutomaticOutputBudgetRetry?: boolean;
 }
 
 async function invokeStructuredAttempt<T>(input: {
@@ -242,7 +245,10 @@ async function invokeStructuredAttempt<T>(input: {
     const rawContent = collected.rawContent;
     evidence.failureReason = classifyResponseEvidence(evidence);
     if (terminalResponseReason(evidence.failureReason)) {
-      const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
+      const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence, {
+        taskType: input.baseInput.taskType,
+        model: resolved.model,
+      });
       throw buildStructuredError({
         message: `[${input.baseInput.label}] ${failure.message}`,
         category: failure.category,
@@ -408,6 +414,41 @@ async function invokeStructuredAttempt<T>(input: {
   }
 }
 
+export const AUTOMATIC_OUTPUT_BUDGET_RETRY_CEILING = 32_768;
+
+/**
+ * Bounded single-step output budget expansion when a structured call hits
+ * finish_reason=length/max_tokens solely under the system's conservative
+ * automatic budget. Never overrides frozen, provider-managed, explicit task,
+ * route, or endpoint-capped limits.
+ */
+export function resolveAutomaticOutputBudgetRetryMaxTokens(
+  response?: StructuredResponseEvidence,
+): number | undefined {
+  if (
+    !response
+    || (response.failureReason !== "output_budget_exhausted" && response.failureReason !== "reasoning_budget_exhausted")
+  ) return undefined;
+  const trace = response.budgetTrace;
+  if (!trace || trace.source !== "automatic") return undefined;
+  if (trace.frozenMaxTokens != null || trace.requestedMaxTokens != null || trace.routeMaxTokens != null) {
+    return undefined;
+  }
+  const currentLimit = response.maxTokens ?? trace.finalMaxTokens;
+  if (currentLimit == null || !Number.isSafeInteger(currentLimit) || currentLimit <= 0) {
+    return undefined;
+  }
+  const used = response.tokenUsage?.completionTokens;
+  const truncated = response.finishReason === "length" || response.finishReason === "max_tokens";
+  if (!truncated && (used == null || used < currentLimit)) return undefined;
+  const ceiling = Math.min(
+    AUTOMATIC_OUTPUT_BUDGET_RETRY_CEILING,
+    trace.endpointMaxTokens ?? Number.POSITIVE_INFINITY,
+  );
+  const nextLimit = Math.min(currentLimit * 2, ceiling);
+  return nextLimit > currentLimit ? nextLimit : undefined;
+}
+
 async function tryStructuredStrategies<T>(input: {
   baseInput: StructuredInvokeInput<T>;
   target: StructuredAttemptTarget;
@@ -425,6 +466,9 @@ async function tryStructuredStrategies<T>(input: {
     requestProtocol: input.target.requestProtocol,
     preferredStrategy: input.target.preferredStrategy,
   });
+  let activeTarget: StructuredAttemptTarget = input.target;
+  let outputBudgetExpanded = false;
+  let attemptCount = 0;
   let lastError: StructuredOutputError | null = null;
   let accumulatedTokenUsage: LlmTokenUsageSnapshot | null = null;
   const attempts: Array<{ strategy: StructuredOutputStrategy; reason?: string | null; response?: StructuredOutputError["diagnostics"]["response"] }> = [];
@@ -433,9 +477,11 @@ async function tryStructuredStrategies<T>(input: {
     && (!input.fallbackAvailable || input.fallbackUsed)); index += 1) {
     const strategy = preferredSequence[index] ?? preferredSequence.at(-1)!;
     const remainingBefore = budget?.remaining();
+    const isRetryAttempt = attemptCount > 0;
+    attemptCount += 1;
     const runAttempt = () => observeInvocationParse(() => invokeStructuredAttempt({
       baseInput: input.baseInput,
-      target: input.target,
+      target: activeTarget,
       strategy,
       strategyIndex: index,
       fallbackAvailable: input.fallbackAvailable,
@@ -443,10 +489,10 @@ async function tryStructuredStrategies<T>(input: {
       routeDegraded: input.routeDegraded,
       routeDegradedReason: input.routeDegradedReason,
       primaryErrorSummary: input.primaryErrorSummary,
-      reusableLiveSession: index === 0 ? input.reusableLiveSession : undefined,
+      reusableLiveSession: !isRetryAttempt ? input.reusableLiveSession : undefined,
     }), value => value.data);
     try {
-      const result = index > 0 && !input.fallbackUsed
+      const result = isRetryAttempt && !input.fallbackUsed
         ? await runWithLlmLiveAttemptKind("retry", runAttempt)
         : await runAttempt();
       return {
@@ -461,21 +507,56 @@ async function tryStructuredStrategies<T>(input: {
         label: input.baseInput.label,
         error,
         strategy,
-        profile: input.target.profile,
+        profile: activeTarget.profile,
         fallbackAvailable: input.fallbackAvailable,
         fallbackUsed: input.fallbackUsed,
       });
       accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, lastError.diagnostics.tokenUsage);
       lastError.diagnostics.tokenUsage = accumulatedTokenUsage;
+      if (input.baseInput.taskType && !lastError.diagnostics.taskType) {
+        lastError.diagnostics.taskType = input.baseInput.taskType;
+      }
       const reason = lastError.diagnostics.response?.failureReason;
       attempts.push({ strategy, reason, response: lastError.diagnostics.response });
       const modeFailure = strategy !== "prompt_json" && !input.baseInput.signal?.aborted
         && implicatesStructuredMode({ category: lastError.category, message: lastError.message,
           httpStatus: lastError.diagnostics.response?.httpStatus, failureReason: reason });
       if (modeFailure) {
-        await recordFailedMode(input.target, strategy);
+        await recordFailedMode(activeTarget, strategy);
         if (budget?.remaining() === 0) break;
         continue;
+      }
+      if (
+        (reason === "output_budget_exhausted" || reason === "reasoning_budget_exhausted")
+        && !outputBudgetExpanded
+        && !input.baseInput.disableAutomaticOutputBudgetRetry
+        && !input.baseInput.signal?.aborted
+        && currentModelRequestBudget()?.remaining() !== 0
+      ) {
+        const nextAutomaticMaxTokens = resolveAutomaticOutputBudgetRetryMaxTokens(lastError.diagnostics.response);
+        if (nextAutomaticMaxTokens != null) {
+          outputBudgetExpanded = true;
+          activeTarget = {
+            ...activeTarget,
+            maxTokens: undefined,
+            automaticMaxTokens: nextAutomaticMaxTokens,
+            budgetTrace: undefined,
+            reasoningEnabled: false,
+            reasoningEffort: null,
+          };
+          logStructuredInvokeEvent({
+            event: "output_budget_retry",
+            label: input.baseInput.label,
+            provider: activeTarget.provider,
+            model: activeTarget.model,
+            taskType: input.baseInput.taskType,
+            strategy,
+            errorCategory: lastError.category,
+            fallbackUsed: input.fallbackUsed,
+          });
+          index -= 1;
+          continue;
+        }
       }
       if (terminalResponseReason(lastError.diagnostics.response?.failureReason)
         && !(lastError.diagnostics.response?.failureReason === "empty_response" && lastError.retryWithNextStrategy)) break;
@@ -997,7 +1078,10 @@ export function summarizeStructuredOutputFailure(input: {
     failureCode: `STRUCTURED_OUTPUT_${category.toUpperCase()}`,
     summary: input.error instanceof StructuredOutputError && input.error.diagnostics.fallback_error
       ? input.error.message : (input.error instanceof StructuredOutputError
-      ? describeProviderDefaultTruncation(input.error.diagnostics.response) : undefined)
+      ? describeStructuredBudgetTruncation(input.error.diagnostics.response, {
+        taskType: input.error.diagnostics.taskType,
+        model: input.error.diagnostics.target?.model,
+      }) : undefined)
       ?? emptySummary
       ?? formatModelError(input.error) ?? summaryMap[category],
   };

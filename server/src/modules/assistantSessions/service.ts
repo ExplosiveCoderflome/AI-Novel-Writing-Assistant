@@ -15,6 +15,7 @@ import { parseOpeningTurnPayload } from "../../app/director/bookOpeningAgent/bri
 import { assertNovelDirectorVersion } from "../novel/director-routing";
 import { PrismaRunRepository } from "../director";
 import { resolveModel } from "../../llm/modelRouter";
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import { getLLMSelectionSettings } from "../../services/settings/LLMSelectionSettingsService";
 import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 import { compressSessionHistoryNow } from "./contextCompression";
@@ -152,6 +153,13 @@ export class AssistantSessionService {
 
     let provider = input.provider as LLMProvider | undefined;
     let model = input.model;
+    if (!provider && !model) {
+      const selected = requestWritingModel({ provider, model });
+      if (selected) {
+        provider = selected.provider as LLMProvider;
+        model = selected.model;
+      }
+    }
     if (!provider || !model) {
       if (kind === "book_opening") {
         const selection = await getLLMSelectionSettings();

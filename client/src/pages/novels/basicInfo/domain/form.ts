@@ -1,7 +1,13 @@
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { WritingPlatformPreference } from "@ai-novel/shared/types/writingPlatform";
 import type { PowerSystemPreference } from "@ai-novel/shared/types/novelResourceRecommendation";
-import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import {
+  DEFAULT_PROMPT_CONSTRAINT_MODE,
+  DEFAULT_WRITING_LANGUAGE,
+  normalizeWritingLanguage,
+  type PromptConstraintMode,
+  type WritingLanguage,
+} from "@ai-novel/shared/types/novel";
 import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 
 export interface NovelBasicFormState {
@@ -29,6 +35,7 @@ export interface NovelBasicFormState {
   styleTone: string;
   emotionIntensity: "low" | "medium" | "high";
   aiFreedom: "low" | "medium" | "high";
+  promptConstraintMode: PromptConstraintMode;
   postGenerationStyleReviewEnabled: boolean;
   defaultChapterLength: number;
   estimatedChapterCount: number;
@@ -77,6 +84,7 @@ export function createDefaultNovelBasicFormState(writingLanguage: WritingLanguag
     styleTone: "",
     emotionIntensity: "medium",
     aiFreedom: "medium",
+    promptConstraintMode: DEFAULT_PROMPT_CONSTRAINT_MODE,
     postGenerationStyleReviewEnabled: true,
     defaultChapterLength: scaleDefaults.defaultChapterLength,
     estimatedChapterCount: scaleDefaults.defaultEstimatedChapterCount,

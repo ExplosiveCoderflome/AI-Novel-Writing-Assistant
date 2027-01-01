@@ -15,6 +15,7 @@ export default {
   serviceUnavailable: "Unable to reach the writing service. Check the address and try again.",
   tokenRequired: "Enter a valid access token.",
   bodyTooLarge: "The request is too large. Shorten the text or upload it in sections.",
+  invalidJson: "The request body is not valid JSON.",
   serverError: "Server error. Try again later.",
   validationFailed: "Check the request fields.",
   requestFailed: "The request failed.",

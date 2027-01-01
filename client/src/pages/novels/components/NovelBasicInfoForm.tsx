@@ -3,6 +3,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
+import { NOVEL_TITLE_MAX_LENGTH } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -15,6 +16,7 @@ import {
   POV_OPTIONS,
   PROJECT_MODE_OPTIONS,
   PROJECT_STATUS_OPTIONS,
+  PROMPT_CONSTRAINT_MODE_OPTIONS,
   PUBLICATION_STATUS_OPTIONS,
   WRITING_MODE_OPTIONS,
   WRITING_PLATFORM_OPTIONS,
@@ -56,6 +58,7 @@ interface StoryModeOption {
 
 interface NovelBasicInfoFormProps {
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   genreOptions: GenreOption[];
   storyModeOptions: StoryModeOption[];
   worldOptions: WorldOption[];
@@ -85,6 +88,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   useUiTranslation("novelBasicInfoForm");
   const {
     basicForm,
+    initialTitle,
     genreOptions,
     storyModeOptions,
     worldOptions,
@@ -112,6 +116,10 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   const invalidLength = lengthCleared || !Number.isInteger(basicForm.defaultChapterLength)
     || basicForm.defaultChapterLength < 500 || basicForm.defaultChapterLength > 10000;
   const invalidPenName = basicForm.penName.trim().length > 40;
+  const isUnchangedLegacyTitle = typeof initialTitle === "string"
+    && basicForm.title.trim() === initialTitle.trim()
+    && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
+  const invalidTitle = !isUnchangedLegacyTitle && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
   const continuationSourceMissing = basicForm.writingMode === "continuation"
     && (
       (basicForm.continuationSourceType === "novel" && !basicForm.sourceNovelId)
@@ -417,6 +425,20 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <FieldLabel hint={BASIC_INFO_FIELD_HINTS.promptConstraintMode}>{uiI18n.t("promptConstraintMode", {ns: "novelBasicInfoForm"})}</FieldLabel>
+              <div className="grid gap-3 md:grid-cols-2">
+                {PROMPT_CONSTRAINT_MODE_OPTIONS.map((option) => (
+                  <SelectionCard
+                    key={option.value}
+                    option={option}
+                    selected={basicForm.promptConstraintMode === option.value}
+                    onSelect={(value) => onFormChange({ promptConstraintMode: value })}
+                  />
+                ))}
+              </div>
+            </div>
+
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <FieldLabel htmlFor="basic-ai-freedom" hint={BASIC_INFO_FIELD_HINTS.aiFreedom}>{uiI18n.t("aiFreedom", {ns: "novelBasicInfoForm"})}</FieldLabel>
@@ -583,8 +605,11 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
 
       <div className="flex justify-end">
         <Button
-          onClick={onSubmit}
-          disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
+          onClick={() => {
+            if (isSubmitting) return;
+            onSubmit();
+          }}
+          disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || invalidTitle || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
         >
           {isSubmitting ? uiI18n.t("submitting", {ns: "novelBasicInfoForm"}) : submitLabel}
         </Button>

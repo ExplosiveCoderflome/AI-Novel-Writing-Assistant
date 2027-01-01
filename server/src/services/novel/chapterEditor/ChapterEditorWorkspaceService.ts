@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   AuditIssue,
   AuditReport,
@@ -12,6 +12,7 @@ import type {
   VolumePlan,
 } from "@ai-novel/shared/types/novel";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { resolveModel } from "../../../llm/modelRouter";
 import {
   chapterEditorWorkspaceDiagnosisPrompt,
   type ChapterEditorWorkspaceDiagnosisPromptInput,
@@ -229,6 +230,56 @@ function mapRecommendedTask(
   };
 }
 
+const WORKSPACE_DIAGNOSIS_CACHE_ARTIFACT_TYPE = "chapter_editor_workspace_diagnosis:v1";
+const WORKSPACE_DIAGNOSIS_CACHE_SYNC_MODE = "workspace";
+const WORKSPACE_DIAGNOSIS_TIMEOUT_MS = 45_000;
+
+interface CachedWorkspaceDiagnosisPayload {
+  version: 1;
+  diagnosticCards: ChapterEditorDiagnosticCard[];
+  recommendedTask: ChapterEditorRecommendedTask | null;
+}
+
+const inFlightWorkspaceDiagnoses = new Map<string, Promise<ChapterEditorWorkspaceResponse>>();
+
+function buildDiagnosisCacheHash(input: {
+  promptInput: ChapterEditorWorkspaceDiagnosisPromptInput;
+  normalizedContent: string;
+  provider?: string | null;
+  model?: string | null;
+}): string {
+  return createHash("sha256")
+    .update(JSON.stringify({
+      promptId: chapterEditorWorkspaceDiagnosisPrompt.id,
+      promptVersion: chapterEditorWorkspaceDiagnosisPrompt.version,
+      taskType: chapterEditorWorkspaceDiagnosisPrompt.taskType,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+      normalizedContent: input.normalizedContent,
+      chapterMission: input.promptInput.chapterMission,
+      volumePositionLabel: input.promptInput.volumePositionLabel,
+      volumePhaseLabel: input.promptInput.volumePhaseLabel,
+      paceDirective: input.promptInput.paceDirective,
+      previousChapterBridge: input.promptInput.previousChapterBridge,
+      nextChapterBridge: input.promptInput.nextChapterBridge,
+      activePlotThreads: input.promptInput.activePlotThreads,
+      openIssues: input.promptInput.openIssues,
+    }))
+    .digest("hex");
+}
+
+function buildChapterMeta(context: ChapterEditorWorkspaceContext): ChapterEditorWorkspaceResponse["chapterMeta"] {
+  return {
+    chapterId: context.chapter.id,
+    order: context.chapter.order,
+    title: context.chapter.title?.trim() || "未命名章节",
+    wordCount: countEditorWords(context.normalizedContent),
+    openIssueCount: context.openAuditIssues.length,
+    styleSummary: context.styleSummary || null,
+    updatedAt: context.chapter.updatedAt instanceof Date ? context.chapter.updatedAt.toISOString() : context.chapter.updatedAt,
+  };
+}
+
 export class ChapterEditorWorkspaceService {
   constructor(
     private readonly core: NovelCoreService = new NovelCoreService(),
@@ -364,20 +415,91 @@ export class ChapterEditorWorkspaceService {
     };
   }
 
-  async getWorkspace(novelId: string, chapterId: string): Promise<ChapterEditorWorkspaceResponse> {
+  private async readCachedDiagnosis(
+    novelId: string,
+    chapterId: string,
+    cacheHash: string,
+  ): Promise<CachedWorkspaceDiagnosisPayload | null> {
+    try {
+      const delegate = prisma?.chapterArtifactSyncCheckpoint;
+      if (!delegate?.findUnique) return null;
+      const row = await delegate.findUnique({
+        where: {
+          novelId_chapterId_contentHash_artifactType_syncMode: {
+            novelId,
+            chapterId,
+            contentHash: cacheHash,
+            artifactType: WORKSPACE_DIAGNOSIS_CACHE_ARTIFACT_TYPE,
+            syncMode: WORKSPACE_DIAGNOSIS_CACHE_SYNC_MODE,
+          },
+        },
+        select: { status: true, metadataJson: true },
+      });
+      if (!row || row.status !== "succeeded" || !row.metadataJson) return null;
+      const parsed = JSON.parse(row.metadataJson) as Partial<CachedWorkspaceDiagnosisPayload>;
+      if (parsed.version !== 1 || !Array.isArray(parsed.diagnosticCards)) return null;
+      return {
+        version: 1,
+        diagnosticCards: parsed.diagnosticCards,
+        recommendedTask: parsed.recommendedTask ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeCachedDiagnosis(
+    novelId: string,
+    chapterId: string,
+    cacheHash: string,
+    payload: CachedWorkspaceDiagnosisPayload,
+  ): Promise<void> {
+    try {
+      const delegate = prisma?.chapterArtifactSyncCheckpoint;
+      if (!delegate?.upsert) return;
+      const metadataJson = JSON.stringify(payload);
+      await delegate.upsert({
+        where: {
+          novelId_chapterId_contentHash_artifactType_syncMode: {
+            novelId,
+            chapterId,
+            contentHash: cacheHash,
+            artifactType: WORKSPACE_DIAGNOSIS_CACHE_ARTIFACT_TYPE,
+            syncMode: WORKSPACE_DIAGNOSIS_CACHE_SYNC_MODE,
+          },
+        },
+        create: {
+          novelId,
+          chapterId,
+          contentHash: cacheHash,
+          artifactType: WORKSPACE_DIAGNOSIS_CACHE_ARTIFACT_TYPE,
+          syncMode: WORKSPACE_DIAGNOSIS_CACHE_SYNC_MODE,
+          status: "succeeded",
+          sourceType: "chapter_editor",
+          sourceStage: "workspace_diagnosis",
+          metadataJson,
+        },
+        update: {
+          status: "succeeded",
+          metadataJson,
+        },
+      });
+    } catch {
+      // Cache persistence must never break chapter editor workspace loading.
+    }
+  }
+
+  async getWorkspace(
+    novelId: string,
+    chapterId: string,
+    options?: { forceRefresh?: boolean },
+  ): Promise<ChapterEditorWorkspaceResponse> {
     const context = await this.loadContext(novelId, chapterId);
+    const chapterMeta = buildChapterMeta(context);
 
     if (!context.normalizedContent.trim() || context.paragraphs.length === 0) {
       return {
-        chapterMeta: {
-          chapterId: context.chapter.id,
-          order: context.chapter.order,
-          title: context.chapter.title?.trim() || "未命名章节",
-          wordCount: countEditorWords(context.normalizedContent),
-          openIssueCount: context.openAuditIssues.length,
-          styleSummary: context.styleSummary || null,
-          updatedAt: context.chapter.updatedAt instanceof Date ? context.chapter.updatedAt.toISOString() : context.chapter.updatedAt,
-        },
+        chapterMeta,
         macroContext: context.macroContext,
         diagnosticCards: [],
         recommendedTask: null,
@@ -385,72 +507,116 @@ export class ChapterEditorWorkspaceService {
       };
     }
 
+    const promptInput: ChapterEditorWorkspaceDiagnosisPromptInput = {
+      chapterTitle: `第 ${context.chapter.order} 章 · ${context.chapter.title?.trim() || "未命名章节"}`,
+      chapterMission: context.macroContext.chapterMission,
+      volumePositionLabel: context.macroContext.volumePositionLabel,
+      volumePhaseLabel: context.macroContext.volumePhaseLabel,
+      paceDirective: context.macroContext.paceDirective,
+      previousChapterBridge: context.macroContext.previousChapterBridge,
+      nextChapterBridge: context.macroContext.nextChapterBridge,
+      activePlotThreads: context.macroContext.activePlotThreads,
+      paragraphs: context.paragraphs.map((paragraph) => ({
+        index: paragraph.index,
+        text: trimPromptText(paragraph.text),
+      })),
+      openIssues: context.openAuditIssues.slice(0, 8).map((issue) => ({
+        id: issue.id,
+        severity: issue.severity,
+        auditType: issue.auditType,
+        code: issue.code,
+        evidence: trimPromptText(issue.evidence, 180),
+        fixSuggestion: trimPromptText(issue.fixSuggestion, 180),
+      })),
+    };
+
+    let resolvedModelTag: { provider?: string; model?: string } = {};
     try {
-      const result = await this.promptRunner({
-        asset: chapterEditorWorkspaceDiagnosisPrompt,
-        promptInput: {
-          chapterTitle: `第 ${context.chapter.order} 章 · ${context.chapter.title?.trim() || "未命名章节"}`,
-          chapterMission: context.macroContext.chapterMission,
-          volumePositionLabel: context.macroContext.volumePositionLabel,
-          volumePhaseLabel: context.macroContext.volumePhaseLabel,
-          paceDirective: context.macroContext.paceDirective,
-          previousChapterBridge: context.macroContext.previousChapterBridge,
-          nextChapterBridge: context.macroContext.nextChapterBridge,
-          activePlotThreads: context.macroContext.activePlotThreads,
-          paragraphs: context.paragraphs.map((paragraph) => ({
-            index: paragraph.index,
-            text: trimPromptText(paragraph.text),
-          })),
-          openIssues: context.openAuditIssues.slice(0, 8).map((issue) => ({
-            id: issue.id,
-            severity: issue.severity,
-            auditType: issue.auditType,
-            code: issue.code,
-            evidence: trimPromptText(issue.evidence, 180),
-            fixSuggestion: trimPromptText(issue.fixSuggestion, 180),
-          })),
-        } satisfies ChapterEditorWorkspaceDiagnosisPromptInput,
-        options: {
-          temperature: 0.4,
-        },
-      });
-
-      const sourceIssueIds = new Set(context.openAuditIssues.map((issue) => issue.id));
-      const diagnosticCards = result.output.cards.map((card) => mapDiagnosticCard(card, context.paragraphs, sourceIssueIds));
-      const recommendedTask = mapRecommendedTask(result.output.recommendedTask, diagnosticCards, context.paragraphs);
-
-      return {
-        chapterMeta: {
-          chapterId: context.chapter.id,
-          order: context.chapter.order,
-          title: context.chapter.title?.trim() || "未命名章节",
-          wordCount: countEditorWords(context.normalizedContent),
-          openIssueCount: context.openAuditIssues.length,
-          styleSummary: context.styleSummary || null,
-          updatedAt: context.chapter.updatedAt instanceof Date ? context.chapter.updatedAt.toISOString() : context.chapter.updatedAt,
-        },
-        macroContext: context.macroContext,
-        diagnosticCards,
-        recommendedTask,
-        refreshReason: "已基于本章内容、卷内定位与开放问题实时生成修文建议。",
-      };
-    } catch (error) {
-      console.warn("Failed to generate chapter editor workspace diagnosis.", error);
-      return {
-        chapterMeta: {
-          chapterId: context.chapter.id,
-          order: context.chapter.order,
-          title: context.chapter.title?.trim() || "未命名章节",
-          wordCount: countEditorWords(context.normalizedContent),
-          openIssueCount: context.openAuditIssues.length,
-          styleSummary: context.styleSummary || null,
-          updatedAt: context.chapter.updatedAt instanceof Date ? context.chapter.updatedAt.toISOString() : context.chapter.updatedAt,
-        },
-        macroContext: context.macroContext,
-        diagnosticCards: [],
-        recommendedTask: null,
-        refreshReason: "AI 暂未完成本章诊断，你仍可先手动定位片段或直接告诉 AI 怎么改。",
-      };
+      const resolved = await resolveModel(chapterEditorWorkspaceDiagnosisPrompt.taskType);
+      resolvedModelTag = { provider: resolved.provider, model: resolved.model };
+    } catch {
+      resolvedModelTag = {};
     }
+
+    const cacheHash = buildDiagnosisCacheHash({
+      promptInput,
+      normalizedContent: context.normalizedContent,
+      provider: resolvedModelTag.provider,
+      model: resolvedModelTag.model,
+    });
+
+    if (!options?.forceRefresh) {
+      const cached = await this.readCachedDiagnosis(novelId, chapterId, cacheHash);
+      if (cached) {
+        return {
+          chapterMeta,
+          macroContext: context.macroContext,
+          diagnosticCards: cached.diagnosticCards,
+          recommendedTask: cached.recommendedTask,
+          refreshReason: "已复用当前内容版本的章节诊断结果（正文、问题或评审模型变更后自动刷新）。",
+        };
+      }
+    }
+
+    const inFlightKey = `${novelId}:${chapterId}:${cacheHash}`;
+    if (!options?.forceRefresh) {
+      const existing = inFlightWorkspaceDiagnoses.get(inFlightKey);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const runDiagnosis = async (): Promise<ChapterEditorWorkspaceResponse> => {
+      try {
+        const result = await this.promptRunner({
+          asset: chapterEditorWorkspaceDiagnosisPrompt,
+          promptInput,
+          options: {
+            temperature: 0.2,
+            timeoutMs: WORKSPACE_DIAGNOSIS_TIMEOUT_MS,
+            novelId,
+            chapterId,
+            stage: "chapter_editor_workspace_diagnosis",
+          },
+        });
+
+        const sourceIssueIds = new Set(context.openAuditIssues.map((issue) => issue.id));
+        const diagnosticCards = result.output.cards.map((card) => mapDiagnosticCard(card, context.paragraphs, sourceIssueIds));
+        const recommendedTask = mapRecommendedTask(result.output.recommendedTask, diagnosticCards, context.paragraphs);
+
+        await this.writeCachedDiagnosis(novelId, chapterId, cacheHash, {
+          version: 1,
+          diagnosticCards,
+          recommendedTask,
+        });
+
+        return {
+          chapterMeta,
+          macroContext: context.macroContext,
+          diagnosticCards,
+          recommendedTask,
+          refreshReason: "已基于本章内容、卷内定位与开放问题实时生成修文建议。",
+        };
+      } catch (error) {
+        console.warn("Failed to generate chapter editor workspace diagnosis.", error);
+        return {
+          chapterMeta,
+          macroContext: context.macroContext,
+          diagnosticCards: [],
+          recommendedTask: null,
+          refreshReason: "AI 暂未完成本章诊断，你仍可先手动定位片段或直接告诉 AI 怎么改。",
+        };
+      }
+    };
+
+    const promise = runDiagnosis().finally(() => {
+      if (inFlightWorkspaceDiagnoses.get(inFlightKey) === promise) {
+        inFlightWorkspaceDiagnoses.delete(inFlightKey);
+      }
+    });
+    if (!options?.forceRefresh) {
+      inFlightWorkspaceDiagnoses.set(inFlightKey, promise);
+    }
+    return promise;
   }
 }

@@ -487,3 +487,28 @@ test("boundary post-validate rejects duplicated exclusive event and mirrored sta
     /独占事件|endingState 与 nextChapterEntryState/,
   );
 });
+
+test("quality-repair guidance block is marked required and survives tight chapter execution contract budgets", () => {
+  const { selectContextBlocks } = require("../dist/prompting/core/contextSelection");
+  const { volumeChapterExecutionContractPrompt } = require("../dist/prompting/prompts/novel/volume/chapterDetail.prompts");
+  const feedback = "上一版章节执行合同未通过质量门禁：semantic_public_declaration_conflict，删除本章结尾的当众放话。";
+  const input = {
+    ...createPromptInput(),
+    guidance: feedback,
+  };
+  const blocks = buildVolumeChapterDetailContextBlocks(input);
+  const guidanceBlock = blocks.find((item) => item.id === "guidance");
+  assert.ok(guidanceBlock, "guidance block must be emitted when guidance is non-empty");
+  assert.equal(guidanceBlock.required, true);
+  assert.equal(guidanceBlock.allowSummary, false);
+  assert.ok((volumeChapterExecutionContractPrompt.contextPolicy.preferredGroups ?? []).includes("guidance"));
+
+  // Even under a tight token budget where optional volume blocks are trimmed, guidance MUST survive intact.
+  const selection = selectContextBlocks(blocks, {
+    ...volumeChapterExecutionContractPrompt.contextPolicy,
+    maxTokensBudget: 600,
+  });
+  const selectedGuidance = selection.selectedBlocks.find((item) => item.id === "guidance");
+  assert.ok(selectedGuidance, "guidance block must never be dropped on retry");
+  assert.match(selectedGuidance.content, /semantic_public_declaration_conflict/);
+});

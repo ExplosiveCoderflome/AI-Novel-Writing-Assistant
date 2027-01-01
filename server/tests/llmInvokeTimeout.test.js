@@ -6,10 +6,13 @@ const assert = require("node:assert/strict");
 const {
   DEFAULT_LLM_REQUEST_TIMEOUT_MS,
   DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
+  DEFAULT_TRANSPORT_HEADERS_BODY_TIMEOUT_MS,
   createStreamTimeoutController,
+  getActiveEnforcedSilentTimeoutMs,
   resolveDefaultLlmRequestTimeoutMs,
   resolveDefaultStreamIdleTimeoutMs,
   runWithEnforcedTimeout,
+  shouldDisableDefaultTransportTimeouts,
 } = require("../dist/llm/invokeTimeout.js");
 const { attachLLMRequestLimiter } = require("../dist/llm/requestLimiter.js");
 const {
@@ -23,10 +26,70 @@ const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.promp
 const { createLlmLiveRetryMessage } = require("@ai-novel/shared/types/llmLive");
 
 test("default LLM request and stream idle timeouts provide safe non-empty defaults and honor explicit overrides (#500)", () => {
-  assert.equal(resolveDefaultLlmRequestTimeoutMs(undefined), DEFAULT_LLM_REQUEST_TIMEOUT_MS);
-  assert.equal(resolveDefaultLlmRequestTimeoutMs(45_000), 45_000);
-  assert.equal(resolveDefaultStreamIdleTimeoutMs(undefined), DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS);
-  assert.equal(resolveDefaultStreamIdleTimeoutMs(600_000), 600_000);
+  const prevDefault = process.env.LLM_DEFAULT_TIMEOUT_MS;
+  const prevIdle = process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+  delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+  delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+  try {
+    assert.equal(resolveDefaultLlmRequestTimeoutMs(undefined), DEFAULT_LLM_REQUEST_TIMEOUT_MS);
+    assert.equal(resolveDefaultLlmRequestTimeoutMs(45_000), 45_000);
+    assert.equal(resolveDefaultStreamIdleTimeoutMs(undefined), DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS);
+    assert.equal(resolveDefaultStreamIdleTimeoutMs(600_000), 600_000);
+  } finally {
+    if (prevDefault === undefined) delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+    else process.env.LLM_DEFAULT_TIMEOUT_MS = prevDefault;
+    if (prevIdle === undefined) delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    else process.env.LLM_STREAM_IDLE_TIMEOUT_MS = prevIdle;
+  }
+});
+
+test("timeout resolvers honor explicit > env > context fallback > global default and sanitize invalid values", () => {
+  const cases = [
+    {
+      name: "request timeout",
+      envKey: "LLM_DEFAULT_TIMEOUT_MS",
+      globalDefault: DEFAULT_LLM_REQUEST_TIMEOUT_MS,
+      resolve: resolveDefaultLlmRequestTimeoutMs,
+      fallback: 900_000,
+    },
+    {
+      name: "stream idle timeout",
+      envKey: "LLM_STREAM_IDLE_TIMEOUT_MS",
+      globalDefault: DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
+      resolve: resolveDefaultStreamIdleTimeoutMs,
+      fallback: 480_000,
+    },
+  ];
+
+  for (const item of cases) {
+    const previous = process.env[item.envKey];
+    try {
+      delete process.env[item.envKey];
+      // Single-arg call retains global default
+      assert.equal(item.resolve(undefined), item.globalDefault, `${item.name}: global default`);
+      // Context fallback applies when env and explicit override are absent
+      assert.equal(item.resolve(undefined, item.fallback), item.fallback, `${item.name}: context fallback`);
+      // Fractional fallback is floored
+      assert.equal(item.resolve(undefined, 123_456.9), 123_456, `${item.name}: fractional fallback`);
+      // Invalid fallback safely degrades to global default
+      for (const badFallback of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        assert.equal(item.resolve(undefined, badFallback), item.globalDefault, `${item.name}: bad fallback ${badFallback}`);
+      }
+      // Valid positive env overrides context fallback
+      process.env[item.envKey] = "320000";
+      assert.equal(item.resolve(undefined, item.fallback), 320_000, `${item.name}: env overrides fallback`);
+      // Explicit positive override beats env and fallback
+      assert.equal(item.resolve(45_000.8, item.fallback), 45_000, `${item.name}: explicit beats env and fallback`);
+      // Blank or invalid env falls back to context fallback
+      for (const badEnv of ["", "   ", "0", "-5", "abc"]) {
+        process.env[item.envKey] = badEnv;
+        assert.equal(item.resolve(undefined, item.fallback), item.fallback, `${item.name}: bad env ${JSON.stringify(badEnv)}`);
+      }
+    } finally {
+      if (previous === undefined) delete process.env[item.envKey];
+      else process.env[item.envKey] = previous;
+    }
+  }
 });
 
 test("runWithEnforcedTimeout aborts stalled streams on idle timeout (#500)", async () => {
@@ -1963,4 +2026,78 @@ test("queue budget: streamStructuredPrompt admits a queued stream without starti
   assert.deepEqual(chunks, ["{"]);
   await assert.rejects(result.complete, { name: "AbortError" });
   await holder;
+});
+
+test("getActiveEnforcedSilentTimeoutMs and shouldDisableDefaultTransportTimeouts track nested timeout guards accurately", async () => {
+  assert.equal(DEFAULT_TRANSPORT_HEADERS_BODY_TIMEOUT_MS, 300_000);
+  assert.equal(getActiveEnforcedSilentTimeoutMs(), null);
+  assert.equal(shouldDisableDefaultTransportTimeouts(null), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(undefined), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(0), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(-1), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(Number.NaN), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(Number.POSITIVE_INFINITY), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(90_000), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(180_000), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(300_000), false);
+  assert.equal(shouldDisableDefaultTransportTimeouts(480_000), true);
+
+  await runWithEnforcedTimeout({
+    label: "default-90s",
+    idleTimeoutMs: 90_000,
+    timeoutMs: 180_000,
+    run: async () => {
+      assert.equal(getActiveEnforcedSilentTimeoutMs(), 90_000);
+      assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), false);
+    },
+  });
+
+  await runWithEnforcedTimeout({
+    label: "total-only-600s",
+    timeoutMs: 600_000,
+    run: async () => {
+      assert.equal(getActiveEnforcedSilentTimeoutMs(), 600_000);
+      assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), true);
+    },
+  });
+
+  const signalOnly = new AbortController();
+  await runWithEnforcedTimeout({
+    label: "signal-only",
+    signal: signalOnly.signal,
+    run: async () => {
+      assert.equal(getActiveEnforcedSilentTimeoutMs(), null);
+      assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), false);
+    },
+  });
+
+  await runWithEnforcedTimeout({
+    label: "outer-market-radar",
+    idleTimeoutMs: 480_000,
+    timeoutMs: 900_000,
+    run: async () => {
+      assert.equal(getActiveEnforcedSilentTimeoutMs(), 480_000);
+      assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), true);
+
+      // Inner guard with signal only inherits the outer 480s limit.
+      await runWithEnforcedTimeout({
+        label: "inner-signal-only",
+        signal: signalOnly.signal,
+        run: async () => {
+          assert.equal(getActiveEnforcedSilentTimeoutMs(), 480_000);
+          assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), true);
+        },
+      });
+
+      // Inner guard with a tighter 120s budget caps the effective silent wait below 300s.
+      await runWithEnforcedTimeout({
+        label: "inner-tight",
+        timeoutMs: 120_000,
+        run: async () => {
+          assert.equal(getActiveEnforcedSilentTimeoutMs(), 120_000);
+          assert.equal(shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs()), false);
+        },
+      });
+    },
+  });
 });

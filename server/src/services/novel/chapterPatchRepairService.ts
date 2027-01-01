@@ -1,5 +1,5 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import type { ReviewIssue } from "@ai-novel/shared/types/novel";
+import { normalizePromptConstraintMode, type ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { ChapterRepairContext, ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
 import {
   applyChapterPatchRepairPlan,
@@ -89,6 +89,9 @@ export class ChapterPatchRepairService {
       .map(item => `${item.kind}:${item.summary}`);
     const allowedIssueIds = [...new Set([...allowedStyleIds, ...nonStyleIds, ...obligationIds])];
     const protectedTerms = repairContext?.writeContext.characterHardFacts?.map(item => item.name) ?? [];
+    const promptConstraintMode = normalizePromptConstraintMode(
+      repairContext?.writeContext.promptConstraintMode ?? input.runtimePackage?.context.promptConstraintMode,
+    );
     const contextBlocks = repairContext
       ? buildChapterPatchRepairContextBlocks(repairContext, issuesJson)
       : undefined;
@@ -102,6 +105,7 @@ export class ChapterPatchRepairService {
           chapterContent: input.content,
           issuesJson,
           modeHint: input.modeHint,
+          promptConstraintMode,
           styleProtection: styleIssues.length ? JSON.stringify({ allowedIssueIds, styleIssueIds: allowedStyleIds,
             reportOnly: styleIssues.filter(issue => !isStyleIssueRewritable(issue)), protectedTerms,
             ...STYLE_REWRITE_WHOLE_CHAPTER_BUDGET }) : undefined,

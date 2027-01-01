@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
+import { NOVEL_TITLE_MAX_LENGTH, WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { createManualWorkflowNovelWithFoundation } from "../application/createManualWorkflowNovel";
 import { buildFoundationBrief, type ManualCreateFoundationSnapshot } from "../../../../services/novel/director/state/foundationBrief";
 import type { Router } from "express";
@@ -92,7 +92,7 @@ const createNovelSchema = z.object({
   manualWorkflowTaskId: z.string().trim().min(1).max(128).optional(),
   directorVersion: z.enum(["v1", "v2"]).optional(),
   narrativeForm: z.enum(["long_novel", "short_story"]).optional(),
-  title: z.string().trim().min(1, "标题不能为空。"),
+  title: z.string().trim().min(1, "标题不能为空。").max(NOVEL_TITLE_MAX_LENGTH, `标题最多 ${NOVEL_TITLE_MAX_LENGTH} 个字符。`),
   penName: z.string().trim().max(40).optional(),
   description: z.string().trim().optional(),
   targetAudience: z.string().trim().optional(),
@@ -126,6 +126,7 @@ const createNovelSchema = z.object({
   styleTone: z.string().trim().optional(),
   emotionIntensity: z.enum(["low", "medium", "high"]).optional(),
   aiFreedom: z.enum(["low", "medium", "high"]).optional(),
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   defaultChapterLength: z.number().int().min(500).max(10000).optional(),
   estimatedChapterCount: z.number().int().min(1).max(2000).optional(),
@@ -136,7 +137,7 @@ const createNovelSchema = z.object({
 });
 
 const updateNovelSchema = z.object({
-  title: z.string().trim().min(1).optional(),
+  title: z.string().trim().min(1, "标题不能为空。").max(NOVEL_TITLE_MAX_LENGTH, `标题最多 ${NOVEL_TITLE_MAX_LENGTH} 个字符。`).optional(),
   penName: z.string().trim().max(40).nullable().optional(),
   description: z.string().trim().optional(),
   targetAudience: z.string().trim().nullable().optional(),
@@ -165,6 +166,7 @@ const updateNovelSchema = z.object({
   styleTone: z.string().trim().nullable().optional(),
   emotionIntensity: z.enum(["low", "medium", "high"]).nullable().optional(),
   aiFreedom: z.enum(["low", "medium", "high"]).nullable().optional(),
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   defaultChapterLength: z.number().int().min(500).max(10000).nullable().optional(),
   estimatedChapterCount: z.number().int().min(1).max(2000).nullable().optional(),

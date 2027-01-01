@@ -72,7 +72,12 @@ export async function runCandidateStructuredCall<I, O>(input: {
     asset: input.asset,
     promptInput: input.promptInput,
     contextBlocks: input.contextBlocks,
-    options: { ...input.options, reasoningEnabled: false, automaticMaxTokens: budget },
+    options: {
+      ...input.options,
+      reasoningEnabled: false,
+      automaticMaxTokens: budget,
+      disableAutomaticOutputBudgetRetry: true,
+    },
   });
   return runWithInvocationChain(async () => {
     try {

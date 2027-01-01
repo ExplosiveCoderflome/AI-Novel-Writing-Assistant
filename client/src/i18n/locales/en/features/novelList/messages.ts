@@ -1,7 +1,7 @@
 export default {
   "resourceNotAssessed": "Not assessed",
   "matchingBooks": "Matches",
-  "searchLimit": "Search is limited to 120 characters.",
+  "searchLimit": "120-character limit reached (120/120)",
   "allModes": "All types",
   "cancelDelete": "Cancel",
   "deleteWarning": "This cannot be undone.",
@@ -97,6 +97,7 @@ export default {
   "clearShelfFilters": "Clear filters",
   "draftDownloadStarted": "Your prose backup download has started.",
   "draftDownloadFailed": "Unable to download your prose backup. Try again.",
+  "exportFormatHint": "TXT and ZIP export prose manuscripts only; Markdown and JSON include full project data and saved prose.",
   "sampleNovelBadge": "Sample",
   "moreCreateWays": "More ways to start",
   "allStatuses": "All statuses",

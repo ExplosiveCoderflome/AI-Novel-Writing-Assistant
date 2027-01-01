@@ -15,6 +15,7 @@ import { AppError } from "../../middleware/errorHandler";
 import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
 import { filterImageGenerationReferences, runImageGeneration, safeJsonParse } from "../image/runtime";
 import { buildGenderLockPrompt, resolveComicStyleKeywords } from "./comicStylePrompt";
+import { isSafeComicId, resolveContainedPath } from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -66,9 +67,12 @@ export function assetImageUrl(assetId: string): string {
 
 /** 找已存盘的资产图路径 */
 export async function resolveAssetFile(assetId: string): Promise<{ filePath: string; mimeType: string } | null> {
-  const dir = assetDir(assetId);
+  if (!isSafeComicId(assetId)) return null;
+  const dir = resolveContainedPath(path.resolve(resolveGeneratedImagesRoot(), ASSETS_DIR), assetId);
+  if (!dir) return null;
   for (const [ext, mimeType] of IMAGE_EXTS) {
-    const candidate = path.join(dir, `asset.${ext}`);
+    const candidate = resolveContainedPath(dir, `asset.${ext}`);
+    if (!candidate) continue;
     try {
       await fs.access(candidate);
       return { filePath: candidate, mimeType };

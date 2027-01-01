@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { CreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
@@ -180,8 +181,7 @@ export async function generateReferenceInspirationAnalysis(
           isRetry,
         },
         options: {
-          provider: input.provider ?? "deepseek",
-          model: input.model,
+          ...writingTargetOrDefault(input),
           temperature: 0.2,
         },
       });
