@@ -194,6 +194,9 @@ test("novel list search limit uses neutral limit-reached copy at 120 chars (#757
   assert.match(studioSrc, /NOVEL_TITLE_MAX_LENGTH/);
   assert.match(studioSrc, /aria-invalid=\{basicForm\.title\.trim\(\)\.length > NOVEL_TITLE_MAX_LENGTH\}/);
   assert.match(studioSrc, /aria-describedby="basic-title-limit"/);
-  assert.match(formSrc, /const invalidTitle = basicForm\.title\.trim\(\)\.length > NOVEL_TITLE_MAX_LENGTH/);
+  assert.match(formSrc, /const invalidTitle = !isUnchangedLegacyTitle && basicForm\.title\.trim\(\)\.length > NOVEL_TITLE_MAX_LENGTH/);
   assert.match(formSrc, /invalidPenName \|\| invalidTitle/);
+
+  const payloadSrc = fs.readFileSync(path.join(root, "src/pages/novels/basicInfo/domain/payload.ts"), "utf8");
+  assert.match(payloadSrc, /omitUnchangedLegacyTitle/);
 });

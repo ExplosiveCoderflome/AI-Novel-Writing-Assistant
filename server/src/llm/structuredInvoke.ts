@@ -425,7 +425,10 @@ export const AUTOMATIC_OUTPUT_BUDGET_RETRY_CEILING = 32_768;
 export function resolveAutomaticOutputBudgetRetryMaxTokens(
   response?: StructuredResponseEvidence,
 ): number | undefined {
-  if (!response || response.failureReason !== "output_budget_exhausted") return undefined;
+  if (
+    !response
+    || (response.failureReason !== "output_budget_exhausted" && response.failureReason !== "reasoning_budget_exhausted")
+  ) return undefined;
   const trace = response.budgetTrace;
   if (!trace || trace.source !== "automatic") return undefined;
   if (trace.frozenMaxTokens != null || trace.requestedMaxTokens != null || trace.routeMaxTokens != null) {
@@ -510,6 +513,9 @@ async function tryStructuredStrategies<T>(input: {
       });
       accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, lastError.diagnostics.tokenUsage);
       lastError.diagnostics.tokenUsage = accumulatedTokenUsage;
+      if (input.baseInput.taskType && !lastError.diagnostics.taskType) {
+        lastError.diagnostics.taskType = input.baseInput.taskType;
+      }
       const reason = lastError.diagnostics.response?.failureReason;
       attempts.push({ strategy, reason, response: lastError.diagnostics.response });
       const modeFailure = strategy !== "prompt_json" && !input.baseInput.signal?.aborted
@@ -521,7 +527,7 @@ async function tryStructuredStrategies<T>(input: {
         continue;
       }
       if (
-        reason === "output_budget_exhausted"
+        (reason === "output_budget_exhausted" || reason === "reasoning_budget_exhausted")
         && !outputBudgetExpanded
         && !input.baseInput.disableAutomaticOutputBudgetRetry
         && !input.baseInput.signal?.aborted
@@ -1073,6 +1079,7 @@ export function summarizeStructuredOutputFailure(input: {
     summary: input.error instanceof StructuredOutputError && input.error.diagnostics.fallback_error
       ? input.error.message : (input.error instanceof StructuredOutputError
       ? describeStructuredBudgetTruncation(input.error.diagnostics.response, {
+        taskType: input.error.diagnostics.taskType,
         model: input.error.diagnostics.target?.model,
       }) : undefined)
       ?? emptySummary

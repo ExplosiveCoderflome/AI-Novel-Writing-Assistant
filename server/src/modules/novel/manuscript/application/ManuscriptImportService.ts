@@ -1,4 +1,4 @@
-import { DEFAULT_WRITING_LANGUAGE, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { DEFAULT_WRITING_LANGUAGE, NOVEL_TITLE_MAX_LENGTH, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
 import type { ManuscriptEncoding, ManuscriptPartitionUnit } from "@ai-novel/shared";
 import { prisma } from "../../../../db/prisma";
@@ -64,7 +64,7 @@ export class ManuscriptImportService {
   }
 
   async confirm(sessionId: string, expectedVersion: number, sourceHash: string, coverageHash: string, title: string, requestKey: string, writingLanguage: WritingLanguage = DEFAULT_WRITING_LANGUAGE) {
-    if(!title.trim()||!requestKey.trim())throw Error("MANUSCRIPT_REQUEST_INVALID");
+    if(!title.trim()||title.trim().length>NOVEL_TITLE_MAX_LENGTH||!requestKey.trim())throw Error("MANUSCRIPT_REQUEST_INVALID");
     const payloadHash = sha256(JSON.stringify({ expectedVersion, sourceHash, coverageHash, title: title.trim(), ...(writingLanguage === DEFAULT_WRITING_LANGUAGE ? {} : { writingLanguage }) }));
     return prisma.$transaction(async tx => {
        const session = await tx.manuscriptImportSession.findUnique({ where: { id: sessionId }, include: { source: true, project:true } });

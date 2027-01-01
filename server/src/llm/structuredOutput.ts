@@ -51,6 +51,7 @@ export interface StructuredOutputDiagnostics {
   primaryErrorSummary?: string | null;
   response?: StructuredResponseEvidence;
   target?: { provider: LLMProvider; model: string };
+  taskType?: string;
   attemptId?: string | null;
   strategy: StructuredOutputStrategy;
   profile: StructuredOutputProfile;

@@ -318,7 +318,7 @@ test("automatic output truncation expands once up to 32K with reasoning off and 
     assert.equal(streamCalls, 1, `source=${lockedSource} must not auto-expand`);
   }
 
-  // 4. Truncation descriptions cover endpoint, route, frozen, and automatic sources clearly.
+  // 4. Truncation descriptions cover endpoint, route, frozen, and automatic sources clearly (including reasoning exhaustion & all task route labels).
   const endpointMsg = describeStructuredBudgetTruncation({
     ...emptyResponseEvidence(24576, {
       requestedMaxTokens: null,
@@ -333,4 +333,55 @@ test("automatic output truncation expands once up to 32K with reasoning off and 
     failureReason: "output_budget_exhausted",
   }, { taskType: "fact_extraction", model: "doubao-seed-2-2-turbo" });
   assert.match(endpointMsg, /模型最大输出长度封顶.*设置 → 模型与厂商/);
+
+  const reasoningRouteMsg = describeStructuredBudgetTruncation({
+    ...emptyResponseEvidence(16384, {
+      requestedMaxTokens: null,
+      routeMaxTokens: 16384,
+      automaticMaxTokens: null,
+      source: "route",
+      endpointMaxTokens: null,
+      frozenMaxTokens: null,
+      structuredMaxTokens: null,
+      finalMaxTokens: 16384,
+    }),
+    failureReason: "reasoning_budget_exhausted",
+  }, { taskType: "state_resolution", model: "deepseek-reasoner" });
+  assert.match(reasoningRouteMsg, /只返回了思考内容.*剧情状态结算.*关闭深度思考或调高/);
+
+  // 5. Automatic reasoning exhaustion also expands once to 32K with reasoning disabled.
+  seenOptions.length = 0;
+  streamCalls = 0;
+  budgetSource = "automatic";
+  succeedOnSecond = true;
+  factory.createLLMFromResolvedOptions = () => ({
+    stream: async function* () {
+      streamCalls += 1;
+      if (streamCalls === 2) {
+        yield {
+          content: "{\"value\":\"recovered-after-reasoning\"}",
+          response_metadata: { finish_reason: "stop" },
+          usage_metadata: { input_tokens: 1000, output_tokens: 500, total_tokens: 1500 },
+        };
+        return;
+      }
+      yield {
+        content: "",
+        additional_kwargs: { reasoning_content: "深度思考耗尽了自动预算" },
+        response_metadata: { finish_reason: "length" },
+        usage_metadata: { input_tokens: 1000, output_tokens: 16384, total_tokens: 17384 },
+      };
+    },
+  });
+  const reasoningRecovered = await structuredInvoke.invokeStructuredLlmDetailed({
+    ...input(),
+    model: "doubao-seed-2-2-turbo",
+    taskType: "state_resolution",
+    reasoningEffort: "high",
+  });
+  assert.deepEqual(reasoningRecovered.data, { value: "recovered-after-reasoning" });
+  assert.equal(streamCalls, 2);
+  const reasoningCalls = seenOptions.filter((row) => row.executionMode === "structured");
+  assert.equal(reasoningCalls[1].automaticMaxTokens, 32768);
+  assert.equal(reasoningCalls[1].reasoningEnabled, false);
 });

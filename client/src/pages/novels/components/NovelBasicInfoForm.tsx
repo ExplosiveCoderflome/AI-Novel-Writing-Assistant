@@ -57,6 +57,7 @@ interface StoryModeOption {
 
 interface NovelBasicInfoFormProps {
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   genreOptions: GenreOption[];
   storyModeOptions: StoryModeOption[];
   worldOptions: WorldOption[];
@@ -86,6 +87,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   useUiTranslation("novelBasicInfoForm");
   const {
     basicForm,
+    initialTitle,
     genreOptions,
     storyModeOptions,
     worldOptions,
@@ -113,7 +115,10 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   const invalidLength = lengthCleared || !Number.isInteger(basicForm.defaultChapterLength)
     || basicForm.defaultChapterLength < 500 || basicForm.defaultChapterLength > 10000;
   const invalidPenName = basicForm.penName.trim().length > 40;
-  const invalidTitle = basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
+  const isUnchangedLegacyTitle = typeof initialTitle === "string"
+    && basicForm.title.trim() === initialTitle.trim()
+    && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
+  const invalidTitle = !isUnchangedLegacyTitle && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
   const continuationSourceMissing = basicForm.writingMode === "continuation"
     && (
       (basicForm.continuationSourceType === "novel" && !basicForm.sourceNovelId)

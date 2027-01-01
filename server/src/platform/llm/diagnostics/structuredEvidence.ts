@@ -13,11 +13,21 @@ export function describeProviderDefaultTruncation(response?: StructuredResponseE
 
 const TASK_ROUTE_LABELS: Record<string, string> = {
   planner: "大纲策划",
+  outline_planning: "大纲策划",
   writer: "正文生成",
+  chapter_drafting: "正文生成",
   review: "章节审校",
+  chapter_review: "章节审校",
+  light_review: "轻审校",
+  critical_review: "深度审校",
   repair: "章节修复",
+  chapter_repair: "章节修复",
+  replan: "卷纲重规划",
+  state_resolution: "剧情状态结算",
   fact_extraction: "事实提取",
   summary: "章节摘要",
+  summary_generation: "章节摘要",
+  chat: "创作对话",
   character: "角色设定",
   world: "世界设定",
   book_analysis: "拆书分析",
@@ -31,7 +41,8 @@ export function describeStructuredBudgetTruncation(
 ): string | undefined {
   const providerMessage = describeProviderDefaultTruncation(response);
   if (providerMessage) return providerMessage;
-  if (response?.failureReason !== "output_budget_exhausted") return undefined;
+  const isReasoningExhausted = response?.failureReason === "reasoning_budget_exhausted";
+  if (response?.failureReason !== "output_budget_exhausted" && !isReasoningExhausted) return undefined;
   const trace = response.budgetTrace;
   if (!trace) return undefined;
 
@@ -54,23 +65,27 @@ export function describeStructuredBudgetTruncation(
     provider: "服务商默认上限",
   };
   const limitDesc = limitValue ? `本次输出上限为 ${limitValue}（来源：${sourceLabels[trace.source]}）。` : "";
+  const headline = isReasoningExhausted
+    ? "模型只返回了思考内容，输出 Token 已在生成正文前耗尽（finish_reason=length/max_tokens）。"
+    : "模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。";
+  const reasoningHint = isReasoningExhausted ? "关闭深度思考或" : "";
 
   switch (trace.source) {
     case "automatic": {
       const routeTarget = routeLabel ? `「${routeLabel}」路由` : "对应任务路由";
-      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}如需提高输出 Token 上限，请到「设置 → 模型路由管理」将${routeTarget}的厂商与模型设为${modelLabel}后再调高「最大输出长度」（若路由模型与当前运行模型不一致，该路由的最大输出设置不会生效）；也可更换支持更大输出的模型后重试。`;
+      return `${headline}${limitDesc}${reported}如需${reasoningHint}提高输出 Token 上限，请到「设置 → 模型路由管理」将${routeTarget}的厂商与模型设为${modelLabel}后再调整（若路由模型与当前运行模型不一致，该路由设置不会生效）；也可更换支持更大输出的模型后重试。`;
     }
     case "route": {
       const routeTarget = routeLabel ? `「${routeLabel}」路由` : "对应任务路由";
-      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型路由管理」调高${routeTarget}的「最大输出长度」（提高输出 Token 上限），或更换模型后重试。`;
+      return `${headline}${limitDesc}${reported}请到「设置 → 模型路由管理」${reasoningHint}调高${routeTarget}的「最大输出长度」（提高输出 Token 上限），或更换模型后重试。`;
     }
     case "endpoint":
-      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型与厂商」检查${modelLabel}的「最大输出长度」上限（提高输出 Token 上限），或更换支持更大输出的模型后重试。`;
+      return `${headline}${limitDesc}${reported}请到「设置 → 模型与厂商」检查${modelLabel}的「最大输出长度」上限（${reasoningHint}提高输出 Token 上限），或更换支持更大输出的模型后重试。`;
     case "frozen":
-      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请到「设置 → 模型路由管理」提高输出 Token 上限后重新发起任务，或更换支持更大输出的模型。`;
+      return `${headline}${limitDesc}${reported}请到「设置 → 模型路由管理」${reasoningHint}提高输出 Token 上限后重新发起任务，或更换支持更大输出的模型。`;
     case "task":
     default:
-      return `模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens），结果不完整。${limitDesc}${reported}请提高输出 Token 上限后重试，或更换支持更大输出的模型。`;
+      return `${headline}${limitDesc}${reported}请${reasoningHint}提高输出 Token 上限后重试，或更换支持更大输出的模型。`;
   }
 }
 
