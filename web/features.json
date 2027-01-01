@@ -1133,7 +1133,28 @@
         "crates/ga-daemon/src/ipc_reflexes.rs",
         "crates/ga-daemon/src/mission_workspace.rs",
         "crates/ga-daemon/src/model_adapter.rs",
-        "crates/ga-daemon/src/mission_workers.rs"
+        "crates/ga-daemon/src/mission_workers.rs",
+        "scripts/offline_ca_ts_regression_gate.py"
+      ]
+    },
+    {
+      "id": "offline-ca-ts-regression-gate",
+      "category": "brain",
+      "status": "active",
+      "since": "v2.9",
+      "name": "Offline Zero-Egress Regression Gate for ca-ts & xagent",
+      "name_zh": "离线零外发回归门禁（防退化与防刷分）",
+      "summary": "Evaluates Arm A vs Arm B outputs offline using hardened xagent calculators (separating confirmed AWS signals from [TBC] gap disclosures, split prose vs table slide craft), OOXML overlap checks, Drawio warning counts, verifyTraSpec buckets, and factual preservation invariants. Records promotions and rejected hypotheses append-only (Zero Deletion).",
+      "summary_zh": "每次改动专家包或渲染器后，本机全离线自动打分并对比历史最佳成绩：绝不外发客户数据、绝不删失败记录，并拆开「已实现信号」与「[TBC] 待办清单」防止刷分。",
+      "how_to_use": "Run: python -X utf8 scripts/offline_ca_ts_regression_gate.py --arm-a-dir <A> --arm-b-dir <B> --state-dir <state> --update-best",
+      "how_to_use_zh": "运行 scripts/offline_ca_ts_regression_gate.py 对比基线和候选版本，仅当所有硬门禁通过且核心指标提升时才刷新历史最佳。",
+      "triggers": [
+        "scripts/offline_ca_ts_regression_gate.py"
+      ],
+      "endpoints": [],
+      "files": [
+        "scripts/offline_ca_ts_regression_gate.py",
+        "scripts/test_offline_ca_ts_regression_gate.py"
       ]
     },
     {
