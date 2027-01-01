@@ -228,8 +228,8 @@ function createVolumeDetailSystemPrompt(detailMode: VolumeChapterDetailPromptInp
       "exclusiveEvent 表示只能由本章承担的一次性里程碑事件，必须具体，不能写成空泛主题。",
       "endingState 表示本章写完时的稳定局面。",
       "nextChapterEntryState 表示下一章开场时应承接的入口状态，必须与 endingState 强关联但不能逐字重复。",
-      "边界合同必须保证：上一章已完成的独占事件不重复，本章独占事件不偷跑到下一章，下一章只承接状态不重演本章里程碑。",
-      "各字段必须与当前卷节奏和相邻章节保持一致。",
+      "边界合同必须保证：上一章已完成的独占事件不重复，本章独占事件不偷跑到下一章，下一章只承接状态不重演本章里程碑；本章 endingState 必须相对上一章产生实质推进，不得与上一章落在同一对峙或相同收尾状态；mustAvoid 仅用于保护后续章节的独占事件与未到揭露时机的秘密，不得禁止现场核心当事角色开口质疑、互动或表态。",
+      "各字段必须与当前卷节奏、作品时代/制度常识及相邻章节保持一致，不得使用“那件要命事/某张表”等含糊占位词替代具体利害。",
       "如果 conflict_level_curve 标出用户锚定的 conflictLevel，该数值是硬约束，不得改写。",
     ].join("\n");
   }
@@ -238,7 +238,7 @@ function createVolumeDetailSystemPrompt(detailMode: VolumeChapterDetailPromptInp
     "当前任务是生成可直接交给正文生成器的章节执行合同。",
     "只输出严格 JSON，且只包含 taskSheet、readerExperience、sceneCards 三个字段。",
     "taskSheet 是给用户读的简洁执行摘要，需要覆盖情绪基调、冲突对象、关键推进和收尾要求。",
-    "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。",
+    "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。涉及核心危机、关键物件或强硬阻拦（如“火坑/要命事”）时必须点明具体利害因果，禁止写成空泛占位语，并尊重作品既定时代背景与职业制度常识；相邻两章的 taskSheet 不得重复安排同一次表态或立话兜圈。",
     "readerExperience 是本章唯一的读者体验合同，必须包含 readerQuestion、promisedReward、rewardLevel、protagonistWant、primaryResistance、keyTurn、emotionalShift、informationReveal、netChange、inheritedHookResponsibilities、endingHook。",
     "rewardLevel 只能是 setup、partial、major；由本章在卷节奏与 target_volume 所标明的本卷峰谷档位（peakTier / peakClimaxEvent）共同决定：蓄力铺垫与收束余韵卷以 setup/partial 为主，低谷代价卷突出代价与转折，阶段小高潮/中段大转折/终局大高潮卷仅在承担核心高潮兑现的章节使用 major，不要每章都写成 major。",
     "inheritedHookResponsibilities 必须优先承接相邻章已经提出的问题；没有明确旧钩子时返回空数组，不要编造。",
@@ -280,11 +280,11 @@ function createExecutionContractSystemPrompt(): string {
     "purpose 用一句话说明本章到底要推进什么，不要写成摘要复述。",
     "exclusiveEvent / endingState / nextChapterEntryState 等字段不可缺失，它们是章节的硬边界合同。",
     "taskSheet 是给正文写作器的简洁执行指令，sceneCards 是 3-8 个场景卡的执行拆解。",
-    "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。",
+    "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。涉及核心危机、关键物件或强硬阻拦时必须写出具体利害因果，禁止用“那件要命事/某张表”等含糊代词充当悬念，并严格遵守作品既定时代、职业与制度常识。",
     "readerExperience 是本章唯一的读者体验合同，必须完整包含 readerQuestion、promisedReward、rewardLevel、protagonistWant、primaryResistance、keyTurn、emotionalShift、informationReveal、netChange、inheritedHookResponsibilities、endingHook。",
     "rewardLevel 只能使用 setup、partial、major；须结合 target_volume 中的本卷峰谷档位（peakTier / peakClimaxEvent）与本章在卷内位置校准（蓄力铺垫/收束余韵卷以 setup 或 partial 为主，高潮卷在核心高潮兑现章才使用 major）；promisedReward 和 netChange 必须能在正文中被读者直接感知。",
     "sceneCards 除原字段外还必须包含 resistance、turn、emotionalShift、readerValue，确保每个场景都有阻力、转折和读者价值。",
-    "taskSheet 和 sceneCards 只能执行当前章的合同，不得提前占用相邻章的一次性事件，也不得重写上一章已经完成的里程碑。",
+    "taskSheet 和 sceneCards 只能执行当前章的合同，不得提前占用相邻章的一次性事件，也不得重写上一章已经完成的里程碑；首场 sceneCard 的 entryState 必须承接上一章真实结束态继续往后推，endingState 须与上一章实质不同，不得在相邻两章重复安排同一次表态/立话收尾；mustAvoid 仅保护后续独占事件与秘密，不得把现场核心当事角色禁言成沉默背景板。",
     "如果 conflict_level_curve 标出用户锚定的 conflictLevel，该数值是硬约束，不得改写。",
     "如果最近章节已经连续使用相同开场、相同推进路数或同类钩子，本章必须通过 sceneCards 主动做出差异化。",
     "purpose、边界字段和 readerExperience 各字段只写 1 句，单字段不超过 120 个字符；taskSheet 不超过 300 个字符。",
@@ -306,7 +306,7 @@ function buildChapterDetailPrompt(contextText: string, detailMode: VolumeChapter
 const baseContextPolicy = {
   maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeChapterDetail,
   requiredGroups: ["book_contract", "target_volume", "chapter_neighbors", "chapter_detail_draft"],
-  preferredGroups: ["adaptation_carryover", "recent_execution_contracts", "macro_constraints", "target_beat_sheet", "volume_window"],
+  preferredGroups: ["guidance", "adaptation_carryover", "recent_execution_contracts", "macro_constraints", "target_beat_sheet", "volume_window"],
   reservedGroupBudgets: {
     recent_execution_contracts: 1800,
     target_beat_sheet: 600,

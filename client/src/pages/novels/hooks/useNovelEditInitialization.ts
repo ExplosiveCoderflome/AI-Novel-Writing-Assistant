@@ -129,6 +129,7 @@ export function useNovelEditInitialization({
       styleTone: detail.styleTone ?? "",
       emotionIntensity: detail.emotionIntensity ?? "medium",
       aiFreedom: detail.aiFreedom ?? "medium",
+      promptConstraintMode: detail.promptConstraintMode === "free" ? "free" : "strict",
       postGenerationStyleReviewEnabled: detail.postGenerationStyleReviewEnabled ?? true,
       defaultChapterLength: detail.defaultChapterLength ?? 2800,
       estimatedChapterCount: detail.estimatedChapterCount ?? DEFAULT_ESTIMATED_CHAPTER_COUNT,

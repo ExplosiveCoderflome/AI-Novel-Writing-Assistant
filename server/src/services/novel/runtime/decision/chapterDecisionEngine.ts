@@ -151,6 +151,21 @@ export function evaluateChapterAcceptance(input: {
   };
 }
 
+function hasHardLengthOverrun(
+  runtimePackage: ChapterRuntimePackage,
+  assessment?: ChapterAcceptanceAssessmentResult["assessment"],
+): boolean {
+  const openMatch = (runtimePackage.audit?.openIssues ?? []).some(
+    (issue) => issue.code?.trim().toLowerCase() === "length_over_hard_max",
+  );
+  if (openMatch) {
+    return true;
+  }
+  return (assessment?.blockingIssues ?? []).some(
+    (issue) => issue.code?.trim().toLowerCase() === "length_over_hard_max",
+  );
+}
+
 /** Pure decision after evaluating the initial draft. */
 export function decideAfterOriginalAcceptance(input: {
   evaluation: ChapterEvaluationSummary;
@@ -165,6 +180,31 @@ export function decideAfterOriginalAcceptance(input: {
     return { kind: "commit_original", reasonCode: "original_accepted", markNeedsRepair: false };
   }
   if (evaluation.shouldPauseForAcceptance) {
+    // Only recover via one bounded heavy_repair when acceptance explicitly diagnosed an executable
+    // chapter-level rewrite (NOT plan_misalignment and ZERO manual-only directives) for high/critical defects.
+    const directives = input.acceptanceAssessment?.repairDirectives
+      ?? evaluation.runtimePackage.meta?.repairDirectives
+      ?? [];
+    const hasSevereBlockingIssue = (input.acceptanceAssessment?.blockingIssues ?? []).some(
+      (issue) => issue.severity === "critical" || issue.severity === "high",
+    ) || (evaluation.runtimePackage.audit?.openIssues ?? []).some(
+      (issue) => issue.severity === "critical" || issue.severity === "high",
+    );
+    const canAutoRecoverRewrite = policy.autoRepair
+      && policy.repairMode !== "detect_only"
+      && attempt < effectiveMaxRetries
+      && input.acceptanceAssessment?.repairability === "rewrite_needed"
+      && directives.length > 0
+      && directives.some((directive) => directive.mode === "rewrite")
+      && directives.every((directive) => directive.mode !== "manual")
+      && hasSevereBlockingIssue;
+    if (canAutoRecoverRewrite) {
+      return {
+        kind: "attempt_repair",
+        reasonCode: "rewrite_needed_recovery",
+        effectiveRepairMode: "heavy_repair",
+      };
+    }
     return { kind: "commit_original", reasonCode: "pause_for_acceptance", markNeedsRepair: false };
   }
   if (!policy.autoRepair || policy.repairMode === "detect_only") {
@@ -197,6 +237,8 @@ export function decideAfterOriginalAcceptance(input: {
   }
 
   const adaptationOnly = hasOnlyAdaptationProperNounIssue(input.acceptanceAssessment);
+  const needsWholeChapterLengthCompression = !adaptationOnly
+    && hasHardLengthOverrun(evaluation.runtimePackage, input.acceptanceAssessment);
   return {
     kind: "attempt_repair",
     reasonCode: evaluation.styleLeakageIssues.length > 0
@@ -204,7 +246,11 @@ export function decideAfterOriginalAcceptance(input: {
       : adaptationOnly
         ? "adaptation_proper_noun_only"
         : "quality_repair",
-    effectiveRepairMode: adaptationOnly ? "light_repair" : policy.repairMode,
+    effectiveRepairMode: adaptationOnly
+      ? "light_repair"
+      : needsWholeChapterLengthCompression
+        ? "heavy_repair"
+        : policy.repairMode,
   };
 }
 

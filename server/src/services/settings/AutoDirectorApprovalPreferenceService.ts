@@ -38,10 +38,6 @@ function parsePointCodes(value: string | null | undefined, hasStoredValue: boole
   return normalizeDirectorAutoApprovalPointCodes(value.split(",").map((item) => item.trim()));
 }
 
-function stringifyPointCodes(values: readonly string[] | undefined): string {
-  return normalizeDirectorAutoApprovalPointCodes(values).join(",");
-}
-
 function buildSettings(approvalPointCodes: readonly string[] | null | undefined): DirectorAutoApprovalPreferenceSettings {
   return {
     approvalPointCodes: normalizeDirectorAutoApprovalPointCodes(approvalPointCodes),
@@ -67,23 +63,4 @@ export async function getAutoDirectorApprovalPreferenceSettings(): Promise<Direc
     }
     throw error;
   }
-}
-
-export async function saveAutoDirectorApprovalPreferenceSettings(input: {
-  approvalPointCodes: string[];
-}): Promise<DirectorAutoApprovalPreferenceSettings> {
-  const nextCodes = normalizeDirectorAutoApprovalPointCodes(input.approvalPointCodes, []);
-  try {
-    await prisma.appSetting.upsert({
-      where: { key: APPROVAL_POINT_CODES_KEY },
-      update: { value: stringifyPointCodes(nextCodes) },
-      create: { key: APPROVAL_POINT_CODES_KEY, value: stringifyPointCodes(nextCodes) },
-    });
-  } catch (error) {
-    if (isMissingTableError(error) || isDbUnavailableError(error)) {
-      return buildSettings(nextCodes);
-    }
-    throw error;
-  }
-  return buildSettings(nextCodes);
 }

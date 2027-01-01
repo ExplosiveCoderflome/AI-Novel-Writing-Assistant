@@ -1,4 +1,5 @@
 import {prisma} from "../../db/prisma";
+import {assessChapterExecutionContractShape} from "@ai-novel/shared/types/chapterTaskSheetQuality";
 import {isSavedVolumeChapterListComplete, savedExecutionContract, type ExistingNovelAsset, type RunContract} from "../../modules/director";
 import {readPageContractSync} from "../../services/novel/volume/pageContract";
 import {normalizeVolumeWorkspaceDocument} from "../../services/novel/volume/volumeWorkspaceDocument";
@@ -66,8 +67,27 @@ export async function readExistingAssets(contract: RunContract): Promise<Existin
       const planned = workspace.volumes.flatMap(item => item.chapters).filter(item => inRange(item.chapterOrder))
         .sort((a, b) => a.chapterOrder - b.chapterOrder);
       const complete = planned.length === range.to - range.from + 1 && planned.every((item, index) =>
-        item.chapterOrder === range.from + index && item.taskSheet?.trim() && item.sceneCards?.trim()
-        && (!contract.launchInput?.targetVolumeId || item.volumeId === contract.launchInput.targetVolumeId));
+        item.chapterOrder === range.from + index
+        && (!contract.launchInput?.targetVolumeId || item.volumeId === contract.launchInput.targetVolumeId)
+        && assessChapterExecutionContractShape({
+          novelId,
+          volumeId: item.volumeId,
+          chapterId: item.id,
+          chapterOrder: item.chapterOrder,
+          title: item.title,
+          summary: item.summary,
+          purpose: item.purpose,
+          exclusiveEvent: item.exclusiveEvent,
+          endingState: item.endingState,
+          nextChapterEntryState: item.nextChapterEntryState,
+          conflictLevel: item.conflictLevel,
+          revealLevel: item.revealLevel,
+          targetWordCount: item.targetWordCount,
+          mustAvoid: item.mustAvoid,
+          payoffRefs: item.payoffRefs,
+          taskSheet: item.taskSheet,
+          sceneCards: item.sceneCards,
+        }).canEnterExecution);
       const saved = chapters.filter(item => inRange(item.order));
       const stale = complete && (await readStaleChapterExecutionOrders(novelId, saved)).size > 0;
       if (complete && !stale) {

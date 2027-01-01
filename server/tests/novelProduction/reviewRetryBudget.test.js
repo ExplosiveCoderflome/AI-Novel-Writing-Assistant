@@ -68,16 +68,22 @@ for (const maxRetries of [0, 1, 3, 5]) {
     await assert.rejects(budget.runCheck('initial', invoke));
     await budget.recordResult('initial', false);
     assert.equal(calls.length, 1 + maxRetries);
-    assert.deepEqual(budget.summary(), { maxRetries, used: maxRetries, exhausted: true, onExhausted: 'continue_with_warning' });
+    assert.deepEqual(budget.summary(), {
+      maxRetries,
+      used: maxRetries,
+      usedByScope: { initial: maxRetries, candidate: 0 },
+      exhausted: true,
+      onExhausted: 'continue_with_warning',
+    });
     for (const repair of calls.filter(c => c.kind === 'repair')) {
       assert.ok(repair.messages.some(message => String(message.content).includes('手抄件在林砚手里')));
     }
   });
 }
 
-test('semantic correction and candidate verification share the same chapter allowance', async t => {
+test('initial acceptance and candidate verification each receive an independent retry allowance (#767)', async t => {
   const calls = models(t, () => '{"value":"wrong"}');
-  const budget = createTransientChapterReviewRetryBudget({ maxRetries: 2, onExhausted: 'pause_for_manual' });
+  const budget = createTransientChapterReviewRetryBudget({ maxRetries: 1, onExhausted: 'pause_for_manual' });
   const { chapterAcceptanceAssessmentPrompt } = require('../../dist/prompting/prompts/novel/chapterAcceptance.prompts');
   const { id, version, taskType, mode } = chapterAcceptanceAssessmentPrompt;
   const asset = { id, version, taskType, mode,
@@ -87,13 +93,34 @@ test('semantic correction and candidate verification share the same chapter allo
   const options = { provider: 'deepseek', model: 'offline-model' };
   await assert.rejects(budget.runCheck('initial', () => runStructuredPrompt({ asset, promptInput: {}, options })),
     /evidence is not from the candidate/);
-  assert.equal(calls.length, 3);
-  assert.equal(budget.summary().used, 2);
-  // A repaired candidate has one normal first verification, but no new correction allowance.
+  // Initial check gets 1 normal request + 1 semantic retry = 2 calls.
+  assert.equal(calls.length, 2);
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 0 });
+  // Candidate re-verification gets its own 1 normal request + 1 semantic retry = 2 calls (total 4), never starved by initial.
   await assert.rejects(budget.runCheck('candidate', () => runStructuredPrompt({ asset, promptInput: {}, options })),
     /evidence is not from the candidate/);
   assert.equal(calls.length, 4);
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 1 });
   assert.equal(budget.summary().used, 2);
+});
+
+test('legacy single-counter review retry checkpoint attributes prior usage conservatively to initial while granting candidate its own slot (#767)', async () => {
+  const { ChapterReviewRetryBudget, chapterReviewRetryStateSchema } = require('../../dist/services/novel/runtime/acceptance/retries/ChapterReviewRetryBudget');
+  let state = chapterReviewRetryStateSchema.parse({
+    version: 1,
+    policy: { maxRetries: 1, onExhausted: 'continue_with_warning' },
+    used: 1,
+    startedChecks: ['initial'],
+    failedChecks: [],
+  });
+  const budget = new ChapterReviewRetryBudget(state, { update: async change => (state = change(state)) });
+  // Initial already spent its 1 retry before restart -> cannot spend another.
+  await assert.rejects(budget.runCheck('initial', claimModelRequest));
+  // Candidate starts cleanly (first check) and still gets its own 1 retry, then stops.
+  await budget.runCheck('candidate', claimModelRequest);
+  await budget.runCheck('candidate', claimModelRequest);
+  await assert.rejects(budget.runCheck('candidate', claimModelRequest));
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 1 });
 });
 
 test('transport retries cannot bypass a zero retry allowance', async t => {
@@ -221,4 +248,77 @@ test('a trusted final assessment is not labelled exhausted because an earlier ch
   assert.equal(result.pass, true);
   assert.equal(result.reviewRetries.exhausted, false);
   assert.equal(result.reviewRetries.used, 1);
+});
+
+test('per-scope exhausted review retries report per-scope counts without exceeding maxRetries and hard-length retention states length risk (#767)', async t => {
+  const { chapterQualityLoopService } = require('../../dist/services/novel/quality/ChapterQualityLoopService');
+  const { applyChapterQualityClosure } = require('../../dist/services/novel/production/qualityClosure/ChapterQualityClosure');
+  const { selectChapterRepairCandidate } = require('../../dist/services/novel/runtime/selection/ChapterRepairCandidateSelection');
+  const original = chapterQualityLoopService.recordAssessment;
+  chapterQualityLoopService.recordAssessment = async () => undefined;
+  t.after(() => { chapterQualityLoopService.recordAssessment = original; });
+
+  const decisions = [], alerts = [];
+  await applyChapterQualityClosure({
+    governance: {
+      novelId: 'offline',
+      issueGovernanceVersion: 1,
+      policy: DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,
+      policySource: 'task_snapshot',
+    },
+    novelId: 'offline',
+    jobId: 'job-per-scope',
+    chapter: { id: 'c', order: 7 },
+    chapterResult: {
+      reviewExecuted: false,
+      pass: false,
+      score: {},
+      issues: [],
+      runtimePackage: null,
+      retryCountUsed: 1,
+      reviewRetries: {
+        maxRetries: 1,
+        used: 2,
+        usedByScope: { initial: 1, candidate: 1 },
+        onExhausted: 'continue_with_warning',
+        exhausted: true,
+      },
+    },
+    qualityThreshold: 75,
+    runtimePayload: { autoReview: true },
+    qualityAlertDetails: alerts,
+    replanAlertDetails: [],
+    recoverableRepairDetails: [],
+    onIssueDecision: decision => decisions.push(decision),
+    runLocalReplan: async () => { throw new Error('exhaustion must not start a replan'); },
+  });
+
+  assert.ok(alerts.at(-1).includes('初审 1/1 次、复检 1/1 次'));
+  assert.equal(alerts.at(-1).includes('2/1'), false);
+
+  const selection = selectChapterRepairCandidate({
+    original: {
+      content: '原稿超长内容',
+      pass: false,
+      runtimePackage: {
+        audit: {
+          score: { overall: 72 },
+          openIssues: [{ severity: 'high', code: 'length_over_hard_max', evidence: '超硬上限' }],
+        },
+        obligationCoverage: { missing: [] },
+      },
+    },
+    candidate: {
+      content: '压缩后候选稿',
+      pass: false,
+      assessmentVerified: false,
+      runtimePackage: {
+        audit: { score: { overall: 0 }, openIssues: [] },
+        obligationCoverage: { missing: [] },
+      },
+    },
+  });
+  assert.equal(selection.selected, 'original');
+  assert.equal(selection.reasonCode, 'original_retained_unverified_review');
+  assert.match(selection.reason, /超出字数硬上限/);
 });

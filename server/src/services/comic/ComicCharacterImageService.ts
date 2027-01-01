@@ -22,6 +22,7 @@ import {
 } from "../image/runtime";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { buildGenderLockPrompt, resolveComicStyleKeywords } from "./comicStylePrompt";
+import { assertContainedPath, isSafeComicId, resolveContainedPath } from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -89,8 +90,16 @@ const EXPRESSION_LABELS: Record<CharacterExpressionId, string> = {
   cold: "冷漠",
 };
 
+function resolveComicCharacterDir(charId: string): string | null {
+  if (!isSafeComicId(charId)) return null;
+  return resolveContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_CHARS_DIR), charId);
+}
+
 function comicCharacterDir(charId: string): string {
-  return path.join(resolveGeneratedImagesRoot(), COMIC_CHARS_DIR, charId);
+  if (!isSafeComicId(charId)) {
+    throw new AppError("非法的资源路径。", 400, { uiMessage: { key: "serviceErrors:invalidResourcePath" } });
+  }
+  return assertContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_CHARS_DIR), charId);
 }
 
 function sheetUrl(charId: string): string {
@@ -280,7 +289,8 @@ function buildExpressionPrompt(character: {
 }
 
 async function removeOldAssetFiles(charId: string, basename: string, keepExt: string): Promise<void> {
-  const dir = comicCharacterDir(charId);
+  const dir = resolveComicCharacterDir(charId);
+  if (!dir) return;
   for (const [ext] of IMAGE_EXTS) {
     if (ext === keepExt) continue;
     await fs.unlink(path.join(dir, `${basename}.${ext}`)).catch(() => {});
@@ -291,7 +301,8 @@ async function resolveAssetFile(
   charId: string,
   basename: string,
 ): Promise<{ filePath: string; mimeType: string } | null> {
-  const dir = comicCharacterDir(charId);
+  const dir = resolveComicCharacterDir(charId);
+  if (!dir) return null;
   for (const [ext, mimeType] of IMAGE_EXTS) {
     const filePath = path.join(dir, `${basename}.${ext}`);
     try { await fs.access(filePath); return { filePath, mimeType }; } catch { /* try next */ }
@@ -572,7 +583,9 @@ export class ComicCharacterImageService {
   }
 
   async resolveArchivedSheetFile(charId: string, version: number): Promise<{ filePath: string; mimeType: string } | null> {
-    const dir = comicCharacterDir(charId);
+    if (!Number.isInteger(version) || version < 1) return null;
+    const dir = resolveComicCharacterDir(charId);
+    if (!dir) return null;
     for (const [ext, mimeType] of IMAGE_EXTS) {
       const filePath = path.join(dir, `character-sheet.v${version}.${ext}`);
       try { await fs.access(filePath); return { filePath, mimeType }; } catch { /* try next */ }

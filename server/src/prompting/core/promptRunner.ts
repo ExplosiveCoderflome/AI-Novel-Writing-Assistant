@@ -250,6 +250,17 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
         || requestBudget?.remaining() === 0
         || (sharedCorrectionBudget !== undefined && totalRepairAttempts + semanticRetryAttempts >= sharedCorrectionBudget)
         || asset.semanticRetryPolicy?.shouldRetry?.(error, semanticRetryAttempts) === false) {
+        if (requestBudget?.remaining() === 0 && !input.asset.postValidateFailureRecovery) {
+          logPromptEvent({
+            event: "semantic_retry_skipped",
+            asset,
+            context: input.context,
+            provider: input.options?.provider,
+            model: input.options?.model,
+            attempt: semanticRetryAttempts,
+            validationError: `review_retry_budget_exhausted: ${stringifyPromptError(error)}`,
+          });
+        }
         if (input.asset.postValidateFailureRecovery) {
           const recoveredOutput = input.asset.postValidateFailureRecovery({
             promptInput: input.promptInput,
@@ -363,6 +374,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
           structuredStrategy: input.options?.structuredStrategy as never,
           diagnosticContext: input.options?.structuredDiagnosticContext,
           transportRetryCount: input.options?.structuredTransportRetryCount,
+          disableAutomaticOutputBudgetRetry: input.options?.disableAutomaticOutputBudgetRetry,
           timeoutMs: input.options?.timeoutMs,
           idleTimeoutMs: input.options?.idleTimeoutMs,
           signal: input.options?.signal,
@@ -522,6 +534,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
       structuredStrategy: input.options?.structuredStrategy as never,
       diagnosticContext: input.options?.structuredDiagnosticContext,
       transportRetryCount: input.options?.structuredTransportRetryCount,
+      disableAutomaticOutputBudgetRetry: input.options?.disableAutomaticOutputBudgetRetry,
       timeoutMs: input.options?.timeoutMs,
       idleTimeoutMs: input.options?.idleTimeoutMs,
       signal: input.options?.signal,

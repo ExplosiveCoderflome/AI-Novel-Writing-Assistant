@@ -1,6 +1,7 @@
 export default {
   "chapterLengthRange": "Enter a whole number between 500 and 10,000 for chapter length.",
   "penNameLimit": "Use up to 40 characters for your pen name.",
+  "titleLimit": "Use up to {{max}} characters for the title.",
   "recommended": "Recommended",
   "fillingIn": "Filling in…",
   "helpMeFillThisIn": "Help me fill this in",
@@ -80,6 +81,7 @@ export default {
   "aiCollaboration": "AI collaboration",
   "chooseHowYouAndAiShareTheWorkAnd": "Choose how you and AI share the work and how far the system can proceed automatically.",
   "projectMode": "Project mode",
+  "promptConstraintMode": "Prose prompt mode",
   "aiFreedom": "AI freedom",
   "resourceReadiness": "Resource self-assessment",
   "meansJustStartingMeansTheSettingCharactersAndPlans": "0 means just starting; 100 means the setting, characters and plans are well prepared.",

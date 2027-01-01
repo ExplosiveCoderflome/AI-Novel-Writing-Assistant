@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { FlaskConical } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -40,9 +40,14 @@ export default function NovelChapterEdit() {
     queryFn: () => getNovelDetail(id),
     enabled: Boolean(id),
   });
+  const forceRefreshNextRef = useRef(false);
   const chapterEditorWorkspaceQuery = useQuery({
     queryKey: queryKeys.novels.chapterEditorWorkspace(id, chapterId || "none"),
-    queryFn: () => getChapterEditorWorkspace(id, chapterId),
+    queryFn: () => {
+      const forceRefresh = forceRefreshNextRef.current;
+      forceRefreshNextRef.current = false;
+      return getChapterEditorWorkspace(id, chapterId, forceRefresh ? { forceRefresh: true } : undefined);
+    },
     enabled: Boolean(id && chapterId),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
@@ -104,7 +109,10 @@ export default function NovelChapterEdit() {
             : "ready"}
         onBack={() => navigate(`/novels/${id}/edit`)}
         onOpenVersionHistory={() => navigate(`/novels/${id}/edit`)}
-        onRefreshWorkspace={() => { void chapterEditorWorkspaceQuery.refetch(); }}
+        onRefreshWorkspace={() => {
+          forceRefreshNextRef.current = true;
+          void chapterEditorWorkspaceQuery.refetch();
+        }}
         isRefreshingWorkspace={chapterEditorWorkspaceQuery.isFetching}
       />
     </div>

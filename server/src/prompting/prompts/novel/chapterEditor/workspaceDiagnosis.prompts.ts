@@ -39,7 +39,7 @@ export const chapterEditorWorkspaceDiagnosisPrompt: PromptAsset<
 > = {
   id: "novel.chapter_editor.workspace_diagnosis",
   version: "v2",
-  taskType: "writer",
+  taskType: "review",
   mode: "structured",
   language: "zh",
   contextPolicy: {

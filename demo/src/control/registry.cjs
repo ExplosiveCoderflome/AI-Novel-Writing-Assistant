@@ -44,9 +44,13 @@ class Registry {
   }
 
   getPolicy() {
+    const defaults = configuredPolicy(this.config);
     const stored = JSON.parse(this.db.prepare("SELECT settings FROM policy WHERE id=1").get().settings);
-    delete stored.hostedMaxOutputTokens;
-    const merged = { ...configuredPolicy(this.config), ...stored };
+    // Drop retired hosted-trial and BYOK quota keys cleanly when upgrading an existing control.sqlite.
+    const retained = Object.fromEntries(
+      Object.entries(stored).filter(([key]) => Object.hasOwn(defaults, key)),
+    );
+    const merged = { ...defaults, ...retained };
     if (!validatePatch(merged)) throw new Error("Demo 存储的限额策略无效。");
     return merged;
   }

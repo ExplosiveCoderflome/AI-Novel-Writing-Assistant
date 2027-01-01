@@ -3,9 +3,9 @@ import { formatNumber } from "@/i18n";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { featureFlags } from "@/config/featureFlags";
 import { Link } from "react-router-dom";
-import { BookCopy, BookOpenText, ChevronDown, FileUp, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { BookCopy, BookOpenText, ChevronDown, ExternalLink, FileUp, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
+import { DESKTOP_RELEASES_URL, isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   DIRECTOR_CREATE_LINK,
   MANUAL_CREATE_LINK,
@@ -29,6 +29,7 @@ export function NovelListHeader(props: {
   onViewChange: (view: "shelf" | "workbench") => void;
 }) {
   useUiTranslation("novelList");
+  useUiTranslation("demo");
   const demo = useDemoSession();
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -70,77 +71,98 @@ export function NovelListHeader(props: {
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button asChild>
-            <Link to={DIRECTOR_CREATE_LINK}>
-              <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
-              {getPrimaryCreateLabel()}
-            </Link>
-          </Button>
-
-          <div className="relative" ref={moreMenuRef}>
-            <Button
-              type="button"
-              variant="outline"
-              aria-expanded={moreMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setMoreMenuOpen((open) => !open)}
-            >
-              {uiI18n.t("moreCreateWays", { ns: "novelList" })}
-              <ChevronDown className={`ml-1.5 h-4 w-4 transition-transform duration-150 ${moreMenuOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-            </Button>
-            {moreMenuOpen ? (
-              <div
-                role="menu"
-                className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+          {demo ? (
+            <>
+              <Button
+                type="button"
+                disabled
+                title={uiI18n.t("showcaseAiButtonHint", { ns: "demo" })}
               >
-                {supportsReference ? (
-                  <Link
-                    to={REFERENCE_CREATE_LINK}
-                    role="menuitem"
-                    onClick={() => setMoreMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
-                  >
-                    <BookCopy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    <span>{getReferenceCreateLabel()}</span>
-                  </Link>
-                ) : null}
-                {SHORT_STORY_CREATE_LINK ? (
-                  <Link
-                    to={SHORT_STORY_CREATE_LINK}
-                    role="menuitem"
-                    onClick={() => setMoreMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
-                  >
-                    <BookOpenText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    <span>{uiI18n.t("createAShortStory", { ns: "novelList" })}</span>
-                  </Link>
-                ) : null}
-                <Link
-                  to={MANUAL_CREATE_LINK}
-                  role="menuitem"
-                  onClick={() => setMoreMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
-                >
-                  <PenLine className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  <span>{uiI18n.t("createANovelManually", { ns: "novelList" })}</span>
+                <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+                {getPrimaryCreateLabel()}
+              </Button>
+              <Button asChild variant="outline">
+                <a href={demo.downloadUrl || DESKTOP_RELEASES_URL} target="_blank" rel="noreferrer">
+                  <span>{uiI18n.t("showcaseDownloadLocal", { ns: "demo" })}</span>
+                  <ExternalLink className="ml-1.5 h-4 w-4" aria-hidden="true" />
+                </a>
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button asChild>
+                <Link to={DIRECTOR_CREATE_LINK}>
+                  <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {getPrimaryCreateLabel()}
                 </Link>
-                {supportsImport ? (
-                  <>
-                    <div className="my-1 border-t border-border/60" />
+              </Button>
+
+              <div className="relative" ref={moreMenuRef}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-expanded={moreMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreMenuOpen((open) => !open)}
+                >
+                  {uiI18n.t("moreCreateWays", { ns: "novelList" })}
+                  <ChevronDown className={`ml-1.5 h-4 w-4 transition-transform duration-150 ${moreMenuOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                </Button>
+                {moreMenuOpen ? (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+                  >
+                    {supportsReference ? (
+                      <Link
+                        to={REFERENCE_CREATE_LINK}
+                        role="menuitem"
+                        onClick={() => setMoreMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
+                      >
+                        <BookCopy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        <span>{getReferenceCreateLabel()}</span>
+                      </Link>
+                    ) : null}
+                    {SHORT_STORY_CREATE_LINK ? (
+                      <Link
+                        to={SHORT_STORY_CREATE_LINK}
+                        role="menuitem"
+                        onClick={() => setMoreMenuOpen(false)}
+                        className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
+                      >
+                        <BookOpenText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        <span>{uiI18n.t("createAShortStory", { ns: "novelList" })}</span>
+                      </Link>
+                    ) : null}
                     <Link
-                      to="/novels/import-manuscript"
+                      to={MANUAL_CREATE_LINK}
                       role="menuitem"
                       onClick={() => setMoreMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
                     >
-                      <FileUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                      <span>{uiI18n.t("importAManuscriptForRevision", { ns: "novelList" })}</span>
+                      <PenLine className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      <span>{uiI18n.t("createANovelManually", { ns: "novelList" })}</span>
                     </Link>
-                  </>
+                    {supportsImport ? (
+                      <>
+                        <div className="my-1 border-t border-border/60" />
+                        <Link
+                          to="/novels/import-manuscript"
+                          role="menuitem"
+                          onClick={() => setMoreMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors hover:bg-muted"
+                        >
+                          <FileUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                          <span>{uiI18n.t("importAManuscriptForRevision", { ns: "novelList" })}</span>
+                        </Link>
+                      </>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
-            ) : null}
-          </div>
+            </>
+          )}
         </div>
       </div>
 

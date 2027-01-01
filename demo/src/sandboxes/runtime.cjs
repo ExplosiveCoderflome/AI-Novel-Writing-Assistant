@@ -6,25 +6,30 @@ const { fork } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { unavailable } = require("./files.cjs");
 
-function childEnvironment(visitor, model, token) {
+function childEnvironment(visitor, token) {
   const env = {};
   for (const key of ["SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ", "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE", "SENTRY_TRACES_SAMPLE_RATE"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
   const tmp = path.join(visitor.directory, "tmp");
+  // Showcase sandbox: per-visitor SQLite is writable for manual editing, with zero API keys or model proxy.
   return Object.assign(env, {
-    NODE_ENV: "production", PORT: "0", HOST: "127.0.0.1", ALLOW_LAN: "false",
-    AI_NOVEL_DEPLOYMENT: "demo-sandbox", AI_NOVEL_DEMO_SANDBOX_DIR: visitor.directory,
-    AI_NOVEL_DATABASE_MODE: "sqlite", AI_NOVEL_RUNTIME: "web", DATABASE_URL: "file:" + visitor.databasePath,
+    NODE_ENV: "production",
+    PORT: "0",
+    HOST: "127.0.0.1",
+    ALLOW_LAN: "false",
+    AI_NOVEL_DEPLOYMENT: "demo-sandbox",
+    AI_NOVEL_DEMO_SANDBOX_DIR: visitor.directory,
+    AI_NOVEL_DATABASE_MODE: "sqlite",
+    AI_NOVEL_RUNTIME: "web",
+    DATABASE_URL: "file:" + visitor.databasePath,
     AI_NOVEL_ACCESS_TOKEN: token,
-    ...(model ? {
-      AI_NOVEL_DEMO_PROVIDER: "openai", AI_NOVEL_DEMO_MODEL: model.model,
-      AI_NOVEL_DEMO_PROFILE_BASE_URL: model.profileBaseURL, AI_NOVEL_DEMO_CONTEXT_WINDOW: String(model.contextWindow),
-      OPENAI_MODEL: model.model, OPENAI_API_KEY: model.key, OPENAI_BASE_URL: model.baseURL,
-      PRODUCTION_KERNEL_MODEL_WINDOWS: JSON.stringify([{ provider: "openai", model: model.model, contextWindow: model.contextWindow }]),
-    } : { AI_NOVEL_DEMO_READ_ONLY: "true" }),
-    RAG_ENABLED: "false", LLM_DEBUG_FILE_LOG: "false", DOTENV_CONFIG_PATH: os.devNull,
-    TEMP: tmp, TMP: tmp, TMPDIR: tmp,
+    RAG_ENABLED: "false",
+    LLM_DEBUG_FILE_LOG: "false",
+    DOTENV_CONFIG_PATH: os.devNull,
+    TEMP: tmp,
+    TMP: tmp,
+    TMPDIR: tmp,
   });
 }
 
@@ -75,9 +80,9 @@ function createChildStderrForwarder(visitor, write = message => console.warn(mes
   };
 }
 
-function launch(config, visitor, model, accessToken, databaseBudget) {
+function launch(config, visitor, accessToken, databaseBudget) {
   const child = fork(path.join(__dirname, "child.cjs"), [config.serverEntry], {
-    cwd: visitor.directory, env: {...childEnvironment(visitor, model, accessToken), AI_NOVEL_DEMO_DATABASE_BYTES: String(databaseBudget)},
+    cwd: visitor.directory, env: {...childEnvironment(visitor, accessToken), AI_NOVEL_DEMO_DATABASE_BYTES: String(databaseBudget)},
     execArgv: [], stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   const stderr = createChildStderrForwarder(visitor);

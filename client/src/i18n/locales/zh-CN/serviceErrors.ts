@@ -35,6 +35,9 @@ export default {
   "connectionTestFailed": "模型连通性测试失败。",
   "connectivityResponsesOnAnthropicUrl": "当前接口地址看起来是 Anthropic 兼容路径，不支持 Responses API（/v1/responses）。建议将请求协议切换为「Anthropic 兼容（/v1/messages）」。",
   "connectivityResponsesUnsupported": "当前接口地址似乎不支持 Responses API（/v1/responses）。建议将请求协议切回「OpenAI 兼容（Chat Completions）」，或确认基础地址填写到 /v1。",
+  "connectivityAnthropicUnsupported": "当前渠道不支持 Anthropic 协议（/v1/messages）。建议将请求协议切换为「OpenAI 兼容（Chat Completions）」，或确认该渠道是否提供专门的 Anthropic 接口地址。",
+  "connectivityModelNotFound": "所选模型「{{model}}」在当前 API Key 下不存在或已下线。请先点击「刷新模型」获取该账号当前可用模型后再测试。",
+  "connectivityModelNotFoundGeneric": "所选模型在当前 API Key 下不存在或已下线。请先点击「刷新模型」获取该账号当前可用模型后再测试。",
   "connectivityReasoningEffortUnsupported": "当前模型或中转不支持思考强度参数（{{effort}}）。建议调整为其他档位，或将思考强度设为「默认不传」。",
   "invalidBudget": "本章额度无效。",
   "outlineSaveFailed": "大纲内容无法保存，请检查后重试。",
@@ -1071,5 +1074,9 @@ export default {
   "readerBranchDraftUnavailable": "该实验分支没有可试读的正文草案，请改读主线正文。",
   "carryoverInvalidAdaptationPlan": "参考创作方案需包含钩子、冲突循环、爽点节奏、新书转换方案和前三章方向。请重新生成。",
   "carryoverInvalidContinuationPlan": "续写方案需包含终局人物状态、未完线索和前三章方向。请重新生成。",
-  "carryoverIncompletePlan": "生成的承接方案字段不完整，请重新生成承接方案。"
+  "carryoverIncompletePlan": "生成的承接方案字段不完整，请重新生成承接方案。",
+  "novelTitleRequired": "标题不能为空。",
+  "novelTitleTooLong": "书名最多 {{max}} 个字符。",
+  "invalidResourcePath": "非法的资源路径。",
+  "invalidExportJobId": "非法的导出任务标识。"
 } as const;

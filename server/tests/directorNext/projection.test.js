@@ -70,6 +70,24 @@ test('chapter budget pause exposes its saved allowance and directs recovery to t
  assert.ok(current.availableActions.some(action=>action.target==='/novels/n1/edit#director-chapter-budget'));
 });
 
+test('output truncation pause exposes a direct model-route settings action both standalone and alongside chapter budget (#753/#754)',()=>{
+ const reason='[STRUCTURED_OUTPUT:output_budget_exhausted] 模型输出达到 Token 上限后被截断（finish_reason=length/max_tokens）';
+ const standalone=view({control:runningControl({status:'paused',pause:{kind:'manual_recovery',reason}})});
+ assert.ok(standalone.availableActions.some(action=>action.id==='open_model_routes' && action.target==='/settings/model-routes'));
+ assert.ok(standalone.availableActions.some(action=>action.command==='resume'));
+ assert.match(standalone.nextActionGuidance,/模型路由管理.*最大输出长度/);
+
+ const budget={jobId:'job',chapterId:'c7',chapterOrder:7,metric:'uncached_tokens_v1',usedTokens:228011,rawTokens:228011,
+  tokenLimit:228000,reserveTokens:0,recommendedLimit:293000,stage:'artifact_sync',closed:false};
+ const combined=view({
+  control:runningControl({status:'paused',pause:{kind:'manual_recovery',reason}}),
+  production:{chapterProgress:null,nextLaunchRange:null,chapterBudget:budget},
+ });
+ assert.ok(combined.availableActions.some(action=>action.id==='chapter_budget'));
+ assert.ok(combined.availableActions.some(action=>action.id==='open_model_routes' && action.target==='/settings/model-routes'));
+ assert.match(combined.nextActionGuidance,/模型路由管理/);
+});
+
 test('workspace activity identifies each producer without exposing raw control to the reader', () => {
   const active = view({control: runningControl({cursorStepId: 'character_cast', version: 8}),
     contract: contract({launchInput: {targetVolumeId: 'v2'}, chapterRange: {from: 11, to: 13}})}).workspaceActivity;

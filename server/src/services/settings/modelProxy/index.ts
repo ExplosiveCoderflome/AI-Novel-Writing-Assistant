@@ -30,3 +30,4 @@ export async function saveModelProxyUrl(value: string): Promise<string> {
 }
 
 export const modelFetch = createModelFetch(getModelProxyUrl);
+export type { ModelFetch, ModelFetchRequestInit } from "../../../platform/llm/transport/modelProxy";

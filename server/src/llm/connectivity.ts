@@ -6,6 +6,7 @@ import { prisma } from "../db/prisma";
 import { AppError, publicErrorMessage } from "../middleware/errorHandler";
 import {
   isLikelyAnthropicBaseUrl,
+  isOpenAiOnlyOfficialBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -95,6 +96,8 @@ export function resolveConnectivityDiagnosticHint(
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
   baseURL?: string | null,
+  provider?: LLMProvider | null,
+  model?: string | null,
 ): ConnectivityDiagnosticHint | null {
   const raw = error instanceof Error ? error.message : String(error ?? "");
   const directStatus = typeof error === "object" && error !== null && "status" in error
@@ -124,6 +127,38 @@ export function resolveConnectivityDiagnosticHint(
     };
   }
 
+  const isExplicitModelNotFound = /model_not_found|resource_not_found_error|model.*(?:not found|does not exist)|not found.*model/i.test(lower)
+    || (/not_found_error/i.test(lower) && /"message"\s*:\s*"model\s*:|\bmodel\s*:\s*[a-z0-9._-]+/i.test(lower));
+  if (
+    isExplicitModelNotFound
+    || (status === 404 && requestProtocol === "openai_compatible" && isOpenAiOnlyOfficialBaseUrl(provider, baseURL))
+  ) {
+    const trimmedModel = model?.trim();
+    if (trimmedModel) {
+      return {
+        message: `所选模型「${trimmedModel}」在当前 API Key 下不存在或已下线。请先点击「刷新模型」获取该账号当前可用模型后再测试。`,
+        uiMessage: { key: "serviceErrors:connectivityModelNotFound", params: { model: trimmedModel } },
+      };
+    }
+    return {
+      message: "所选模型在当前 API Key 下不存在或已下线。请先点击「刷新模型」获取该账号当前可用模型后再测试。",
+      uiMessage: { key: "serviceErrors:connectivityModelNotFoundGeneric" },
+    };
+  }
+
+  if (
+    requestProtocol === "anthropic"
+    && (
+      status === 404
+      || /404\b|not found|unknown url|\/messages\b.*not supported|invalid url/i.test(lower)
+    )
+  ) {
+    return {
+      message: "当前渠道不支持 Anthropic 协议（/v1/messages）。建议将请求协议切换为「OpenAI 兼容（Chat Completions）」，或确认该渠道是否提供专门的 Anthropic 接口地址。",
+      uiMessage: { key: "serviceErrors:connectivityAnthropicUnsupported" },
+    };
+  }
+
   if (
     reasoningEffort
     && (
@@ -145,8 +180,10 @@ export function formatConnectivityDiagnosticHint(
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
   baseURL?: string | null,
+  provider?: LLMProvider | null,
+  model?: string | null,
 ): string | null {
-  return resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL)?.message ?? null;
+  return resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL, provider, model)?.message ?? null;
 }
 
 function toConnectivityError(
@@ -154,8 +191,10 @@ function toConnectivityError(
   requestProtocol?: ModelRouteRequestProtocol | null,
   reasoningEffort?: ReasoningEffort | null,
   baseURL?: string | null,
+  provider?: LLMProvider | null,
+  model?: string | null,
 ): { message: string; uiMessage: UiMessage | null } {
-  const hint = resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL);
+  const hint = resolveConnectivityDiagnosticHint(error, requestProtocol, reasoningEffort, baseURL, provider, model);
   const explanation = explainModelError(error);
   const base = formatModelError(error) || (error instanceof Error && error.message.trim() ? error.message.trim() : "连接测试失败。");
   if (hint) {
@@ -179,9 +218,13 @@ function getProtocolCandidates(
   preferred?: ModelRouteRequestProtocol,
   baseURL?: string,
   savedProtocol?: ProviderRequestProtocol,
+  provider?: LLMProvider,
 ): ProviderRequestProtocol[] {
   if (preferred === "openai_responses") {
     return ["openai_responses"];
+  }
+  if (isOpenAiOnlyOfficialBaseUrl(provider, baseURL)) {
+    return ["openai_compatible"];
   }
   if (preferred === "openai_compatible" || preferred === "anthropic") {
     return [preferred, preferred === "anthropic" ? "openai_compatible" : "anthropic"];
@@ -228,6 +271,7 @@ async function testPlainConnection(input: {
 }): Promise<LLMConnectivityStatus> {
   let startedAt: number | null = null;
   let resolvedBaseURL: string | null | undefined = input.baseURL;
+  let resolvedModel: string | null | undefined = input.model;
   try {
     const probeOptions = {
       apiKey: input.apiKey,
@@ -248,6 +292,7 @@ async function testPlainConnection(input: {
     };
     const resolved = await resolveLLMClientOptions(input.provider, probeOptions);
     resolvedBaseURL = resolved.baseURL;
+    resolvedModel = resolved.model;
     const llm = await getLLM(input.provider, {
       ...probeOptions,
       model: resolved.model,
@@ -296,7 +341,7 @@ async function testPlainConnection(input: {
   } catch (error) {
     const ollamaError = describeOllamaConnectionError(input.provider, error);
     const connectivityError = ollamaError === null
-      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL)
+      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL, input.provider, resolvedModel)
       : null;
     const plain = {
       ok: false,
@@ -334,6 +379,7 @@ async function testStructuredConnection(input: {
   reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
   let resolvedBaseURL: string | null | undefined = input.baseURL;
+  let resolvedModel: string | null | undefined = input.model;
   try {
     const resolved = await resolveLLMClientOptions(input.provider, {
       apiKey: input.apiKey,
@@ -348,6 +394,7 @@ async function testStructuredConnection(input: {
       executionMode: "plain",
     });
     resolvedBaseURL = resolved.baseURL;
+    resolvedModel = resolved.model;
     const startedAt = Date.now();
     const result = await invokeStructuredLlmDetailed({
       provider: resolved.provider,
@@ -407,7 +454,7 @@ async function testStructuredConnection(input: {
     });
     const ollamaError = describeOllamaConnectionError(input.provider, error);
     const connectivityError = ollamaError === null
-      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL)
+      ? toConnectivityError(error, input.requestProtocol, input.reasoningEffort, resolvedBaseURL, input.provider, resolvedModel)
       : null;
     const structured: StructuredConnectivityProbeStatus = {
       ok: false,
@@ -514,6 +561,7 @@ async function testConnection(input: {
     input.requestProtocol === "auto" ? "auto" : effectivePreferred,
     input.baseURL,
     savedProtocol,
+    input.provider,
   );
   let configuredPlainError: string | null = null;
   let configuredStructuredError: string | null = null;

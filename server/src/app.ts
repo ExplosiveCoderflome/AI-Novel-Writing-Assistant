@@ -80,7 +80,10 @@ import {
   hasSystemResourceBootstrapChanges,
 } from "./services/bootstrap/SystemResourceBootstrapService";
 import { initializeRagSettingsCompatibility } from "./services/settings/RagCompatibilityBootstrapService";
-import { reconcileLegacyAnthropicProviderProtocols } from "./services/settings/ProviderProtocolSettingsService";
+import {
+  reconcileLegacyAnthropicProviderProtocols,
+  reconcileUnsupportedAnthropicProviderProtocols,
+} from "./services/settings/ProviderProtocolSettingsService";
 import { migrateLegacyCapabilityProtocolKeys } from "./llm/compatibility/probing";
 import onboardingRoutes from "./modules/setup/onboarding/http/onboardingRoutes";
 import { qualityDebtSettingsService } from "./services/settings/QualityDebtSettingsService";
@@ -557,6 +560,13 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     ) {
       console.info("[server] migrated legacy Anthropic-compatible provider protocols.", anthropicProtocolMigration);
     }
+    const openAiOnlyProtocolMigration = await reconcileUnsupportedAnthropicProviderProtocols();
+    if (
+      openAiOnlyProtocolMigration.migratedProviders.length > 0
+      || openAiOnlyProtocolMigration.migratedRoutes.length > 0
+    ) {
+      console.info("[server] corrected unsupported Anthropic protocol on OpenAI-only providers.", openAiOnlyProtocolMigration);
+    }
     const capabilityKeyMigration = await migrateLegacyCapabilityProtocolKeys();
     if (capabilityKeyMigration.migratedKeys.length > 0) {
       console.info("[server] migrated legacy model capability protocol keys.", capabilityKeyMigration);
@@ -573,7 +583,8 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     const listeningServer = app.listen(port, host, () => resolve(listeningServer));
     listeningServer.once("error", reject);
   });
-  const backgroundServices = readOnly ? null : initializeBackgroundServices();
+  // Demo showcase sandboxes never run AI background workers or side-effect queues.
+  const backgroundServices = (readOnly || isDemoSandbox()) ? null : initializeBackgroundServices();
 
   const address = server.address();
   const listeningPort = typeof address === "object" && address ? address.port : port;

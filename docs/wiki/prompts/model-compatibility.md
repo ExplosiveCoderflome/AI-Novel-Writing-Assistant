@@ -51,6 +51,10 @@ Prompt Registry 渲染负责补齐结构化输出提示；带有注册 Prompt �
 - 思考关闭失败时，检查实际请求参数与原始流中的思考字段，避免只观察正文。
 - 暂时的连接故障应保留既有能力；重新探测成功可清除探测档案的旧失败模式，用户覆盖仍优先。
 
+## 题材雷达后台分析超时
+
+部分慢响应模型或缓冲整段结构化结果后再返回的兼容网关，可能在首字前长时间无输出。题材雷达后台分析的分榜摘要与跨平台综合分析默认为每次模型请求设置 8 分钟流空闲超时（`idleTimeoutMs`）和 15 分钟总超时（`timeoutMs`），避免外层流式空闲计时器与底层请求超时按通用默认值（90 秒 / 180 秒）提前终止。仅当外层 LLM 调用显式设置并全程监管超过 undici 默认 5 分钟（300 秒）的超时预算时，LLM 传输适配层（`factory.ts` / `anthropicClient.ts`）才会显式向 `modelFetch` 传递 `disableDefaultTimeouts: true`（同时要求调用方显式传入 `init.signal`）以放开 undici 默认 `headersTimeout` / `bodyTimeout`；普通请求及其他仅携带 `AbortSignal` 或 `Request` 对象的 `modelFetch` 调用方（如 Embedding、余额查询、模型列表、图片请求等）继续保持 undici 默认超时行为不变。显式设置的 `LLM_STREAM_IDLE_TIMEOUT_MS` 和 `LLM_DEFAULT_TIMEOUT_MS` 分别优先于上下文默认值。此规则不延长扫榜网络请求、连接探测、同步创作简报生成或其他功能的默认超时。
+
 ## 相关模块
 
 - [适配模块边界](../../../server/src/llm/compatibility/README.md)

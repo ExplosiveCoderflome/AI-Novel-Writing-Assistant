@@ -3,6 +3,7 @@ import { resolveOutlinePayoffSource } from "./sources/outlinePayoffSources";
 import { assertOutlineReference } from "../../modules/planning/outline/constraints";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {payoffLedgerReadOnly} from "./readScope";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import type { AuditReport, OpenConflict, PayoffLedgerResponse } from "@ai-novel/shared/types/novel";
 import type { PayoffLedgerItem, PayoffLedgerStatus } from "@ai-novel/shared/types/payoffLedger";
 import { prisma } from "../../db/prisma";
@@ -17,6 +18,7 @@ import {
   dedupeRiskSignals,
   mapPayoffLedgerRow,
   mergePreservedBookContractSourceRefs,
+  preserveTerminalPaidOffStatus,
   resolveEffectivePayoffWindow,
   resolvePayoffLedgerSyncLedgerKey,
   sanitizePayoffLedgerSyncItem,
@@ -505,7 +507,7 @@ export class PayoffLedgerSyncService {
   async getPayoffLedger(novelId: string, options: PayoffLedgerReadOptions = {}): Promise<PayoffLedgerResponse> {
     const outline = await this.readOutlinePlans(novelId);
     let rows = await this.loadLedgerRows(novelId);
-    if (!outline && rows.length === 0 && options.syncIfMissing !== false && !payoffLedgerReadOnly()) {
+    if (!outline && rows.length === 0 && options.syncIfMissing !== false && !payoffLedgerReadOnly() && !isDemoSandbox()) {
       try {
         const synced = await this.syncLedger(novelId, options);
         return synced;
@@ -569,14 +571,17 @@ export class PayoffLedgerSyncService {
           outlinePayoffChapterOrders: planned?.payoffChapterOrders,
           previous: previousRow,
         });
-        const sanitizedItem = applyDeterministicOverdueStatus(
-          sanitizePayoffLedgerSyncItem({
-            ...rawItem,
-            sourceRefs: mergedSourceRefs,
-            targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
-            targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
-          }),
-          progressChapterOrder,
+        const sanitizedItem = preserveTerminalPaidOffStatus(
+          applyDeterministicOverdueStatus(
+            sanitizePayoffLedgerSyncItem({
+              ...rawItem,
+              sourceRefs: mergedSourceRefs,
+              targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+              targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+            }),
+            progressChapterOrder,
+          ),
+          previousRow,
         );
         resolvedItemsByKey.set(ledgerKey, {
           ...sanitizedItem,
@@ -627,6 +632,9 @@ export class PayoffLedgerSyncService {
             severity: signal.severity,
             summary: signal.summary,
           }))));
+          const payoffChapterId = previous?.currentStatus === "paid_off" && previous.payoffChapterId
+            ? previous.payoffChapterId
+            : normalizedChapterRefs.payoffChapterId;
           const savedItem = await tx.payoffLedgerItem.upsert({
             where: {
               novelId_ledgerKey: {
@@ -647,7 +655,7 @@ export class PayoffLedgerSyncService {
               lastTouchedChapterOrder: item.lastTouchedChapterOrder ?? null,
               lastTouchedChapterId: normalizedChapterRefs.lastTouchedChapterId,
               setupChapterId: normalizedChapterRefs.setupChapterId,
-              payoffChapterId: normalizedChapterRefs.payoffChapterId,
+              payoffChapterId,
               lastSnapshotId: latestSnapshotId ?? previous?.lastSnapshotId ?? null,
               sourceRefsJson: serializeLedgerJson(normalizedChapterRefs.sourceRefs),
               evidenceJson: serializeLedgerJson(normalizedChapterRefs.evidence),
@@ -667,7 +675,7 @@ export class PayoffLedgerSyncService {
               lastTouchedChapterOrder: item.lastTouchedChapterOrder ?? previous?.lastTouchedChapterOrder ?? null,
               lastTouchedChapterId: normalizedChapterRefs.lastTouchedChapterId,
               setupChapterId: normalizedChapterRefs.setupChapterId,
-              payoffChapterId: normalizedChapterRefs.payoffChapterId,
+              payoffChapterId,
               lastSnapshotId: latestSnapshotId ?? previous?.lastSnapshotId ?? null,
               sourceRefsJson: serializeLedgerJson(normalizedChapterRefs.sourceRefs),
               evidenceJson: serializeLedgerJson(normalizedChapterRefs.evidence),

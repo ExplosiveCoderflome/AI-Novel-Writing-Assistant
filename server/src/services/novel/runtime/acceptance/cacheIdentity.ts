@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { BaseMessage } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { PromptConstraintMode } from "@ai-novel/shared/types/novel";
 import { resolveLLMClientOptions } from "../../../../llm/factory";
 import { prepareEffectivePromptExecution } from "../../../../prompting/execution";
 import { resolvePromptContextBlocksForAsset } from "../../../../prompting/context/promptContextResolution";
@@ -24,6 +25,7 @@ export interface PreparedAcceptancePromptInputs {
     styleRuleIds: string[];
     expectedNarrativePov: ReturnType<typeof getAcceptanceNarrativePov>;
     styleSignals: ReturnType<typeof buildAcceptanceStyleSignals>;
+    promptConstraintMode: PromptConstraintMode;
   };
   readonly contextBlocks: PromptContextBlock[];
   readonly temperature: number;
@@ -162,6 +164,11 @@ export async function prepareAcceptancePromptInputs(
     styleRuleIds: getAcceptanceStyleRuleIds(input.contextPackage),
     expectedNarrativePov: getAcceptanceNarrativePov(input.contextPackage),
     styleSignals: buildAcceptanceStyleSignals(input.contextPackage, input.content),
+    promptConstraintMode: (
+      (input.contextPackage.promptConstraintMode ?? input.contextPackage.chapterWriteContext?.promptConstraintMode) === "free"
+        ? "free"
+        : "strict"
+    ) as PromptConstraintMode,
   };
   const temperature = Math.min(input.temperature ?? 0.2, 0.35);
   const automaticMaxTokens = resolveChapterAcceptanceOutputTokens(input);

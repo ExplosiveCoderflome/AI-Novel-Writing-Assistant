@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { NOVEL_TITLE_MAX_LENGTH } from "@ai-novel/shared/types/novel";
 import { serializeCommercialTagsJson } from "@ai-novel/shared/types/novelFraming";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
@@ -32,6 +33,21 @@ export class NovelCoreCrudService {
   private readonly volumeService = new NovelVolumeService();
   private readonly manualChapters = createManualChapterService(this.volumeService);
 
+  private validateTitleLength(title: string): string {
+    const normalized = title.trim();
+    if (!normalized) {
+      throw new AppError("标题不能为空。", 400, {
+        uiMessage: { key: "serviceErrors:novelTitleRequired" },
+      });
+    }
+    if (normalized.length > NOVEL_TITLE_MAX_LENGTH) {
+      throw new AppError(`书名最多 ${NOVEL_TITLE_MAX_LENGTH} 个字符。`, 400, {
+        uiMessage: { key: "serviceErrors:novelTitleTooLong", params: { max: NOVEL_TITLE_MAX_LENGTH } },
+      });
+    }
+    return normalized;
+  }
+
   private validateStoryModeSelection(primaryStoryModeId?: string | null, secondaryStoryModeId?: string | null): void {
     if (primaryStoryModeId && secondaryStoryModeId && primaryStoryModeId === secondaryStoryModeId) {
       throw new AppError("主流派模式和副流派模式不能选择同一项。", 400, { uiMessage: { key: "serviceErrors:chooseDifferentPrimaryAndSecondaryStoryModes" } });
@@ -56,6 +72,7 @@ export class NovelCoreCrudService {
   }
 
   async createNovel(input: CreateNovelInput, tx?: Prisma.TransactionClient) {
+    const normalizedTitle = this.validateTitleLength(input.title);
     const narrativeForm = input.narrativeForm ?? "long_novel";
     const platform = input.writingPlatformPreference && input.writingPlatformPreference !== "ai_recommend"
       ? input.writingPlatformPreference : null;
@@ -90,7 +107,7 @@ export class NovelCoreCrudService {
     const created = await (tx ?? prisma).novel.create({
       data: {
         id: input.id,
-        title: input.title,
+        title: normalizedTitle,
         penName: normalizeOptionalTextForCreate(input.penName),
         directorVersion: input.directorVersion,
         directorIssuePolicyOverridesJson: input.openingIssuePolicy ? JSON.stringify(input.openingIssuePolicy) : undefined,
@@ -121,6 +138,7 @@ export class NovelCoreCrudService {
         styleTone: input.styleTone,
         emotionIntensity: input.emotionIntensity,
         aiFreedom: input.aiFreedom,
+        ...(input.promptConstraintMode ? { promptConstraintMode: input.promptConstraintMode } : {}),
         postGenerationStyleReviewEnabled: input.postGenerationStyleReviewEnabled,
         defaultChapterLength: input.defaultChapterLength,
         estimatedChapterCount: input.estimatedChapterCount,
@@ -242,6 +260,7 @@ export class NovelCoreCrudService {
     const {
       continuationBookAnalysisSections: _ignoreSectionPatch,
       referenceBookAnalysisSections: _ignoreReferenceSectionPatch,
+      title: rawTitle,
       penName: _ignorePenName,
       targetAudience: _ignoreTargetAudience,
       bookSellingPoint: _ignoreBookSellingPoint,
@@ -250,6 +269,7 @@ export class NovelCoreCrudService {
       commercialTags: _ignoreCommercialTags,
       ...restInput
     } = input;
+    const normalizedTitle = rawTitle !== undefined ? this.validateTitleLength(rawTitle) : undefined;
 
     const serializedContinuationSections = serializeContinuationBookAnalysisSections(nextContinuationBookAnalysisSections);
     const serializedReferenceSections = serializeContinuationBookAnalysisSections(nextReferenceBookAnalysisSections);
@@ -280,6 +300,7 @@ export class NovelCoreCrudService {
       where: { ...languageGuard, id },
       data: {
         ...restInput,
+        ...(normalizedTitle !== undefined ? { title: normalizedTitle } : {}),
         penName: normalizeOptionalTextForUpdate(input.penName),
         sourceNovelId: nextWritingMode === "continuation" ? nextSourceNovelId : null,
         sourceKnowledgeDocumentId: nextWritingMode === "continuation" ? nextSourceKnowledgeDocumentId : null,

@@ -248,16 +248,8 @@ class SandboxManager {
     if (this.policyChanging) throw unavailable("正在保存容量设置，请稍后再试。");
     if (this.closed) throw unavailable("体验服务正在关闭。");
     const saved = this.readyVisitor(visitor.id);
-    if (this.changingModel.has(saved.id)) throw modelChangeBusy();
-    // A visitor without a registered profile gets the same database with no model access or workers.
-    const model = this.config.modelAccess(saved);
-    const profile = model ? { baseURL: model.profileBaseURL, model: model.model, contextWindow: model.contextWindow } : null;
     let entry = this.entries.get(saved.id);
     if (entry?.stopping) { await entry.stopping; return this.acquire(visitor); }
-    if (entry && (!sameModelProfile(entry.profile, profile) || entry.proxyToken !== model?.key)) {
-      await this.retireForModelChange(saved.id);
-      return this.acquire(visitor);
-    }
     if (!entry) {
       const network = saved.creationIpHash;
       const networkFull = [...this.entries.values()].filter(e => e.network === network).length >= this.config.maxRuntimesPerNetwork;
@@ -271,10 +263,10 @@ class SandboxManager {
       // Leave room for SQLite rollback journals, the process lease and existing non-database files.
       const ancillary = directoryBytes(saved.directory) - databaseSize;
       const databaseBudget = Math.max(1, Math.floor((directoryBudget - ancillary - 64 * 1024) / 3));
-      entry = { id: saved.id, network, directory: saved.directory, directoryBudget, databaseBudget, profile, proxyToken: model?.key, refs: 0, generation: 0,
+      entry = { id: saved.id, network, directory: saved.directory, directoryBudget, databaseBudget, refs: 0, generation: 0,
         lastUsed: Date.now(), accessToken: randomBytes(32).toString("base64url") };
       this.entries.set(saved.id, entry);
-      entry.opening = this.open(entry, saved, model);
+      entry.opening = this.open(entry, saved);
     }
     entry.refs++;
     entry.generation++;
@@ -296,10 +288,10 @@ class SandboxManager {
     }
   }
 
-  async open(entry, visitor, model) {
+  async open(entry, visitor) {
     try {
       if (this.closed) throw unavailable("体验服务正在关闭。");
-      const child = launch(this.config, visitor, model, entry.accessToken, entry.databaseBudget);
+      const child = launch(this.config, visitor, entry.accessToken, entry.databaseBudget);
       entry.child = child;
       entry.exited = new Promise(resolve => {
         const onExit = () => {

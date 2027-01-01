@@ -25,6 +25,7 @@ export default function BasicInfoTab(props: BasicTabProps) {
       >
         <NovelBasicInfoForm
           basicForm={props.basicForm}
+          initialTitle={props.initialTitle}
           genreOptions={props.genreOptions}
           storyModeOptions={props.storyModeOptions}
           worldOptions={props.worldOptions}

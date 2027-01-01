@@ -478,6 +478,7 @@ export const chapterCharacterHardFactSchema = z.object({
 });
 
 export const chapterWriteContextSchema = z.object({
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   bookContract: bookContractContextSchema,
   productionFoundationPrompt: z.string().default(""),
   macroConstraints: macroConstraintContextSchema.nullable(),
@@ -584,6 +585,7 @@ export const generationContextPackageSchema = z.object({
   continuation: runtimeContinuationSchema,
   styleContext: runtimeStyleContextSchema.nullable().optional(),
   // Snapshot the book's review choice; older context producers retain the enabled default.
+  promptConstraintMode: z.enum(["strict", "free"]).optional(),
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   styleSignalPolicy: styleSignalPolicySchema.optional(),
   adaptationForbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),
@@ -674,8 +676,16 @@ export const chapterRuntimePackageSchema = z.object({
     pendingReviewProposalCount: z.number().int().nonnegative().optional(),
     acceptanceStatus: chapterAcceptanceStatusSchema.optional(),
     scoreAvailable: z.boolean().optional(),
-    reviewRetries: z.object({ maxRetries: z.number().int().nonnegative(), used: z.number().int().nonnegative(),
-      onExhausted: z.enum(["continue_with_warning", "pause_for_manual"]), exhausted: z.boolean() }).optional(),
+    reviewRetries: z.object({
+      maxRetries: z.number().int().nonnegative(),
+      used: z.number().int().nonnegative(),
+      usedByScope: z.object({
+        initial: z.number().int().nonnegative(),
+        candidate: z.number().int().nonnegative(),
+      }).optional(),
+      onExhausted: z.enum(["continue_with_warning", "pause_for_manual"]),
+      exhausted: z.boolean(),
+    }).optional(),
     continuePolicy: chapterAcceptanceContinuePolicySchema.optional(),
     riskTags: z.array(z.string()).optional(),
     repairDirectives: z.array(chapterAcceptanceRepairDirectiveSchema).optional(),

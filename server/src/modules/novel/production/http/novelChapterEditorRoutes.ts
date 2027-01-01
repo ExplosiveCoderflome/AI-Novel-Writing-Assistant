@@ -46,7 +46,8 @@ export function registerNovelChapterEditorRoutes(input: RegisterNovelChapterEdit
     async (req, res, next) => {
       try {
         const { id, chapterId } = req.params as z.infer<typeof chapterParamsSchema>;
-        const data = await novelService.getChapterEditorWorkspace(id, chapterId);
+        const forceRefresh = req.query.forceRefresh === "1" || req.query.forceRefresh === "true";
+        const data = await novelService.getChapterEditorWorkspace(id, chapterId, forceRefresh ? { forceRefresh: true } : undefined);
         res.status(200).json({
           success: true,
           data,

@@ -1,4 +1,5 @@
 import type { MarketCreativeBrief as BriefRow } from "@prisma/client";
+import { resolveDefaultLlmRequestTimeoutMs, resolveDefaultStreamIdleTimeoutMs } from "../../../llm/invokeTimeout";
 import { randomUUID } from "node:crypto";
 import type {
   CreateMarketCreativeBriefRequest,
@@ -45,6 +46,18 @@ import { resolveBriefFoundation } from "./briefFoundationLease";
 import { claimMarketScan } from "./claimMarketScan";
 
 const FRESH_REPORT_MS = 24 * 60 * 60 * 1000;
+export const MARKET_RADAR_ANALYSIS_IDLE_TIMEOUT_MS = 8 * 60_000;
+export const MARKET_RADAR_ANALYSIS_TIMEOUT_MS = 15 * 60_000;
+
+export function resolveMarketRadarAnalysisTimeouts(): {
+  idleTimeoutMs: number;
+  timeoutMs: number;
+} {
+  return {
+    idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(undefined, MARKET_RADAR_ANALYSIS_IDLE_TIMEOUT_MS),
+    timeoutMs: resolveDefaultLlmRequestTimeoutMs(undefined, MARKET_RADAR_ANALYSIS_TIMEOUT_MS),
+  };
+}
 
 interface MarketFoundationCatalogOption {
   id: string;
@@ -922,6 +935,8 @@ export class MarketRadarService {
       const allItems = allRows.map(toRankingItem);
       const activePlatforms = requested.filter((platform) => allItems.some((item) => item.platform === platform));
       let completedDigests = 0;
+      // Slow models or buffering compatible gateways may emit nothing until the structured answer completes.
+      const analysisTimeouts = resolveMarketRadarAnalysisTimeouts();
       const platformDigests = await Promise.all(activePlatforms.map(async (platform) => {
         const items = allItems.filter((item) => item.platform === platform);
         try {
@@ -929,6 +944,7 @@ export class MarketRadarService {
             asset: marketPlatformDigestPrompt,
             promptInput: { platformLabel: platformLabel(platform), rankingText: formatRankingItems(items) },
             options: {
+              ...analysisTimeouts,
               temperature: 0.2,
               maxTokens: 3_000,
               reasoningEnabled: false,
@@ -987,6 +1003,7 @@ export class MarketRadarService {
             hasComparableHistory: history.hasComparableHistory,
           },
           options: {
+            ...analysisTimeouts,
             temperature: 0.2,
             maxTokens: 6_000,
             reasoningEnabled: false,

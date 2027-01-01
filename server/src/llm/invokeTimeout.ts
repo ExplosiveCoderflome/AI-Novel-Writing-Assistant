@@ -2,6 +2,15 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 export const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = 90_000;
 export const DEFAULT_LLM_REQUEST_TIMEOUT_MS = 180_000;
+export const DEFAULT_TRANSPORT_HEADERS_BODY_TIMEOUT_MS = 300_000;
+
+export function shouldDisableDefaultTransportTimeouts(
+  enforcedSilentTimeoutMs: number | null | undefined,
+): boolean {
+  return typeof enforcedSilentTimeoutMs === "number"
+    && Number.isFinite(enforcedSilentTimeoutMs)
+    && enforcedSilentTimeoutMs > DEFAULT_TRANSPORT_HEADERS_BODY_TIMEOUT_MS;
+}
 
 function readPositiveEnvMs(envKey: string, fallback: number): number {
   const raw = process.env[envKey];
@@ -12,19 +21,24 @@ function readPositiveEnvMs(envKey: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-export function resolveDefaultLlmRequestTimeoutMs(explicitTimeoutMs?: number): number {
-  if (typeof explicitTimeoutMs === "number" && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
-    return Math.floor(explicitTimeoutMs);
-  }
-  return readPositiveEnvMs("LLM_DEFAULT_TIMEOUT_MS", DEFAULT_LLM_REQUEST_TIMEOUT_MS);
+function normalizePositiveMs(value: number | undefined, defaultMs: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : defaultMs;
 }
 
-export function resolveDefaultStreamIdleTimeoutMs(explicitTimeoutMs?: number): number {
-  const defaultIdleMs = readPositiveEnvMs("LLM_STREAM_IDLE_TIMEOUT_MS", DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS);
+export function resolveDefaultLlmRequestTimeoutMs(explicitTimeoutMs?: number, fallbackMs = DEFAULT_LLM_REQUEST_TIMEOUT_MS): number {
   if (typeof explicitTimeoutMs === "number" && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
     return Math.floor(explicitTimeoutMs);
   }
-  return defaultIdleMs;
+  return readPositiveEnvMs("LLM_DEFAULT_TIMEOUT_MS", normalizePositiveMs(fallbackMs, DEFAULT_LLM_REQUEST_TIMEOUT_MS));
+}
+
+export function resolveDefaultStreamIdleTimeoutMs(explicitTimeoutMs?: number, fallbackMs = DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS): number {
+  if (typeof explicitTimeoutMs === "number" && Number.isFinite(explicitTimeoutMs) && explicitTimeoutMs > 0) {
+    return Math.floor(explicitTimeoutMs);
+  }
+  return readPositiveEnvMs("LLM_STREAM_IDLE_TIMEOUT_MS", normalizePositiveMs(fallbackMs, DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS));
 }
 
 function createTimeoutError(timeoutMs: number, label?: string, kind: "total" | "idle" = "total"): Error {
@@ -50,6 +64,7 @@ function createAbortError(reason?: unknown): Error {
 }
 
 interface QueueClock {
+  readonly maxSilentWaitMs: number | null;
   pause(): void;
   resume(): void;
 }
@@ -57,6 +72,23 @@ interface QueueClock {
 // A guard can wrap another guarded client. Pause every enclosing budget on
 // this async chain, never unrelated calls sharing the same provider.
 const activeClocks = new AsyncLocalStorage<readonly QueueClock[]>();
+
+export function getActiveEnforcedSilentTimeoutMs(): number | null {
+  const clocks = activeClocks.getStore();
+  if (!clocks || clocks.length === 0) {
+    return null;
+  }
+  let effective: number | null = null;
+  for (const clock of clocks) {
+    if (clock.maxSilentWaitMs === null) {
+      continue;
+    }
+    effective = effective === null
+      ? clock.maxSilentWaitMs
+      : Math.min(effective, clock.maxSilentWaitMs);
+  }
+  return effective;
+}
 
 export async function runWhileQueued<T>(operation: () => Promise<T>): Promise<T> {
   const clocks = activeClocks.getStore();
@@ -171,7 +203,12 @@ export function createStreamTimeoutController(input: TimeoutOptions): StreamTime
     armIdleTimer();
   };
 
+  const maxSilentWaitMs = timeoutMs !== null && idleTimeoutMs !== null
+    ? Math.min(timeoutMs, idleTimeoutMs)
+    : (idleTimeoutMs ?? timeoutMs);
+
   const clock: QueueClock = {
+    maxSilentWaitMs,
     pause() {
       if (finished) return;
       pauseDepth++;

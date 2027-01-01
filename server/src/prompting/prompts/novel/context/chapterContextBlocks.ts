@@ -263,6 +263,7 @@ export function buildChapterWriterContextBlocks(
 ): PromptContextBlock[] {
   writeContext = normalizeChapterWriteContext(writeContext);
   const mode = options.mode ?? "full";
+  const isFreeMode = writeContext.promptConstraintMode === "free";
   const isIncremental = mode === "incremental";
   const includeVolumeWindow = mode === "full" || mode === "review";
   const includePayoffLedger = (mode === "full" || mode === "review") && hasLedgerPressure(writeContext);
@@ -302,41 +303,59 @@ export function buildChapterWriterContextBlocks(
       priority: 100,
       required: true,
       allowSummary: false,
-      content: [
-        `章节任务：${writeContext.chapterMission.title}`,
-        `目标：${writeContext.chapterMission.objective}`,
-        writeContext.chapterMission.summary ? `章节概要（情节参考，不替代目标）：${writeContext.chapterMission.summary}` : "",
-        `预期效果：${writeContext.chapterMission.expectation}`,
-        `状态驱动的下一步动作：${writeContext.nextAction}`,
-        writeContext.chapterMission.planRole ? `计划角色：${writeContext.chapterMission.planRole}` : "",
-        wordRange.targetWordCount != null
-          ? `目标篇幅：约 ${wordRange.targetWordCount} 个字符（可接受范围 ${wordRange.minWordCount}-${wordRange.maxWordCount}；不要明显低于最低值）。`
-          : "",
-        toListBlock("必须推进", writeContext.chapterMission.mustAdvance, "无"),
-        toListBlock("必须保留", writeContext.chapterMission.mustPreserve, "无"),
-        toListBlock("风险提示", writeContext.chapterMission.riskNotes, "无"),
-        writeContext.chapterMission.taskSheet
-          ? `原始任务单：\n${writeContext.chapterMission.taskSheet}`
-          : "",
-        ...(mode === "review" || mode === "repair"
-          ? ((writeContext.scenePlan?.scenes?.length ?? 0) > 0
-            ? [
-                `场景脉络：${(writeContext.scenePlan?.scenes ?? [])
-                  .map((scene, index) => `${index + 1}. ${scene.title}（${compactText(scene.purpose)}）`)
-                  .join(" → ")}`,
-              ]
-            : [])
-          : (writeContext.scenePlan?.scenes ?? []).map((scene, index) => [
-              `第 ${index + 1} 场 · ${scene.title}（约 ${scene.targetWordCount} 字）`,
-              `场景目标：${scene.purpose}`, `入场：${scene.entryState}`, `出场：${scene.exitState}`,
-              scene.resistance && `阻力：${scene.resistance}`, scene.turn && `转折：${scene.turn}`,
-              scene.emotionalShift && `情绪变化：${scene.emotionalShift}`, scene.readerValue && `读者收获：${scene.readerValue}`,
-              scene.mustAdvance.length && `必须推进：${scene.mustAdvance.join("；")}`,
-              scene.mustPreserve.length && `必须保留：${scene.mustPreserve.join("；")}`,
-              scene.forbiddenExpansion.length && `禁止展开：${scene.forbiddenExpansion.join("；")}`,
-            ].filter(Boolean).join("\n"))),
-        writeContext.chapterMission.hookTarget ? `章末钩子：${writeContext.chapterMission.hookTarget}` : "",
-      ].filter(Boolean).join("\n"),
+      content: isFreeMode
+        ? [
+            `章节任务：${writeContext.chapterMission.title}`,
+            `核心意图：${writeContext.chapterMission.objective}`,
+            writeContext.chapterMission.summary ? `情节参考（不替代作者意图）：${writeContext.chapterMission.summary}` : "",
+            wordRange.targetWordCount != null
+              ? `篇幅参考：约 ${wordRange.targetWordCount} 字（自然写完本场戏即可，不必为凑字数强加冲突）。`
+              : "",
+            toListBlock("必须推进", writeContext.chapterMission.mustAdvance, "无"),
+            toListBlock("必须保留", writeContext.chapterMission.mustPreserve, "无"),
+            ...((writeContext.scenePlan?.scenes?.length ?? 0) > 0
+              ? [
+                  `场景脉络参考（若与上一章实际正文已演完的情节重叠，以上一章实际正文为准，直接跳过重叠段往后推进）：${(writeContext.scenePlan?.scenes ?? [])
+                    .map((scene, index) => `${index + 1}. ${scene.title}（${compactText(scene.purpose)}）`)
+                    .join(" → ")}`,
+                ]
+              : []),
+          ].filter(Boolean).join("\n")
+        : [
+            `章节任务：${writeContext.chapterMission.title}`,
+            `目标：${writeContext.chapterMission.objective}`,
+            writeContext.chapterMission.summary ? `章节概要（情节参考，不替代目标）：${writeContext.chapterMission.summary}` : "",
+            `预期效果：${writeContext.chapterMission.expectation}`,
+            `状态驱动的下一步动作：${writeContext.nextAction}`,
+            writeContext.chapterMission.planRole ? `计划角色：${writeContext.chapterMission.planRole}` : "",
+            wordRange.targetWordCount != null
+              ? `目标篇幅：约 ${wordRange.targetWordCount} 个字符（可接受范围 ${wordRange.minWordCount}-${wordRange.maxWordCount}；不要明显低于最低值）。`
+              : "",
+            toListBlock("必须推进", writeContext.chapterMission.mustAdvance, "无"),
+            toListBlock("必须保留", writeContext.chapterMission.mustPreserve, "无"),
+            toListBlock("风险提示", writeContext.chapterMission.riskNotes, "无"),
+            writeContext.chapterMission.taskSheet
+              ? `原始任务单：\n${writeContext.chapterMission.taskSheet}`
+              : "",
+            ...(mode === "review" || mode === "repair"
+              ? ((writeContext.scenePlan?.scenes?.length ?? 0) > 0
+                ? [
+                    `场景脉络：${(writeContext.scenePlan?.scenes ?? [])
+                      .map((scene, index) => `${index + 1}. ${scene.title}（${compactText(scene.purpose)}）`)
+                      .join(" → ")}`,
+                  ]
+                : [])
+              : (writeContext.scenePlan?.scenes ?? []).map((scene, index) => [
+                  `第 ${index + 1} 场 · ${scene.title}（约 ${scene.targetWordCount} 字）`,
+                  `场景目标：${scene.purpose}`, `入场：${scene.entryState}`, `出场：${scene.exitState}`,
+                  scene.resistance && `阻力：${scene.resistance}`, scene.turn && `转折：${scene.turn}`,
+                  scene.emotionalShift && `情绪变化：${scene.emotionalShift}`, scene.readerValue && `读者收获：${scene.readerValue}`,
+                  scene.mustAdvance.length && `必须推进：${scene.mustAdvance.join("；")}`,
+                  scene.mustPreserve.length && `必须保留：${scene.mustPreserve.join("；")}`,
+                  scene.forbiddenExpansion.length && `禁止展开：${scene.forbiddenExpansion.join("；")}`,
+                ].filter(Boolean).join("\n"))),
+            writeContext.chapterMission.hookTarget ? `章末钩子：${writeContext.chapterMission.hookTarget}` : "",
+          ].filter(Boolean).join("\n"),
     }),
     buildCompletedMilestonesBlock(writeContext.completedMilestones),
     // In review/repair modes, full previousChapterContent is already sent inside recent_chapters,
@@ -349,53 +368,82 @@ export function buildChapterWriterContextBlocks(
         required: true,
         allowSummary: false,
         content: [
-          "上一章实际尾段（本章开头必须直接承接这里的时间、地点、人物状态和未兑现动作）：",
+          "上一章实际尾段（不可逆的时间与状态起点：本章开头必须承接此处真实收尾继续往后推，严禁倒回上一章已散场的旧场景或复读已说过的核心对白与结尾动作）：",
           writeContext.previousChapterTail,
         ].join("\n"),
       })
       : null,
-    createContextBlock({
-      id: "reader_experience",
-      group: "reader_experience",
-      priority: 100,
-      required: true,
-      allowSummary: false,
-      content: [
-        isCommercialPacingRelaxedProfile()
-          ? "读者体验参考（可选建议 optional：用于辅助把握节奏与读感；日常、留白与铺垫章可用动作、沉默或关系微变自然成立，未采用软建议不得触发返工或阻断）："
-          : "读者体验合同（本章正文、验收与修复共用）：",
-        `读者核心问题：${writeContext.readerExperience.readerQuestion}`,
-        `本章可见回报：${writeContext.readerExperience.promisedReward}`,
-        `回报级别：${writeContext.readerExperience.rewardLevel}`,
-        `主角即时欲望：${writeContext.readerExperience.protagonistWant}`,
-        `主要阻力：${writeContext.readerExperience.primaryResistance}`,
-        `关键转折：${writeContext.readerExperience.keyTurn}`,
-        `情绪位移：${writeContext.readerExperience.emotionalShift}`,
-        `信息交付：${writeContext.readerExperience.informationReveal}`,
-        `章末净变化：${writeContext.readerExperience.netChange}`,
-        toListBlock(
-          "继承的钩子责任（优先回应后再制造新问题）",
-          writeContext.readerExperience.inheritedHookResponsibilities,
-          "无明确旧钩子责任",
-        ),
-        `章末追读钩子：${writeContext.readerExperience.endingHook}`,
-      ].join("\n"),
-    }),
-    isUnifiedTieredConstraintProfile()
-      ? createContextBlock({
-        id: "tiered_constraint_ledger",
-        group: "tiered_constraint_ledger",
-        priority: 97,
-        required: false,
+    isFreeMode
+      ? (writeContext.readerExperience.inheritedHookResponsibilities.length > 0
+        ? createContextBlock({
+          id: "reader_experience",
+          group: "reader_experience",
+          priority: 82,
+          required: false,
+          allowSummary: false,
+          content: [
+            "前文遗留钩子参考（可选承接，不强制套用商业模板）：",
+            toListBlock(
+              "前文待回应线索",
+              writeContext.readerExperience.inheritedHookResponsibilities,
+              "无",
+            ),
+          ].join("\n"),
+        })
+        : null)
+      : createContextBlock({
+        id: "reader_experience",
+        group: "reader_experience",
+        priority: 100,
+        required: true,
         allowSummary: false,
-        content: renderTieredConstraintLedgerBlock(
-          classifyTieredChapterConstraints({
-            writeContext,
-            customEndingHookPreference: options.customEndingHookPreference,
-            participantCharacterIds: writeContext.participants.map((p) => p.id),
-          }),
-        ),
-      })
+        content: [
+          isCommercialPacingRelaxedProfile()
+            ? "读者体验参考（可选建议 optional：用于辅助把握节奏与读感；日常、留白与铺垫章可用动作、沉默或关系微变自然成立，未采用软建议不得触发返工或阻断）："
+            : "读者体验合同（本章正文、验收与修复共用）：",
+          `读者核心问题：${writeContext.readerExperience.readerQuestion}`,
+          `本章可见回报：${writeContext.readerExperience.promisedReward}`,
+          `回报级别：${writeContext.readerExperience.rewardLevel}`,
+          `主角即时欲望：${writeContext.readerExperience.protagonistWant}`,
+          `主要阻力：${writeContext.readerExperience.primaryResistance}`,
+          `关键转折：${writeContext.readerExperience.keyTurn}`,
+          `情绪位移：${writeContext.readerExperience.emotionalShift}`,
+          `信息交付：${writeContext.readerExperience.informationReveal}`,
+          `章末净变化：${writeContext.readerExperience.netChange}`,
+          toListBlock(
+            "继承的钩子责任（优先回应后再制造新问题）",
+            writeContext.readerExperience.inheritedHookResponsibilities,
+            "无明确旧钩子责任",
+          ),
+          `章末追读钩子：${writeContext.readerExperience.endingHook}`,
+        ].join("\n"),
+      }),
+    (isFreeMode || isUnifiedTieredConstraintProfile())
+      ? (() => {
+        const ledger = classifyTieredChapterConstraints({
+          writeContext,
+          customEndingHookPreference: options.customEndingHookPreference,
+          participantCharacterIds: writeContext.participants.map((p) => p.id),
+        });
+        const effectiveLedger = isFreeMode
+          ? {
+            ...ledger,
+            optional: ledger.optional.filter((item) => (
+              !item.source.startsWith("reader_experience_")
+              && !item.source.startsWith("template_default_")
+              && !item.source.startsWith("plan_hook_target")
+            )),
+          }
+          : ledger;
+        return createContextBlock({
+          id: "tiered_constraint_ledger",
+          group: "tiered_constraint_ledger",
+          priority: 97,
+          required: false,
+          allowSummary: false,
+          content: renderTieredConstraintLedgerBlock(effectiveLedger),
+        });
+      })()
       : null,
     hasObligationContract
       ? createContextBlock({
@@ -459,13 +507,13 @@ export function buildChapterWriterContextBlocks(
           ? [
               `Current volume: ${writeContext.volumeWindow.title}`,
               `Volume mission: ${writeContext.volumeWindow.missionSummary}`,
-              writeContext.volumeWindow.coreReward
+              !isFreeMode && writeContext.volumeWindow.coreReward
                 ? `Current volume reader reward: ${writeContext.volumeWindow.coreReward}`
                 : "",
-              writeContext.volumeWindow.readerRewardLadder
+              !isFreeMode && writeContext.volumeWindow.readerRewardLadder
                 ? `Book reader reward ladder: ${writeContext.volumeWindow.readerRewardLadder}`
                 : "",
-              toListBlock("Current volume pending payoffs", writeContext.volumeWindow.pendingPayoffs.slice(0, 3)),
+              !isFreeMode ? toListBlock("Current volume pending payoffs", writeContext.volumeWindow.pendingPayoffs.slice(0, 3)) : "",
               writeContext.volumeWindow.keyMilestoneGuards.length > 0
                 ? toListBlock(
                   "Volume key milestone guards — pacing constraints",
@@ -570,7 +618,7 @@ export function buildChapterWriterContextBlocks(
       : null,
     mode === "full"
       ? (() => {
-        const openingHint = writeContext.openingAntiRepeatHint?.trim() ?? "";
+        const openingHint = isFreeMode ? "" : (writeContext.openingAntiRepeatHint?.trim() ?? "");
         const hasRealOpeningHint = Boolean(
           openingHint
           && openingHint !== "Recent openings: none."
@@ -584,7 +632,7 @@ export function buildChapterWriterContextBlocks(
           id: "opening_constraints",
           group: "opening_constraints",
           priority: 95,
-          required: true,
+          required: !isFreeMode,
           allowSummary: false,
           content: [
             hasRealOpeningHint ? `Opening anti-repeat hint:\n${openingHint}` : "",

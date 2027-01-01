@@ -12,6 +12,8 @@ import type { NovelSnapshotMeta } from "./novelSnapshot.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
 import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
 import type { VolumePlan } from "./novel/volumePlanningTypes.js";
+export const NOVEL_TITLE_MAX_LENGTH = 120;
+
 export * from "./novel/contextReader.js";
 export * from "./novel/storyReadScope.js";
 export * from "./novel/executionPlan.js";
@@ -82,6 +84,13 @@ export type NarrativePov = "first_person" | "third_person" | "mixed";
 export type PacePreference = "slow" | "balanced" | "fast";
 export type EmotionIntensity = "low" | "medium" | "high";
 export type AIFreedom = "low" | "medium" | "high";
+export const PROMPT_CONSTRAINT_MODES = ["strict", "free"] as const;
+export type PromptConstraintMode = typeof PROMPT_CONSTRAINT_MODES[number];
+export const DEFAULT_PROMPT_CONSTRAINT_MODE: PromptConstraintMode = "strict";
+
+export function normalizePromptConstraintMode(value: unknown): PromptConstraintMode {
+  return value === "free" ? "free" : DEFAULT_PROMPT_CONSTRAINT_MODE;
+}
 export type ProjectProgressStatus = "not_started" | "in_progress" | "completed" | "rework" | "blocked";
 
 export type StorylineVersionStatus = "draft" | "active" | "frozen";
@@ -162,6 +171,7 @@ export interface SimpleCreationShelfProjection {
     secondaryStoryModeName?: string | null;
     targetAudience?: string | null;
     narrativePov?: NarrativePov | null;
+    promptConstraintMode?: PromptConstraintMode;
     writingLanguage?: WritingLanguage | null;
     bookSellingPoint?: string | null;
     volumeCount?: number;
@@ -303,6 +313,7 @@ export interface Novel {
   styleTone?: string | null;
   emotionIntensity?: EmotionIntensity | null;
   aiFreedom?: AIFreedom | null;
+  promptConstraintMode?: PromptConstraintMode;
   postGenerationStyleReviewEnabled: boolean;
   defaultChapterLength?: number | null;
   estimatedChapterCount?: number | null;

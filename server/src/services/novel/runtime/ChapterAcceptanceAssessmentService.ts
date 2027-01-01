@@ -1,4 +1,14 @@
-import type { AuditReport, AuditType, QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
+import type {
+  AuditReport,
+  AuditType,
+  PromptConstraintMode,
+  QualityScore,
+  ReviewIssue,
+} from "@ai-novel/shared/types/novel";
+
+function resolvePromptConstraintMode(value?: PromptConstraintMode | null): PromptConstraintMode {
+  return value === "free" ? "free" : "strict";
+}
 import type {
   ChapterExecutionMissingObligation,
   GenerationContextPackage,
@@ -293,6 +303,7 @@ function resolveObjectiveLengthState(
   output: ChapterAcceptanceAssessmentOutput,
   content: string,
   targetWordCount?: number | null,
+  promptConstraintMode: PromptConstraintMode = "strict",
 ): ObjectiveLengthState {
   const budget = resolveLengthBudgetContract(targetWordCount);
   const range = resolveTargetWordRange(targetWordCount);
@@ -309,6 +320,20 @@ function resolveObjectiveLengthState(
     }
     if (actualWordCount > budget.softMaxWordCount) {
       return { kind: "slightly_over", actualWordCount, budget };
+    }
+    if (promptConstraintMode === "free") {
+      // Free mode accepts natural length variation down to 75% of target without forcing padding;
+      // drafts below 75% trigger severely_short recovery so chapters stay balanced around target length.
+      const freeShortFloor = Math.min(budget.softMinWordCount, Math.max(400, Math.floor(budget.targetWordCount * 0.75)));
+      if (actualWordCount < freeShortFloor) {
+        return { kind: "severely_short", actualWordCount, budget };
+      }
+      return {
+        kind: "within_range",
+        actualWordCount,
+        minWordCount: freeShortFloor,
+        maxWordCount: range.maxWordCount,
+      };
     }
     if (actualWordCount < Math.floor(budget.targetWordCount * 0.7)) {
       return { kind: "severely_short", actualWordCount, budget };
@@ -359,9 +384,10 @@ function reconcileLengthAssessment(
   output: ChapterAcceptanceAssessmentOutput,
   content: string,
   targetWordCount?: number | null,
+  promptConstraintMode: PromptConstraintMode = "strict",
 ): ReconciledLengthResult {
   // Step 1: Resolve objective chapter length state from actual prose character count.
-  const state = resolveObjectiveLengthState(output, content, targetWordCount);
+  const state = resolveObjectiveLengthState(output, content, targetWordCount, promptConstraintMode);
   if (state.kind === "unconstrained") {
     return {
       output,
@@ -625,13 +651,14 @@ export function normalizeAssessment(
   output: ChapterAcceptanceAssessmentOutput,
   content: string,
   targetWordCount?: number | null,
+  promptConstraintMode: PromptConstraintMode = "strict",
 ): ChapterAcceptanceAssessmentOutput {
   const {
     output: reconciled,
     lengthAdjusted,
     droppedOrDowngradedLengthWork,
     droppedHighLengthIssue,
-  } = reconcileLengthAssessment(output, content, targetWordCount);
+  } = reconcileLengthAssessment(output, content, targetWordCount, promptConstraintMode);
   const score = normalizeScore(reconciled.score);
   const missingObligations = reconciled.missingObligations ?? [];
   const hasHighRisk = reconciled.blockingIssues.some((issue) => issue.severity === "high" || issue.severity === "critical");
@@ -716,7 +743,6 @@ function buildFallbackAssessment(failure: ReturnType<typeof describeAcceptanceFa
     assetSyncRecommendation: {
       priority: "normal",
       reason: "正文已保存，但建议后续补跑章节审校或资产同步。",
-      requiresFullPayoffReconcile: false,
     },
     continuePolicy: "continue",
   };
@@ -752,8 +778,22 @@ export class ChapterAcceptanceAssessmentService {
     await retryBudget.recordResult(scope, !assessment.riskTags.some(tag => tag === "acceptance_gate_unavailable" || tag === "style_review_unavailable"));
     const styleReviewReport = buildAcceptanceStyleReport(input.contextPackage, assessment);
     const controlledAssessment = applyAcceptanceStyleRepairPolicy(input.contextPackage, assessment);
+    const promptConstraintMode = resolvePromptConstraintMode(
+      input.contextPackage.promptConstraintMode ?? input.contextPackage.chapterWriteContext?.promptConstraintMode,
+    );
+    const isFreeMode = promptConstraintMode === "free";
     const proseQuality = detectProseQuality(input.content);
-    const proseIssues = proseQuality.findings.slice(0, 5).map((finding) => ({
+    const FREE_MODE_BLOCKING_PROSE_CODES = new Set([
+      "prose_ai_self_reference",
+      "prose_placeholder_leak",
+      "prose_engineering_term_leak",
+      "prose_truncation",
+      "prose_verbatim_repeat",
+    ]);
+    const blockingProseFindings = isFreeMode
+      ? proseQuality.findings.filter((finding) => FREE_MODE_BLOCKING_PROSE_CODES.has(finding.code))
+      : proseQuality.findings;
+    const proseIssues = blockingProseFindings.slice(0, 5).map((finding) => ({
       severity: finding.severity,
       category: "voice" as const,
       code: finding.code,
@@ -764,7 +804,7 @@ export class ChapterAcceptanceAssessmentService {
       ...controlledAssessment,
       blockingIssues: [...controlledAssessment.blockingIssues, ...proseIssues],
       riskTags: [...controlledAssessment.riskTags, ...proseQuality.findings.map((finding) => finding.code)],
-    }, input.content, input.targetWordCount);
+    }, input.content, input.targetWordCount, promptConstraintMode);
     const sourceNames = input.contextPackage.adaptationForbiddenSourceProperNouns;
     const normalized = sourceNames?.length ? addAdaptationProperNounAssessment(normalizedAssessment, {
       content: input.content,
