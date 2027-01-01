@@ -3,6 +3,7 @@ import type {
   FocusedReviewPlan,
   ManuscriptReviewTaskKind,
 } from "@ai-novel/shared/types/novel/manuscriptReview";
+import { requestWritingModel } from "../../../platform/llm/execution/WritingModelScope";
 
 export function sha256Hex(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -29,6 +30,13 @@ export async function resolveEffectiveReviewModelKey(input: {
 }): Promise<{ provider?: string; model?: string; modelKey: string }> {
   let provider = input.provider?.trim() || undefined;
   let model = input.model?.trim() || undefined;
+  if (!provider && !model) {
+    const selected = requestWritingModel({ provider, model });
+    if (selected) {
+      provider = selected.provider;
+      model = selected.model;
+    }
+  }
   if (!provider || !model) {
     try {
       const { resolveModel } = require("../../../llm/modelRouter") as typeof import("../../../llm/modelRouter");
