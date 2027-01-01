@@ -132,10 +132,11 @@ export function getWorkflowTone(task?: NovelAutoDirectorTaskSummary | null): Nov
   if (!task) {
     return "neutral";
   }
-  if (task.pendingManualRecovery || task.status === "failed" || task.status === "cancelled") {
+  const attention = getNovelWorkflowAttention(task);
+  if (attention === "recovery" || task.status === "failed" || task.status === "cancelled") {
     return "danger";
   }
-  if (task.status === "waiting_approval") {
+  if (attention === "confirmation") {
     return "warning";
   }
   if (canEnterChapterExecution(task)) {
@@ -151,7 +152,7 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
   const task = getNovelWorkflowTask(novel);
   if (novel.narrativeForm === "short_story") {
     const completed = novel.bookProgress?.shortStoryCompleted || task?.status === "succeeded";
-    const paused = task?.pendingManualRecovery && !novel.bookProgress?.shortStoryCompleted;
+    const paused = getNovelWorkflowAttention(task) === "recovery" && !novel.bookProgress?.shortStoryCompleted;
     return {
       tone: paused ? "danger" : completed ? "success" : task?.status === "failed" ? "danger" : "info",
       label: paused ? uiI18n.t("recoveryNeeded", {ns: "novelList"})
@@ -189,7 +190,7 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
     currentStage: presentTaskField(task,"currentStage") ?? uiI18n.t("presentation.autoDirector", {ns: "novelList"}),
     currentAction,
     lastHealthyStage: presentTaskField(task,"lastHealthyStage") ?? "",
-    running: !task.pendingManualRecovery && isWorkflowRunningInBackground(task),
+    running: getNovelWorkflowAttention(task) !== "recovery" && isWorkflowRunningInBackground(task),
   };
 }
 
