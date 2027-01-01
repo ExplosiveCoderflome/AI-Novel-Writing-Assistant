@@ -7,6 +7,7 @@ function fixture() {
   const events = [];
   const noop = () => {};
   const exports = loadRuntimeSource('../../../prompting/core/promptRunner.ts', {
+    '../../platform/llm/execution/WritingModelScope': { requestWritingModel: () => undefined },
     '@ai-novel/shared/types/llmLive': { LLM_LIVE_SYSTEM_MESSAGES: { receivingContent: '', organizing: '' } },
     '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {}, finishStructuredDiagnostic: async () => {} },
     '../../platform/llm/diagnostics/structuredEvidence': {},

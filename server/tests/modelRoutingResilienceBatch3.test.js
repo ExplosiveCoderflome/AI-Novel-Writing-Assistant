@@ -968,6 +968,10 @@ test("streamTextPrompt & streamStructuredPrompt resolvedModel reflects backup ta
   });
   const warnings = [];
   const { ChapterWritingGraph } = loadRuntimeSource("../chapterWritingGraph.ts", {
+    "../../platform/llm/execution/WritingModelScope": {
+      requestWritingModel: () => undefined,
+      writingTargetOrDefault: (input) => ({ provider: input.provider ?? "deepseek", model: input.model }),
+    },
     "../../llm/streaming": { getCurrentRequestAbortSignal: () => undefined },
     "../../llm/compatibility": invocationChainPassthrough,
     "../../prompting/core/contextBudget": { createContextBlock: (value) => value },
