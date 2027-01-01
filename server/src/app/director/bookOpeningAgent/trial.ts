@@ -20,6 +20,7 @@ import { AgentConversationStore, agentReplyLive } from "../../../modules/agentCo
 import { artifactContentHash } from "../../../modules/director";
 import { resolveDefaultLlmRequestTimeoutMs } from "../../../llm/invokeTimeout";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { runBookOpeningObservedTurn } from "./turnTelemetry";
 import {
   bookOpeningTrialScenePrompt,
   type BookOpeningTrialSceneRawOutput,
@@ -341,55 +342,59 @@ export async function startOpeningTrialScene(params: {
     },
     async (signal) => {
       await agentReplyLive.during(input.requestId, progressLabel, true, (itemKey) =>
-        runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
-          const streamed = await streamStructuredPrompt({
-            asset: bookOpeningTrialScenePrompt,
-            promptInput: {
-              briefText,
-              scenePrompt: meta.scenePrompt || undefined,
-              pov: meta.pov,
-              pacing: meta.pacing,
-              toneNote: meta.toneNote || undefined,
-              targetWords: meta.targetWords,
-              previousTrialSummaries: previousTrialSummaries.length > 0 ? previousTrialSummaries : undefined,
-            },
-            options: {
-              writingLanguage,
-              provider,
-              model,
-              reasoningEnabled: input.reasoningEnabled ?? false,
-              temperature: 0.72,
-              timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
-              signal,
-              stage: "book_opening_trial_scene",
-              itemKey,
-              scope: "book_opening_trial_scene",
-              entrypoint: "director_next",
-            },
-          });
-          for await (const _ of streamed.stream) {
-            // Drain stream so llmLiveBroker emits live prose deltas.
-          }
-          const result = await streamed.complete;
-          const payload = buildTrialScenePayload({
-            meta,
-            rawOutput: result.output,
-            adopted: false,
-            adoptedAt: null,
-          });
+        runBookOpeningObservedTurn(
+          { sessionId, turnId: input.requestId, kind: "trial", signal, provider, model },
+          () => runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
+            const streamed = await streamStructuredPrompt({
+              asset: bookOpeningTrialScenePrompt,
+              promptInput: {
+                briefText,
+                scenePrompt: meta.scenePrompt || undefined,
+                pov: meta.pov,
+                pacing: meta.pacing,
+                toneNote: meta.toneNote || undefined,
+                targetWords: meta.targetWords,
+                previousTrialSummaries: previousTrialSummaries.length > 0 ? previousTrialSummaries : undefined,
+              },
+              options: {
+                writingLanguage,
+                provider,
+                model,
+                reasoningEnabled: input.reasoningEnabled ?? false,
+                temperature: 0.72,
+                timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
+                signal,
+                stage: "book_opening_trial_scene",
+                taskId: sessionId,
+                itemKey,
+                scope: "book_opening_trial_scene",
+                entrypoint: "director_next",
+              },
+            });
+            for await (const _ of streamed.stream) {
+              // Drain stream so llmLiveBroker emits live prose deltas.
+            }
+            const result = await streamed.complete;
+            const payload = buildTrialScenePayload({
+              meta,
+              rawOutput: result.output,
+              adopted: false,
+              adoptedAt: null,
+            });
 
-          await db.$transaction(async (tx) => {
-            await AgentConversationStore.complete(
-              tx,
-              scopeKey,
-              input.requestId,
-              input.requestId,
-              payload.prose,
-              JSON.stringify(payload),
-            );
-            await pruneExcessCompletedTrialsInTx(tx, scopeKey);
-          });
-        }),
+            await db.$transaction(async (tx) => {
+              await AgentConversationStore.complete(
+                tx,
+                scopeKey,
+                input.requestId,
+                input.requestId,
+                payload.prose,
+                JSON.stringify(payload),
+              );
+              await pruneExcessCompletedTrialsInTx(tx, scopeKey);
+            });
+          }),
+        ),
       );
     },
     (error) => {

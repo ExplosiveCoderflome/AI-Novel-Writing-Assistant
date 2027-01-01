@@ -26,6 +26,7 @@ import type {
 } from "@ai-novel/shared/types/assistantEnhancements";
 import { DEFAULT_ASSISTANT_SESSION_ID } from "@ai-novel/shared/types/assistantEnhancements";
 import { AppError } from "../../../../middleware/errorHandler";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { outlineWorkbenchDialogue } from "../../../../prompting/prompts/outline/workbenchDialogue.prompt";
 import { outlineInitialGeneratePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
 import { runOutlineProposalStructuredCall } from "../application/outlineProposalStructuredCall";
@@ -293,6 +294,7 @@ export class OutlineWorkbenchConversation {
         ...(attachmentDelivery?.images?.length ? { imageAttachments: attachmentDelivery.images } : {}),
       })
       : await this.generateWhole(
+        projectId,
         { ...input, requestText: effectiveRequestText },
         filteredDocument,
         history,
@@ -325,6 +327,7 @@ export class OutlineWorkbenchConversation {
   }
 
   private async generateWhole(
+    projectId: string,
     input: Input,
     document: OutlineDocument | Record<string, unknown>,
     history: {author: string; assistant: string | null}[],
@@ -342,34 +345,52 @@ export class OutlineWorkbenchConversation {
       ...(extras?.signal ? { signal: extras.signal } : {}),
     };
     const dialogue = input.action === "generate_initial" ? null : await agentReplyLive.during(input.requestId, "大纲助手正在回复…", true, itemKey =>
-      runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: { itemKey, ...modelOptions },
-        promptInput: {
-          requestText: input.requestText,
-          baseVersion: input.baseVersion,
-          document,
-          history,
-          priorProposal,
-          ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
-          ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
-          ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
-        } }));
+      runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_dialogue" }, () =>
+        runOutlineProposalStructuredCall({
+          asset: outlineWorkbenchDialogue,
+          options: {
+            itemKey,
+            stage: "outline_dialogue",
+            entrypoint: "outline_workbench",
+            taskId: input.requestId,
+            ...modelOptions,
+          },
+          promptInput: {
+            requestText: input.requestText,
+            baseVersion: input.baseVersion,
+            document,
+            history,
+            priorProposal,
+            ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
+            ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
+            ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
+          },
+        })));
     let answer: NonNullable<typeof dialogue>["output"]["answer"] = dialogue?.output.answer ?? { kind: "initial_generation", payload: null };
     let replyText = dialogue?.output.replyText ?? "";
     let invocation = dialogue?.meta.invocation;
     if (answer.kind === "initial_generation" && !answer.payload) {
       const draft = await agentReplyLive.during(input.requestId, "正在根据讨论生成完整初稿…", false, itemKey =>
-        runOutlineProposalStructuredCall({
-          // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
-          asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } }, options: { itemKey, ...modelOptions },
-          promptInput: {
-            idea: input.requestText,
-            rough: true,
-            conversation: { document, history, priorProposal, draftDirection: replyText },
-            ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
-            ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
-            ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
-          },
-        })).catch(error => { throw mapOutlineGenerateFailure(error, "initial_generation"); });
+        runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_initial_generation" }, () =>
+          runOutlineProposalStructuredCall({
+            // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
+            asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } },
+            options: {
+              itemKey,
+              stage: "outline_initial_generation",
+              entrypoint: "outline_workbench",
+              taskId: input.requestId,
+              ...modelOptions,
+            },
+            promptInput: {
+              idea: input.requestText,
+              rough: true,
+              conversation: { document, history, priorProposal, draftDirection: replyText },
+              ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
+              ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
+              ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
+            },
+          }))).catch(error => { throw mapOutlineGenerateFailure(error, "initial_generation"); });
       answer = { kind: "initial_generation", payload: draft.output };
       invocation = draft.meta.invocation;
       replyText = "";
