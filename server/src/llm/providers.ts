@@ -78,8 +78,13 @@ export const PROVIDERS: Record<BuiltinLLMProvider, ProviderConfig> = {
   kimi: {
     name: "Kimi",
     baseURL: "https://api.moonshot.cn/v1",
-    defaultModel: "moonshot-v1-32k",
-    models: ["moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k", "kimi-latest"],
+    defaultModel: "kimi-k3.1-pro",
+    models: [
+      "kimi-k3.1-pro",
+      "kimi-k3.1-pro-highspeed",
+      "kimi-k3.2-flash",
+      "kimi-k3",
+    ],
     envKey: "KIMI_API_KEY",
     envBaseURLKey: "KIMI_BASE_URL",
     envModelKey: "KIMI_MODEL",
