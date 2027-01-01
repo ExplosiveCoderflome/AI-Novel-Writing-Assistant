@@ -28,6 +28,7 @@
 
 用于放仍有执行价值的模块计划、工作拆解和产品推进方案。
 
+- [小说助手 CLI、MCP 与可视化工作台待办](./plans/novel-cli-and-agent-todo.md)
 - [Assistant UI Plan](./plans/assistant-ui-plan.md)
 - [Chapter Editor V2 Plan](./plans/chapter-editor-v2-plan.md)
 - [Character Resource Ledger Plan](./plans/character-resource-ledger-plan.md)
