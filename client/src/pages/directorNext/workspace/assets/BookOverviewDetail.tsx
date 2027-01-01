@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Compass, Loader2, Pencil, Sparkles } from "lucide-react";
-import type { NarrativePov, WritingLanguage } from "@ai-novel/shared/types/novel";
+import { normalizePromptConstraintMode, type NarrativePov, type PromptConstraintMode, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { updateNovel } from "@/api/novel";
 import {
@@ -63,6 +63,9 @@ export function BookOverviewDetail({
     novel.defaultChapterLength ? String(novel.defaultChapterLength) : "",
   );
   const [narrativePov, setNarrativePov] = useState<NarrativePov | "">(novel.narrativePov ?? "");
+  const [promptConstraintMode, setPromptConstraintMode] = useState<PromptConstraintMode>(
+    normalizePromptConstraintMode(novel.promptConstraintMode),
+  );
   const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(novel.writingLanguage ?? "zh-CN");
   const [description, setDescription] = useState<string>(materials.description ?? "");
   const [sellingPoint, setSellingPoint] = useState<string>(novel.bookSellingPoint ?? "");
@@ -76,6 +79,7 @@ export function BookOverviewDetail({
     setEstimatedChaptersInput(novel.estimatedChapterCount ? String(novel.estimatedChapterCount) : "");
     setChapterLengthInput(novel.defaultChapterLength ? String(novel.defaultChapterLength) : "");
     setNarrativePov(novel.narrativePov ?? "");
+    setPromptConstraintMode(normalizePromptConstraintMode(novel.promptConstraintMode));
     setWritingLanguage(novel.writingLanguage ?? "zh-CN");
     setDescription(materials.description ?? "");
     setSellingPoint(novel.bookSellingPoint ?? "");
@@ -88,6 +92,7 @@ export function BookOverviewDetail({
     novel.estimatedChapterCount,
     novel.defaultChapterLength,
     novel.narrativePov,
+    novel.promptConstraintMode,
     novel.writingLanguage,
     novel.bookSellingPoint,
     materials.description,
@@ -134,6 +139,7 @@ export function BookOverviewDetail({
         ...(patch.estimatedChapterCount !== undefined ? { estimatedChapterCount: patch.estimatedChapterCount } : {}),
         ...(patch.defaultChapterLength !== undefined ? { defaultChapterLength: patch.defaultChapterLength } : {}),
         narrativePov: narrativePov || null,
+        promptConstraintMode,
         writingLanguage,
         description: description.trim(),
         bookSellingPoint: sellingPoint.trim() || null,
@@ -210,6 +216,9 @@ export function BookOverviewDetail({
   const languageDisplay = novel.writingLanguage === "en"
     ? uiI18n.t("bookOverview.lang_en", { ns: "directorNext" })
     : uiI18n.t("bookOverview.lang_zh_cn", { ns: "directorNext" });
+  const promptConstraintModeDisplay = normalizePromptConstraintMode(novel.promptConstraintMode) === "free"
+    ? uiI18n.t("bookOverview.promptMode_free", { ns: "directorNext" })
+    : uiI18n.t("bookOverview.promptMode_strict", { ns: "directorNext" });
 
   const hasScopeEditDiff = editing && (
     (estimatedChaptersInput.trim() !== (novel.estimatedChapterCount ? String(novel.estimatedChapterCount) : ""))
@@ -387,6 +396,25 @@ export function BookOverviewDetail({
                 />
               </div>
 
+              <div className="space-y-1 text-xs sm:col-span-2">
+                <span className="font-medium text-muted-foreground">
+                  {uiI18n.t("bookOverview.fieldPromptConstraintMode", { ns: "directorNext" })}
+                </span>
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldPromptConstraintMode", { ns: "directorNext" })}
+                  value={promptConstraintMode}
+                  onValueChange={(next) => setPromptConstraintMode(normalizePromptConstraintMode(next))}
+                  options={[
+                    { value: "strict", label: uiI18n.t("bookOverview.promptMode_strict", { ns: "directorNext" }) },
+                    { value: "free", label: uiI18n.t("bookOverview.promptMode_free", { ns: "directorNext" }) },
+                  ]}
+                />
+                <p className="text-[11px] leading-5 text-muted-foreground">
+                  {uiI18n.t("bookOverview.promptConstraintModeHint", { ns: "directorNext" })}
+                </p>
+              </div>
+
               <label className="space-y-1 text-xs sm:col-span-2">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldTargetAudience", { ns: "directorNext" })}
@@ -487,9 +515,13 @@ export function BookOverviewDetail({
                 value={languageDisplay}
               />
               <MetaCell
+                label={uiI18n.t("bookOverview.fieldPromptConstraintMode", { ns: "directorNext" })}
+                value={promptConstraintModeDisplay}
+              />
+              <MetaCell
                 label={uiI18n.t("bookOverview.fieldTargetAudience", { ns: "directorNext" })}
                 value={novel.targetAudience || uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}
-                className="sm:col-span-2 lg:col-span-3"
+                className="sm:col-span-2 lg:col-span-2"
               />
             </dl>
 

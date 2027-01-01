@@ -361,6 +361,7 @@ model Novel {
   styleTone         String?
   emotionIntensity  EmotionIntensity?
   aiFreedom         AIFreedom?
+  promptConstraintMode String @default("strict")
   postGenerationStyleReviewEnabled Boolean @default(true)
   defaultChapterLength Int?
   estimatedChapterCount Int?

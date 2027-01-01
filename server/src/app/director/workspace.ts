@@ -5,15 +5,17 @@ import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from
 import {prisma} from "../../db/prisma";
 import {extractRedLineTexts, parseScopedRedLines} from "@ai-novel/shared/types/bookContractRedLines";
 import {parseBookGoalJson} from "@ai-novel/shared/types/director/bookGoal";
-import type {
-  AIFreedom,
-  EmotionIntensity,
-  NarrativePov,
-  PacePreference,
-  ProjectMode,
-  SimpleCreationShelfProjection,
-  VolumePlanDocument,
-  WritingLanguage,
+import {
+  normalizePromptConstraintMode,
+  type AIFreedom,
+  type EmotionIntensity,
+  type NarrativePov,
+  type PacePreference,
+  type ProjectMode,
+  type PromptConstraintMode,
+  type SimpleCreationShelfProjection,
+  type VolumePlanDocument,
+  type WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type {
   DirectorStartSetupSummary,
@@ -376,6 +378,7 @@ export async function readDirectorWorkspace(
       secondaryStoryModeName: novel.secondaryStoryMode?.name ?? null,
       targetAudience: novel.targetAudience ?? null,
       narrativePov: (novel.narrativePov as NarrativePov | null) ?? null,
+      promptConstraintMode: normalizePromptConstraintMode(novel.promptConstraintMode) as PromptConstraintMode,
       writingLanguage: (novel.writingLanguage === "en" ? "en" : "zh-CN") as WritingLanguage,
       bookSellingPoint: novel.bookSellingPoint ?? null,
       volumeCount: planning.volumes.length,

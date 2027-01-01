@@ -33,6 +33,7 @@ demo/.build/
 .codegraph/
 .trae/
 server/.tmp/
+server/.checkpoints/
 server/.writing-eval-runs/
 desktop/build/
 desktop/runtime-migration-smoke/

@@ -58,7 +58,9 @@ function guidanceBlock(guidance?: string): PromptContextBlock | null {
   return createContextBlock({
     id: "guidance",
     group: "guidance",
-    priority: 70,
+    priority: 99,
+    required: true,
+    allowSummary: false,
     content: `User guidance:\n${guidance.trim()}`,
   });
 }

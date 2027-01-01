@@ -177,6 +177,20 @@ export const AI_FREEDOM_OPTIONS: BasicInfoOption<NovelBasicFormState["aiFreedom"
   },
 ];
 
+export const PROMPT_CONSTRAINT_MODE_OPTIONS: BasicInfoOption<NovelBasicFormState["promptConstraintMode"]>[] = [
+  {
+    value: "strict",
+    get label(){return uiI18n.t("presentation.strictPromptMode", {ns: "novelBasicInfoForm"});},
+    get summary(){return uiI18n.t("presentation.strictPromptModeSummary", {ns: "novelBasicInfoForm"});},
+    recommended: true,
+  },
+  {
+    value: "free",
+    get label(){return uiI18n.t("presentation.freeWritingMode", {ns: "novelBasicInfoForm"});},
+    get summary(){return uiI18n.t("presentation.freeWritingModeSummary", {ns: "novelBasicInfoForm"});},
+  },
+];
+
 export const PUBLICATION_STATUS_OPTIONS: BasicInfoOption<NovelBasicFormState["status"]>[] = [
   {
     value: "draft",
@@ -214,6 +228,7 @@ export const BASIC_INFO_FIELD_HINTS = {
   get pacePreference(){return uiI18n.t("presentation.balanceSetupAndProgressionToGuideSceneDensityAnd", {ns: "novelBasicInfoForm"});},
   get emotionIntensity(){return uiI18n.t("presentation.setHowOftenEmotionalPeaksAndConflictsOccurHigher", {ns: "novelBasicInfoForm"});},
   get aiFreedom(){return uiI18n.t("presentation.setHowFarAiMayExpandBeyondExistingPlans", {ns: "novelBasicInfoForm"});},
+  get promptConstraintMode(){return uiI18n.t("presentation.chooseStrictOrFreeWritingPromptConstraints", {ns: "novelBasicInfoForm"});},
   get postGenerationStyleReviewEnabled(){return uiI18n.t("presentation.reviewChaptersAgainstTheActiveWritingStyleAndAnti", {ns: "novelBasicInfoForm"});},
   get defaultChapterLength(){return uiI18n.t("presentation.useThisCharacterCountAsGuidanceForPlanningAnd", {ns: "novelBasicInfoForm"});},
   get estimatedChapterCount(){return uiI18n.t("presentation.useTheEstimatedChapterCountToGuideTheOutline", {ns: "novelBasicInfoForm"});},
