@@ -194,6 +194,12 @@ test("SystemSettingsDialog opens from NavbarModelSettingsTrigger, supports Ctrl+
     }
 
     // Typing in settings search filters tabs cleanly and jumps to the matched tab
+    const header = dialog.querySelector("header");
+    assert.ok(header, "expected settings dialog header");
+    assert.ok(
+      header.className.includes("pr-14") && !header.className.includes("sm:px-"),
+      "settings header must preserve right clearance for DialogClose on sm+ viewports",
+    );
     const searchInput = dialog.querySelector('input[type="search"]');
     assert.ok(searchInput, "expected settings search input");
     await flush(() => {

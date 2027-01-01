@@ -227,7 +227,7 @@ export function SystemSettingsDialog() {
         data-testid="system-settings-dialog"
       >
         {/* Top bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3.5 pr-12 sm:px-6">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 py-3 pl-5 pr-14 sm:pl-6 sm:pr-14">
           <div className="flex min-w-0 items-center gap-3">
             <DialogTitle className="text-base font-semibold tracking-tight text-foreground">
               {t("settings:modal.title")}
@@ -262,15 +262,15 @@ export function SystemSettingsDialog() {
             ) : null}
           </div>
 
-          <div className="relative w-full max-w-[260px]">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          <div className="relative w-full sm:w-72 md:w-80">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               aria-label={t("settings:modal.searchPlaceholder")}
               placeholder={t("settings:modal.searchPlaceholder")}
-              className="h-7 w-full rounded-md border border-border/70 bg-muted/35 pl-8 pr-2.5 text-base text-foreground placeholder:text-muted-foreground/75 focus:border-primary/50 focus:bg-background focus:outline-none sm:text-xs"
+              className="h-8 w-full rounded-lg border border-border/70 bg-muted/35 pl-8 pr-3 text-base text-foreground placeholder:text-muted-foreground/75 focus:border-primary/50 focus:bg-background focus:outline-none sm:text-xs"
             />
           </div>
         </header>
