@@ -510,6 +510,28 @@ pub fn should_fallback_agy_mission(out: &ProcOutcome) -> Option<&'static str> {
     crate::model_adapter::detect_online_refusal(&out.stdout, &out.stderr, &out.error)
 }
 
+fn local_4090_think_enabled() -> bool {
+    matches!(
+        env::var("GA_OLLAMA_THINK")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
+}
+
+fn build_local_4090_payload(model: &str, prompt: &str, keep_alive: &str, think: bool) -> Value {
+    json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": false,
+        "think": think,
+        "keep_alive": keep_alive,
+        "options": {"temperature": 0.2},
+    })
+}
+
 pub fn run_local_4090_worker(prompt: &str, timeout_secs: i64) -> ProcOutcome {
     let base_url = env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
     let preferred = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
@@ -518,13 +540,12 @@ pub fn run_local_4090_worker(prompt: &str, timeout_secs: i64) -> ProcOutcome {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(timeout_secs.max(15) as u64))
         .build();
-    let payload = json!({
-        "model": plan.selected_model,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": false,
-        "keep_alive": plan.keep_alive,
-        "options": {"temperature": 0.2},
-    });
+    let payload = build_local_4090_payload(
+        &plan.selected_model,
+        prompt,
+        &plan.keep_alive,
+        local_4090_think_enabled(),
+    );
     match agent.post(&url).send_json(payload) {
         Ok(resp) => match resp.into_json::<Value>() {
             Ok(val) => {
@@ -600,5 +621,14 @@ mod tests {
         let ceiling = git_ceiling_for_non_worktree(wd, "ro").expect("ro ceiling");
         assert!(ceiling.contains("msn-123"));
         assert!(ceiling.contains("missions"));
+    }
+
+    #[test]
+    fn local_4090_payload_disables_thinking_by_default() {
+        env::remove_var("GA_OLLAMA_THINK");
+        assert!(!local_4090_think_enabled());
+        let p = build_local_4090_payload("bonsai-2:27b", "hello", "15m", local_4090_think_enabled());
+        assert_eq!(p["think"], json!(false));
+        assert_eq!(p["model"], json!("bonsai-2:27b"));
     }
 }

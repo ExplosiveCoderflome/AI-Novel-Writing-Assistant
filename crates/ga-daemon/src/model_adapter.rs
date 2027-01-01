@@ -354,6 +354,23 @@ impl VirtualModelAdapter {
     }
 }
 
+fn build_ollama_chat_payload(
+    model: &str,
+    prompt: &str,
+    keep_alive: &str,
+    json_schema: &Value,
+) -> Value {
+    serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": false,
+        "think": false,
+        "keep_alive": keep_alive,
+        "format": json_schema,
+        "options": {"temperature": 0.1},
+    })
+}
+
 fn invoke_ollama_http(
     spec: &ProviderSpec,
     prompt: &str,
@@ -374,14 +391,7 @@ fn invoke_ollama_http(
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(spec.timeout_secs.max(10)))
         .build();
-    let payload = serde_json::json!({
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": false,
-        "keep_alive": keep_alive,
-        "format": json_schema,
-        "options": {"temperature": 0.1},
-    });
+    let payload = build_ollama_chat_payload(&model, prompt, keep_alive, json_schema);
     let started = std::time::Instant::now();
     let resp = agent
         .post(&url)
@@ -614,5 +624,17 @@ mod tests {
         let online = cfg.slots.get(&CapabilitySlot::OnlineFrontier).unwrap();
         assert_eq!(online.len(), 1);
         assert_eq!(online[0].kind, ProviderKind::AgyCli);
+    }
+
+    #[test]
+    fn ollama_structured_payload_disables_thinking() {
+        let p = build_ollama_chat_payload(
+            "bonsai-2:27b",
+            "return json",
+            "15m",
+            &serde_json::json!({"type": "object"}),
+        );
+        assert_eq!(p["think"], serde_json::json!(false));
+        assert_eq!(p["stream"], serde_json::json!(false));
     }
 }
