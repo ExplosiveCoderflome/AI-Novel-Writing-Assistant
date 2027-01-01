@@ -7,6 +7,7 @@ function fixture(issueId, replacement = '张三打开木门，') {
   const requests = [];
   const module = loadRuntimeSource('../chapterPatchRepairService.ts', {
     '@ai-novel/shared/errors': require('../../../shared/dist/errors/index.js'),
+    '@ai-novel/shared/types/novel': require('../../../shared/dist/types/novel.js'),
     '../../middleware/errorHandler': require('../../dist/middleware/errorHandler.js'),
     '@ai-novel/shared/types/styleEngine': shared,
     '@ai-novel/shared/types/chapterPatchRepair': require('../../../shared/dist/types/chapterPatchRepair.js'),
