@@ -52,45 +52,51 @@ apiClient.interceptors.response.use(
         // Non-JSON download failures retain the original status and fallback message.
       }
     }
-    if (status === 412 && source?.code === "DEMO_MODEL_REQUIRED" && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("ai-novel:demo-model-required"));
-    }
+    const isDemoShowcaseNotice = status === 403 && (source?.code === "DEMO_AI_DISABLED" || source?.code === "DEMO_EXPORT_DISABLED");
     const sourceRoute = typeof source?.sourceRoute === "string" && /^\/(?!\/)/.test(source.sourceRoute) ? source.sourceRoute : null;
     const sourceAction = status === 409 && sourceRoute ? {label: localizeMessage(source?.sourceActionUiMessage,
       typeof source?.sourceActionLabel === "string" ? source.sourceActionLabel : i18n.t("openSourcePage", {ns: "errors"})), onClick: () => window.location.assign(sourceRoute)} : undefined;
     const {title, description, isGenericServerError: isGenericServerErrorToast} = presentApiError(status, source, error.message, error.code);
 
     if (shouldToastApiError(error.config ?? {}, status)) {
-      const attachGuidance = !sourceAction && shouldAttachErrorToastGuidance({
-        url: error.config?.url,
-        status,
-      });
-      const toastPolicy = resolveApiErrorToastPolicy({
-        status,
-        title,
-        isGenericServerError: isGenericServerErrorToast,
-        attachGuidance,
-        hasSourceAction: Boolean(sourceAction),
-      });
-      if (sourceAction) {
-        toast.error(title, { ...toastPolicy, description, action: sourceAction });
-      } else if (attachGuidance) {
-        toast.error(title, {
-          ...toastPolicy,
-          description: React.createElement(ErrorToastDescription, {
-            description,
-            source: "api_error_toast",
-            status,
-            errorCode: source?.code ?? error.code,
-          }),
-        });
-      } else if (description) {
-        toast.error(title, {
-          ...toastPolicy,
-          description,
+      if (isDemoShowcaseNotice) {
+        toast.info(title, {
+          id: `demo-showcase:${source?.code ?? "notice"}`,
+          duration: 6000,
+          closeButton: true,
         });
       } else {
-        toast.error(title, toastPolicy);
+        const attachGuidance = !sourceAction && shouldAttachErrorToastGuidance({
+          url: error.config?.url,
+          status,
+        });
+        const toastPolicy = resolveApiErrorToastPolicy({
+          status,
+          title,
+          isGenericServerError: isGenericServerErrorToast,
+          attachGuidance,
+          hasSourceAction: Boolean(sourceAction),
+        });
+        if (sourceAction) {
+          toast.error(title, { ...toastPolicy, description, action: sourceAction });
+        } else if (attachGuidance) {
+          toast.error(title, {
+            ...toastPolicy,
+            description: React.createElement(ErrorToastDescription, {
+              description,
+              source: "api_error_toast",
+              status,
+              errorCode: source?.code ?? error.code,
+            }),
+          });
+        } else if (description) {
+          toast.error(title, {
+            ...toastPolicy,
+            description,
+          });
+        } else {
+          toast.error(title, toastPolicy);
+        }
       }
     }
 

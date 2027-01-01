@@ -162,7 +162,6 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
         <li>{uiI18n.t("welcomeNoticeStorage", {ns: "demo"})}</li>
         <li>{uiI18n.t("welcomeNoticePrivacy", {ns: "demo"})}</li>
         <li>{uiI18n.t("welcomeNoticeUsage", {ns: "demo"})}</li>
-        <li>{uiI18n.t("welcomeNoticeCompliance", {ns: "demo"})}</li>
       </ul>
       {message ? <p role="alert" className="text-sm leading-6 text-destructive">{presentUiFeedback(message)}</p> : null}
       <div className="flex flex-wrap items-center gap-3">

@@ -1073,5 +1073,7 @@ export default {
   "carryoverInvalidContinuationPlan": "The continuation plan needs final character states, unresolved threads and directions for chapters 1–3. Please regenerate it.",
   "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it.",
   "novelTitleRequired": "Title cannot be empty.",
-  "novelTitleTooLong": "Use up to {{max}} characters for the novel title."
+  "novelTitleTooLong": "Use up to {{max}} characters for the novel title.",
+  "invalidResourcePath": "Invalid resource path.",
+  "invalidExportJobId": "Invalid export job identifier."
 } as const;

@@ -14,6 +14,7 @@ import { deleteNovel, downloadNovelExport, downloadNovelSavedDraft, getNovelList
 import { queryKeys } from "@/api/queryKeys";
 import AICockpit from "@/components/autoDirector/AICockpit";
 import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
+import { DemoShowcaseBanner } from "@/components/layout/demo/DemoShowcaseBanner";
 import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
@@ -308,7 +309,11 @@ export default function NovelList() {
         onViewChange={handleViewChange}
       />
 
-      <FirstNovelJourneyStrip />
+      {demo ? (
+        <DemoShowcaseBanner featuredNovel={novels[0] ?? null} />
+      ) : (
+        <FirstNovelJourneyStrip />
+      )}
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
@@ -363,7 +368,7 @@ export default function NovelList() {
                         novel={novel}
                         onManageCover={demo ? undefined : setCoverNovelId}
                         onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
-                        onDownload={setExportNovel}
+                        onDownload={demo ? undefined : setExportNovel}
                         onDelete={handleDelete}
                       />
                     ))}
@@ -379,7 +384,7 @@ export default function NovelList() {
                       novel={novel}
                       onManageCover={demo ? undefined : setCoverNovelId}
                       onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
-                      onDownload={setExportNovel}
+                      onDownload={demo ? undefined : setExportNovel}
                       onDelete={handleDelete}
                     />
                   ))}
@@ -403,7 +408,7 @@ export default function NovelList() {
                   onOpenNovel={openNovelEditor}
                   onOpenCockpit={setCockpitNovelId}
                   onContinueWorkflow={continueWorkflowMutation.mutate}
-                  onDownload={setExportNovel}
+                  onDownload={demo ? undefined : setExportNovel}
                   onDelete={handleDelete}
                 />
               ))}

@@ -1073,5 +1073,7 @@ export default {
   "carryoverInvalidContinuationPlan": "续写方案需包含终局人物状态、未完线索和前三章方向。请重新生成。",
   "carryoverIncompletePlan": "生成的承接方案字段不完整，请重新生成承接方案。",
   "novelTitleRequired": "标题不能为空。",
-  "novelTitleTooLong": "书名最多 {{max}} 个字符。"
+  "novelTitleTooLong": "书名最多 {{max}} 个字符。",
+  "invalidResourcePath": "非法的资源路径。",
+  "invalidExportJobId": "非法的导出任务标识。"
 } as const;
