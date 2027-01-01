@@ -1,10 +1,17 @@
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import { safeJsonStringify } from "../diagnostics/promptRunnerDiagnostics";
 import type {
   PromptAsset,
   PromptExecutionOptions,
   PromptRenderContext,
 } from "./promptTypes";
+
+function safeJsonStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
 
 export function resolveStructuredRepairAttempts(asset: PromptAsset<unknown, unknown, unknown>): number {
   return Math.max(0, asset.repairPolicy?.maxAttempts ?? 1);

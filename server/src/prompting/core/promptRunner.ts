@@ -966,7 +966,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
         const seconds = Math.max(1, Math.ceil(delayMs / 1000));
         liveSession?.phase(
           "waiting_retry",
-          `请求遇到临时故障，${seconds} 秒后进行第 ${attempt}/${maxAttempts} 次重试…`,
+          `请求遇到临时故障，${seconds} 秒后进行第 ${attempt}/${maxAttempts} 次尝试…`,
           createLlmLiveRetryMessage({ seconds, attempt, maxAttempts }),
         );
       },

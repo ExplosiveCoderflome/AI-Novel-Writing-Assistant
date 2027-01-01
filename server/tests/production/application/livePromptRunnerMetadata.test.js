@@ -35,9 +35,12 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
   };
   const runner = loadRuntimeSource("../../../prompting/core/promptRunner.ts", {
     "../../platform/llm/execution/WritingModelScope": { requestWritingModel: () => undefined },
-    "@ai-novel/shared/types/llmLive": { LLM_LIVE_SYSTEM_MESSAGES: {
-      receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
-    } },
+    "@ai-novel/shared/types/llmLive": {
+      LLM_LIVE_SYSTEM_MESSAGES: {
+        receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
+      },
+      createLlmLiveRetryMessage: () => ({}),
+    },
     "../../platform/llm/diagnostics/StructuredDiagnosticStore": {
       finishStructuredDiagnostic: async () => {}, recordStructuredBusinessFailure: async () => {},
     },
@@ -55,6 +58,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       getResolvedLLMClientOptionsFromInstance: () => resolved,
     },
     "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
+    "./promptRunnerPolicy": require("../../../dist/prompting/core/promptRunnerPolicy"),
     "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
     "../../llm/structuredInvoke": {
       invokeStructuredLlmDetailed: async () => ({ data: {}, tokenUsage: retryUsage, repairUsed: false, repairAttempts: 0, diagnostics: {} }),
@@ -272,9 +276,12 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
 
     const runner = loadRuntimeSource("../../../prompting/core/promptRunner.ts", {
       "../../platform/llm/execution/WritingModelScope": { requestWritingModel: () => undefined },
-      "@ai-novel/shared/types/llmLive": { LLM_LIVE_SYSTEM_MESSAGES: {
-        receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
-      } },
+      "@ai-novel/shared/types/llmLive": {
+        LLM_LIVE_SYSTEM_MESSAGES: {
+          receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
+        },
+        createLlmLiveRetryMessage: () => ({}),
+      },
       "../../platform/llm/diagnostics/StructuredDiagnosticStore": {
         finishStructuredDiagnostic: async () => {}, recordStructuredBusinessFailure: async () => {},
       },
@@ -299,6 +306,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         }),
       },
       "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
+      "./promptRunnerPolicy": require("../../../dist/prompting/core/promptRunnerPolicy"),
       "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
       "../../llm/structuredInvoke": {
         invokeStructuredLlmDetailed: async ({ label }) => {

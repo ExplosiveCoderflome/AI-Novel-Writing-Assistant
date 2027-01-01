@@ -90,6 +90,15 @@ export const agentReplyLive = {
         // Some endpoints report usage after validation, without emitting any reasoning text.
         const tokens = event.tokenUsage.reasoningTokens;
         if (tokens != null && tokens > 0) { reasoningTokens = tokens; schedule(); }
+      } else if (event.interactionId === interaction && event.type === "phase_changed" && event.phase === "waiting_retry") {
+        // Pre-first-chunk retry (#584): clear partial buffers and keep the collection window ready
+        // for the retry attempt that reuses the same interactionId.
+        raw = ""; text = ""; reasoning = ""; textDirty = false;
+        filter = new ThinkTagStreamFilter();
+        collecting = true;
+        flush();
+      } else if (event.interactionId === interaction && event.type === "phase_changed" && event.phase === "streaming" && !collecting) {
+        collecting = true;
       } else if (collecting && event.interactionId === interaction) {
         if (event.type === "reasoning_delta") {
           reasoning += event.content;
@@ -97,7 +106,7 @@ export const agentReplyLive = {
         } else if (event.type === "output_delta" && showReply) {
           raw += filter.push(event.content).text; textDirty = true;
           schedule();
-        } else if (event.type === "phase_changed" && !["requesting", "streaming"].includes(event.phase)) {
+        } else if (event.type === "phase_changed" && !["requesting", "waiting_retry", "streaming"].includes(event.phase)) {
           if (showReply) { raw += filter.flush().text; textDirty = true; }
           flush(); collecting = false;
         }

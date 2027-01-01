@@ -265,3 +265,37 @@ test("#553: orphaned running turns are recovered on startup and streamAgentReply
   assert.equal(recovered.activeSlot, null);
   assert.match(recovered.replyText, /重启/);
 });
+
+test("#584 review fix: AgentReplyLive keeps collecting preview deltas after waiting_retry -> streaming on the same interaction", async () => {
+  const { agentReplyLive } = require("../dist/modules/agentConversation");
+  const { beginLlmLiveSession } = require("../dist/platform/llm/live/llmLiveSession");
+
+  const turnId = "turn_retry_preview_1";
+  const snapshots = [];
+  agentReplyLive.begin(turnId);
+  const unsubscribe = agentReplyLive.subscribe(turnId, (snapshot) => snapshots.push(snapshot));
+
+  try {
+    await agentReplyLive.during(turnId, "正在构思…", true, async (itemKey) => {
+      const session = beginLlmLiveSession({
+        label: "test.retry@v1",
+        mode: "structured",
+        promptMeta: { itemKey },
+      });
+      session.phase("streaming", "首次尝试");
+      session.phase("waiting_retry", "等待重试");
+      session.phase("streaming", "重试中");
+      session.delta("{\"replyText\":\"重试后的实时预览\"}");
+      session.phase("validating", "校验中");
+      session.complete();
+    });
+  } finally {
+    unsubscribe();
+    agentReplyLive.end(turnId);
+  }
+
+  assert.ok(
+    snapshots.some((snap) => snap.text === "重试后的实时预览"),
+    `Expected preview text after waiting_retry -> streaming, got: ${JSON.stringify(snapshots.map((s) => s.text))}`,
+  );
+});
