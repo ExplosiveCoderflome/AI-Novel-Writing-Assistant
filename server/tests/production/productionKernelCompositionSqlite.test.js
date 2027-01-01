@@ -28,7 +28,10 @@ test('real production composition enters the native kernel with actual planning,
    PRODUCTION_KERNEL_MODEL_WINDOWS:JSON.stringify([{provider:'openai',model:'fixture-model',contextWindow:1000000}])}});
  assert.equal(restarted.status,0,restarted.stdout+'\n'+restarted.stderr);
  const resumed=JSON.parse(restarted.stdout.trim().split(/\r?\n/).at(-1));
- assert.deepEqual(resumed.calls,[]);assert.deepEqual(resumed.result,data.result);
+ assert.ok(typeof data.result.tokensUsed==='number'&&data.result.tokensUsed>0,JSON.stringify(data.result));
+ assert.equal(resumed.result.tokensUsed,undefined,JSON.stringify(resumed.result));
+ const {tokensUsed:_firstTokensUsed,...expectedReplayResult}=data.result;
+ assert.deepEqual(resumed.calls,[]);assert.deepEqual(resumed.result,expectedReplayResult);
  assert.equal(resumed.reports,data.reports);assert.equal(resumed.jobs,0);
 });
 

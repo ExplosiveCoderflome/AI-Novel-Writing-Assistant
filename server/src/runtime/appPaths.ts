@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import {demoSandboxRoot, isDemoSandbox} from "../platform/deployment/demo/config";
+import {demoSandboxRoot, isDemoSandbox} from "../platform/deployment/demo/env";
 
 export type AppRuntimeMode = "web" | "desktop";
 

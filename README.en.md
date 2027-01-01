@@ -47,7 +47,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2027-01-01 · v0.9.14
+### 2027-01-01 · v0.9.15
 
 This release strengthens long-form Director V2 stability, creative freedom in prose generation, and everyday usability: adding a per-book prose prompt constraint mode toggle, a keyless editable online demo sandbox, and tighter cross-chapter continuity and length-repair handling, alongside over 20 targeted fixes across Director execution, payoff ledgers, revision diagnosis, read-only exports, Kimi connectivity, and request-scoped model selection.
 
@@ -75,7 +75,7 @@ This release strengthens long-form Director V2 stability, creative freedom in pr
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.14** availability on each platform. `v0.9.13` provides complete five-platform installers; `v0.9.12` was tagged but its release check stopped before publishing so it has no installers; `v0.9.11`, `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.15** availability on each platform. `v0.9.14` was tagged but its release check stopped before publishing so it has no installers; `v0.9.13` provides complete five-platform installers; `v0.9.12` was tagged but its release check stopped before publishing so it has no installers; `v0.9.11`, `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
