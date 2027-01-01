@@ -10,6 +10,10 @@ const DEMO_UNAVAILABLE_ROUTES = [
   "/chat",
   "/chat-legacy",
   "/novels/import-manuscript",
+  "/novels/auto-director",
+  "/novels/opening-chat",
+  "/novels/create",
+  "/create",
   "/creative-hub",
   "/prompt-workbench",
 ] as const;

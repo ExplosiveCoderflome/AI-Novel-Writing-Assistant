@@ -4,11 +4,13 @@ import { getAPIKeySettings, getLLMSelectionSetting, saveLLMSelectionSetting } fr
 import { queryKeys } from "@/api/queryKeys";
 import { resolvePreferredLLMSelection } from "@/lib/llmSelection";
 import { useLLMStore } from "@/store/llmStore";
+import { useDemoSession } from "./demo/DemoRuntime";
 import { useDemoModel } from "./demo/useDemoModelConnection";
 
 export default function LLMSelectionBootstrap() {
+  const demoSession = useDemoSession();
   const demo = useDemoModel();
-  return demo ? null : <StandardLLMSelectionBootstrap />;
+  return demoSession || demo ? null : <StandardLLMSelectionBootstrap />;
 }
 
 function StandardLLMSelectionBootstrap() {

@@ -6,6 +6,8 @@ import type { HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { Button } from "@/components/ui/button";
 import CursorAIToolbar from "../CursorAIToolbar";
 import SelectionAIToolbar from "../SelectionAIToolbar";
+import { DemoAiUnavailableNotice } from "@/components/layout/demo/DemoAiUnavailableNotice";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 
 export type ChapterEditorActionContext = "diagnostic" | "selection" | "cursor" | "chapter";
 
@@ -36,8 +38,13 @@ const MAX_INSTRUCTION_HEIGHT = 260;
 
 export default function ChapterEditorActions(props: ChapterEditorActionsProps) {
   useUiTranslation("chapterEditor");
+  const demo = useDemoSession();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const { actionContext: context, selectedDiagnosticCard: card, isGenerating } = props;
+
+  if (demo) {
+    return <DemoAiUnavailableNotice />;
+  }
 
   useEffect(() => {
     const element = textareaRef.current;

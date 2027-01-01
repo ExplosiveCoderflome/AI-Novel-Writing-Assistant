@@ -71,10 +71,16 @@ jobs:
               const cookie = session.headers.getSetCookie().find(c => c.startsWith('ai_novel_demo=')).split(';')[0];
               const capabilities = await fetch(demo.url + '/api/runtime/capabilities', {headers:{cookie}});
               assert.equal(capabilities.status, 200);
-              assert.equal((await capabilities.json()).data.features.visitorModelSettings, true);
+              const capBody = await capabilities.json();
+              assert.equal(capBody.data.showcaseOnly, true);
+              assert.equal(capBody.data.features.aiGeneration, false);
+              assert.equal(capBody.data.features.exports, false);
+              assert.equal(capBody.data.features.visitorModelSettings, false);
               const model = await fetch(demo.url + '/api/demo/model', {headers:{cookie}});
-              assert.equal(model.status, 200);
-              assert.equal((await model.json()).configured, false);
+              assert.equal(model.status, 403);
+              assert.equal((await model.json()).code, 'DEMO_AI_DISABLED');
+              const traversal = await fetch(demo.url + '/api/comic/export-jobs/..%2f..%2fetc/artifacts/passwd', {headers:{cookie}});
+              assert.ok(traversal.status === 400 || traversal.status === 403);
             } finally { await demo.close(); }
           }
           verify().catch(error => { console.error(error); process.exitCode = 1; });

@@ -9,7 +9,6 @@ import { PROVIDER_REQUEST_PROTOCOLS, type LLMProvider, type ProviderRequestProto
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import { isDemoReadOnly, isDemoSandbox } from "../../../../platform/deployment/demo";
-import { demoModel } from "../../../../platform/deployment/demo/config";
 import { reloadProviderSecretCache } from "../../../../llm/factory";
 import { llmConnectivityService } from "../../../../llm/connectivity";
 import {
@@ -116,24 +115,21 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
 }
 
 export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
-  if (isDemoReadOnly()) {
+  if (isDemoReadOnly() || isDemoSandbox()) {
+    const demoMessage: UiMessage & { fallback: string } = {
+      key: "demo:gateway.DEMO_AI_DISABLED",
+      fallback: "在线演示不提供 AI 生成，下载本地版填入自己的 API Key 即可完整使用。",
+    };
     return {
       readyForCreation: false,
       providers: [],
       selectedProvider: null,
       selectedModel: null,
       routeCoverage: { configured: 0, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: [...MODEL_ROUTE_TASK_TYPES] },
-      blockingReasons: ["生成新内容前，请在当前标签页连接你的模型。"],
+      blockingReasons: [demoMessage.fallback],
+      blockingReasonUiMessages: [demoMessage],
       recommendedAction: "configure_provider",
     };
-  }
-  if (isDemoSandbox()) {
-    const {provider, model} = demoModel();
-    return {readyForCreation: true, selectedProvider: provider, selectedModel: model, recommendedAction: "start_creating",
-      providers: [{id: provider, kind: "builtin", name: "体验模型", configured: true, active: true, requiresApiKey: false,
-        currentModel: model, defaultModel: model, models: [model], currentBaseURL: "", defaultBaseURL: ""}],
-      routeCoverage: {configured: MODEL_ROUTE_TASK_TYPES.length, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: []},
-      blockingReasons: []};
   }
   const [providers, selection, resolvedRoutes] = await Promise.all([
     listProviderOptions(),

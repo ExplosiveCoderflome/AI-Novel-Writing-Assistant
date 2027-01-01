@@ -16,6 +16,7 @@ import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
 import { runImageGeneration, safeJsonParse, type ImageTargetAdapter } from "../image/runtime";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { resolveComicStyleKeywords } from "./comicStylePrompt";
+import { isSafeComicId, resolveContainedPath } from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -83,9 +84,12 @@ async function removeOldSceneFiles(sceneId: string, keepExt: string): Promise<vo
 
 /** 找已存盘的场景设定图路径 */
 export async function resolveSceneFile(sceneId: string): Promise<{ filePath: string; mimeType: string } | null> {
-  const dir = sceneDir(sceneId);
+  if (!isSafeComicId(sceneId)) return null;
+  const dir = resolveContainedPath(path.resolve(resolveGeneratedImagesRoot(), SCENES_DIR), sceneId);
+  if (!dir) return null;
   for (const [ext, mimeType] of IMAGE_EXTS) {
-    const candidate = path.join(dir, `scene-sheet.${ext}`);
+    const candidate = resolveContainedPath(dir, `scene-sheet.${ext}`);
+    if (!candidate) continue;
     try {
       await fs.access(candidate);
       return { filePath: candidate, mimeType };

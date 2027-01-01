@@ -1071,5 +1071,7 @@ export default {
   "readerBranchDraftUnavailable": "This experimental branch has no draft prose to read. Read the main manuscript instead.",
   "carryoverInvalidAdaptationPlan": "The adaptation plan needs hooks, conflict loops, payoff pacing, a conversion plan and directions for chapters 1–3. Please regenerate it.",
   "carryoverInvalidContinuationPlan": "The continuation plan needs final character states, unresolved threads and directions for chapters 1–3. Please regenerate it.",
-  "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it."
+  "carryoverIncompletePlan": "The carryover plan is incomplete. Please regenerate it.",
+  "invalidResourcePath": "Invalid resource path.",
+  "invalidExportJobId": "Invalid export job identifier."
 } as const;

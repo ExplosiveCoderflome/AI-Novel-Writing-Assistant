@@ -145,7 +145,7 @@ export function useNovelEditorContext() {
   const shouldLoadWorldSlice = activeTab === "basic" || activeTab === "world";
   const shouldLoadQualityReport = activeTab === "pipeline";
   const shouldLoadLatestState = activeTab === "chapter" || activeTab === "pipeline";
-  const shouldLoadPayoffLedger = activeTab === "structured" || activeTab === "chapter" || activeTab === "pipeline";
+  const shouldLoadPayoffLedger = activeTab === "outline" || activeTab === "structured" || activeTab === "chapter" || activeTab === "pipeline";
   const shouldLoadCharacterResources = activeTab === "character" || activeTab === "chapter" || activeTab === "pipeline";
   const shouldLoadChapterContext = activeTab === "chapter" && Boolean(selectedChapterId);
   const shouldLoadChapterTimeline = activeTab === "chapter" && Boolean(selectedChapterId);
