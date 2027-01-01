@@ -2,6 +2,7 @@ import { writingTargetOrDefault } from "../../platform/llm/execution/WritingMode
 import { getLLM } from "../../llm/factory";
 import { preparePromptExecution, runTextPrompt } from "../../prompting/core/promptRunner";
 import { runtimeSetupIdeationPrompt } from "../../prompting/prompts/agent/runtime.prompts";
+import { resolveOptionalAssistantAuthorMemoryForContext } from "../../services/novel/personalization";
 import type { StructuredIntent, ToolCall, ToolExecutionContext } from "../types";
 import { safeJson, type ToolExecutionResult } from "./runtimeHelpers";
 
@@ -152,14 +153,21 @@ export async function composeNovelSetupIdeationAnswer(
 
   try {
     const resolvedMaxTokens = resolveIdeationMaxTokens(context.maxTokens);
+    const authorMemoryText = await resolveOptionalAssistantAuthorMemoryForContext({
+      novelId: context.novelId,
+      genreName: structuredIntent?.genre ?? null,
+      callerTag: "runtime-setup-ideation",
+    });
+    const promptInput = {
+      goal,
+      structuredIntentJson: safeJson(structuredIntent ?? { intent: "ideate_novel_setup" }),
+      facts,
+      ...(authorMemoryText ? { authorMemoryText } : {}),
+    };
     if (ideationLLMFactory === getLLM) {
       const result = await runTextPrompt({
         asset: runtimeSetupIdeationPrompt,
-        promptInput: {
-          goal,
-          structuredIntentJson: safeJson(structuredIntent ?? { intent: "ideate_novel_setup" }),
-          facts,
-        },
+        promptInput,
         options: {
           ...writingTargetOrDefault(context),
           temperature: Math.max(context.temperature ?? 0.75, 0.75),
@@ -171,11 +179,7 @@ export async function composeNovelSetupIdeationAnswer(
 
     const prepared = preparePromptExecution({
       asset: runtimeSetupIdeationPrompt,
-      promptInput: {
-        goal,
-        structuredIntentJson: safeJson(structuredIntent ?? { intent: "ideate_novel_setup" }),
-        facts,
-      },
+      promptInput,
     });
     const llm = await ideationLLMFactory(context.provider ?? "deepseek", {
       model: context.model,

@@ -28,6 +28,10 @@ import { DEFAULT_ASSISTANT_SESSION_ID } from "@ai-novel/shared/types/assistantEn
 import { AppError } from "../../../../middleware/errorHandler";
 import { outlineWorkbenchDialogue } from "../../../../prompting/prompts/outline/workbenchDialogue.prompt";
 import { outlineInitialGeneratePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
+import {
+  resolveNovelAssistantAuthorMemoryText,
+  resolvePreBookAssistantAuthorMemoryText,
+} from "../../../../services/novel/personalization";
 import { runOutlineProposalStructuredCall } from "../application/outlineProposalStructuredCall";
 import { mapOutlineGenerateFailure } from "../application/OutlineProposalService";
 import { validateOutlineDocument } from "../domain/outlineDocument";
@@ -279,12 +283,22 @@ export class OutlineWorkbenchConversation {
     const effectiveRequestText = attachmentDelivery?.degradedNote
       ? `${input.requestText}\n\n[Note: ${attachmentDelivery.degradedNote}]`
       : input.requestText;
+    const authorMemoryText = current.project.boundNovelId
+      ? await resolveNovelAssistantAuthorMemoryText({
+        novelId: current.project.boundNovelId,
+        db: this.db,
+      })
+      : await resolvePreBookAssistantAuthorMemoryText({
+        db: this.db,
+        includeGenreTaggedWhenGenreUnknown: true,
+      });
     const { answer, invocation, replyText } = target
       ? await generateLocalReview(this.db, projectId, target, input.requestId, document, {
         requestText: effectiveRequestText,
         baseVersion: input.baseVersion,
         history,
         priorProposal,
+        ...(authorMemoryText ? { authorMemoryText } : {}),
         ...(input.provider ? { provider: input.provider } : {}),
         ...(input.model ? { model: input.model } : {}),
         ...(attachmentDelivery?.documents?.length ? { documentAttachments: attachmentDelivery.documents } : {}),
@@ -296,6 +310,7 @@ export class OutlineWorkbenchConversation {
         history,
         priorProposal,
         {
+          authorMemoryText: authorMemoryText || undefined,
           conversationSummary: windowed.summaryText || undefined,
           documentAttachments: attachmentDelivery?.documents?.length ? attachmentDelivery.documents : undefined,
           imageAttachments: attachmentDelivery?.images?.length ? attachmentDelivery.images : undefined,
@@ -327,6 +342,7 @@ export class OutlineWorkbenchConversation {
     history: {author: string; assistant: string | null}[],
     priorProposal: { kind: string; status: string; payload: unknown } | null,
     extras?: {
+      authorMemoryText?: string;
       conversationSummary?: string;
       documentAttachments?: AssistantDocumentAttachmentInput[];
       imageAttachments?: AssistantImageAttachmentInput[];
@@ -344,6 +360,7 @@ export class OutlineWorkbenchConversation {
           document,
           history,
           priorProposal,
+          ...(extras?.authorMemoryText ? { authorMemoryText: extras.authorMemoryText } : {}),
           ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
           ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
           ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
@@ -360,6 +377,7 @@ export class OutlineWorkbenchConversation {
             idea: input.requestText,
             rough: true,
             conversation: { document, history, priorProposal, draftDirection: replyText },
+            ...(extras?.authorMemoryText ? { authorMemoryText: extras.authorMemoryText } : {}),
             ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
             ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
             ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),

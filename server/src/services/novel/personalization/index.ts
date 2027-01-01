@@ -44,3 +44,11 @@ export {
 } from "./personalAuthorMemoryStore";
 export { deriveChapterSceneTags } from "./chapterSceneTags";
 export { resolveSecondDraftAuthorPreferenceLines } from "./secondDraftAuthorPreferences";
+export {
+  formatPersonalAuthorMemoryForAssistant,
+  formatBookAuthorMemoryForAssistant,
+  resolvePreBookAssistantAuthorMemoryText,
+  resolveNovelAssistantAuthorMemoryText,
+  resolveAssistantAuthorMemoryForContext,
+  resolveOptionalAssistantAuthorMemoryForContext,
+} from "./assistantAuthorMemory";

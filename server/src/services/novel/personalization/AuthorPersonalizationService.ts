@@ -1,3 +1,4 @@
+import type { PrismaClient } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   AuthorEditObservation,
@@ -275,6 +276,7 @@ export interface EffectiveAuthorPreferenceQuery {
   sceneTags?: string[];
   crossBookOptIn?: boolean;
   novelGenreName?: string | null;
+  db?: Pick<PrismaClient, "appSetting" | "creativeDecision" | "novel">;
 }
 
 export function formatAuthorPreferenceRuleForPrompt(
@@ -358,6 +360,7 @@ export function mergePersonalMemoryIntoResolvedStack(
       confirmedAt: personalRule.createdAt,
       revokedAt: null,
       sourceOrigin: "personal_profile",
+      ...(personalRule.memoryKind ? { memoryKind: personalRule.memoryKind } : {}),
       rationale: personalRule.rationale ?? null,
       genreTags: [...personalRule.genreTags],
     });
@@ -474,21 +477,22 @@ export function resolveEffectiveAuthorPreferencesFromRows(
 export async function resolveEffectiveAuthorPreferences(
   query: EffectiveAuthorPreferenceQuery,
 ): Promise<ResolvedAuthorPreferenceStack> {
+  const db = query.db ?? prisma;
   const [personalProfile, novelPolicy] = await Promise.all([
-    getPersonalAuthorMemoryProfile(),
-    getNovelPersonalPreferencePolicy(query.novelId),
+    getPersonalAuthorMemoryProfile(db),
+    getNovelPersonalPreferencePolicy(query.novelId, db),
   ]);
   const crossBookOptIn = resolveEffectiveCrossBookInheritance(query.crossBookOptIn, novelPolicy, personalProfile);
 
   const [rows, novelGenreRow] = await Promise.all([
-    prisma.creativeDecision.findMany({
+    db.creativeDecision.findMany({
       where: crossBookOptIn
         ? { category: AUTHOR_PREFERENCE_DECISION_CATEGORY }
         : { novelId: query.novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
       orderBy: { createdAt: "desc" },
     }),
     crossBookOptIn && query.novelGenreName === undefined
-      ? prisma.novel.findUnique({
+      ? db.novel.findUnique({
         where: { id: query.novelId },
         select: { genre: { select: { name: true } } },
       })

@@ -12,12 +12,57 @@ const {
   PERSONAL_AUTHOR_MEMORY_SETTING_KEY,
   NOVEL_PERSONAL_POLICY_KEY_PREFIX,
   confirmAuthorPreference,
+  createPersonalAuthorPreferenceRule,
+  updatePersonalAuthorMemoryOverview,
+  saveNovelPersonalPreferencePolicy,
   resolveEffectiveAuthorPreferences,
   formatResolvedAuthorPreferencesForPrompt,
+  resolvePreBookAssistantAuthorMemoryText,
+  resolveNovelAssistantAuthorMemoryText,
+  resolveAssistantAuthorMemoryForContext,
   resolveSecondDraftAuthorPreferenceLines,
   listManagedAuthorPreferences,
 } = require("../dist/services/novel/personalization/index.js");
 const { novelContextReader } = require("../dist/services/novel/context/index.js");
+const {
+  bookOpeningAgentPrompt,
+  bookOpeningAgentPromptV3,
+} = require("../dist/prompting/prompts/novel/director/bookOpeningAgent.prompt.js");
+const {
+  bookOpeningTrialScenePrompt,
+} = require("../dist/prompting/prompts/novel/director/bookOpeningTrialScene.prompt.js");
+const {
+  bookEditAgentPrompt,
+} = require("../dist/prompting/prompts/novel/director/bookEditAgent.prompt.js");
+const {
+  outlineWorkbenchDialogue,
+} = require("../dist/prompting/prompts/outline/workbenchDialogue.prompt.js");
+const {
+  outlineInitialGeneratePrompt,
+} = require("../dist/prompting/prompts/outline/outline.prompts.js");
+const {
+  outlineVolumeReviewPrompt,
+} = require("../dist/prompting/prompts/outline/volumeReview.prompt.js");
+const {
+  outlineChapterReviewPrompt,
+} = require("../dist/prompting/prompts/outline/chapterReview.prompt.js");
+const {
+  castReviewDialoguePrompt,
+} = require("../dist/prompting/prompts/novel/character/castReviewDialogue.prompt.js");
+const {
+  volumeReviewDialoguePrompt,
+} = require("../dist/prompting/prompts/novel/volume/reviewDialogue.prompt.js");
+const {
+  chapterReviewDialoguePrompt,
+} = require("../dist/prompting/prompts/novel/chapterReview/dialogue.prompt.js");
+const {
+  proseReviewDialoguePrompt,
+} = require("../dist/prompting/prompts/novel/proseReview/dialogue.prompt.js");
+const {
+  runtimeFallbackAnswerPrompt,
+  runtimeSetupGuidancePrompt,
+  runtimeSetupIdeationPrompt,
+} = require("../dist/prompting/prompts/agent/runtime.prompts.js");
 
 async function cleanupPersonalMemoryAndNovels(novelIds, genreIds = []) {
   await prisma.appSetting.deleteMany({
@@ -379,6 +424,322 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     await prisma.antiAiRule.deleteMany({ where: { id: antiAiJson1.data.rule.id } });
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await cleanupPersonalMemoryAndNovels(allNovels, allGenres);
+  }
+});
+
+test("Personal Author Memory carries into Book Opening, Trial Scene, Book Edit, Outline, V2 Review Dialogues, and Creative Hub/Chat with opt-in, genre, kind, and mute boundaries", async () => {
+  const novelOn = "pam-chat-book-on";
+  const novelOff = "pam-chat-book-off";
+  const genreSuspense = "pam-chat-genre-suspense";
+  const genreFantasy = "pam-chat-genre-fantasy";
+  const allNovels = [novelOn, novelOff];
+  const allGenres = [genreSuspense, genreFantasy];
+
+  await cleanupPersonalMemoryAndNovels(allNovels, allGenres);
+  await prisma.novelGenre.createMany({
+    data: [
+      { id: genreSuspense, name: "都市悬疑" },
+      { id: genreFantasy, name: "东方奇幻" },
+    ],
+  });
+  await prisma.novel.createMany({
+    data: [
+      { id: novelOn, title: "暗巷迷踪", genreId: genreSuspense },
+      { id: novelOff, title: "仙途问剑", genreId: genreFantasy },
+    ],
+  });
+
+  try {
+    const collab = await createPersonalAuthorPreferenceRule({
+      dimension: "structure",
+      memoryKind: "collaboration",
+      title: "给两个反差方案",
+      ruleStatement: "给剧情或开书建议时，每次提供两个反差较大的方向让我挑选。",
+    });
+    const tasteSuspense = await createPersonalAuthorPreferenceRule({
+      dimension: "plot",
+      memoryKind: "taste",
+      title: "悬疑反派自洽",
+      ruleStatement: "悬疑线反派必须有站得住脚的动机，不写脸谱化工具人。",
+      genreTags: ["悬疑"],
+    });
+    const craft = await createPersonalAuthorPreferenceRule({
+      dimension: "language",
+      memoryKind: "craft",
+      title: "克制留白",
+      ruleStatement: "情绪高潮优先用动作和停顿呈现，少写直白心理总结。",
+    });
+
+    // 1. Default auto-inherit is OFF -> pre-book opening / trial / global chat get ZERO injection
+    assert.equal(await resolvePreBookAssistantAuthorMemoryText({ db: prisma }), "");
+    assert.equal(await resolveAssistantAuthorMemoryForContext({ db: prisma }), "");
+
+    // 2. Turn ON global default auto-inherit
+    await updatePersonalAuthorMemoryOverview({ defaultInheritForNovels: true });
+
+    // Book Opening Turn 1 (genre unknown): universal + genre-tagged rules annotated explicitly
+    const openingTurn1 = await resolvePreBookAssistantAuthorMemoryText({
+      db: prisma,
+      writingLanguage: "zh-CN",
+      genreName: null,
+      allowedKinds: ["collaboration", "taste", "craft"],
+      includeGenreTaggedWhenGenreUnknown: true,
+    });
+    assert.ok(openingTurn1.includes("[合作习惯]"));
+    assert.ok(openingTurn1.includes("两个反差较大"));
+    assert.ok(openingTurn1.includes("[故事品味]"));
+    assert.ok(openingTurn1.includes("仅适用于题材：悬疑"));
+    assert.ok(openingTurn1.includes("[表达偏好]"));
+
+    // Book Opening Turn 2 (genre decided = 东方奇幻): unrelated 悬疑 rule is filtered out
+    const openingFantasy = await resolvePreBookAssistantAuthorMemoryText({
+      db: prisma,
+      writingLanguage: "zh-CN",
+      genreName: "东方奇幻",
+      allowedKinds: ["collaboration", "taste", "craft"],
+      includeGenreTaggedWhenGenreUnknown: true,
+    });
+    assert.ok(openingFantasy.includes("两个反差较大"));
+    assert.ok(!openingFantasy.includes("悬疑线反派"));
+
+    // Book Opening Trial Scene: only taste + craft (omits pure chat collaboration habit)
+    const trialSuspense = await resolvePreBookAssistantAuthorMemoryText({
+      db: prisma,
+      writingLanguage: "zh-CN",
+      genreName: "都市悬疑",
+      allowedKinds: ["taste", "craft"],
+      includeGenreTaggedWhenGenreUnknown: false,
+    });
+    assert.ok(!trialSuspense.includes("两个反差较大"), "trial prose should skip pure chat collaboration habits");
+    assert.ok(trialSuspense.includes("悬疑线反派"));
+    assert.ok(trialSuspense.includes("克制留白"));
+
+    // English formatting for English writing language
+    const openingEn = await resolvePreBookAssistantAuthorMemoryText({
+      db: prisma,
+      writingLanguage: "en",
+      genreName: "都市悬疑",
+      allowedKinds: ["collaboration", "taste", "craft"],
+    });
+    assert.ok(openingEn.includes("[Collaboration Habits]"));
+    assert.ok(openingEn.includes("[Story Taste]"));
+
+    // 3. Book-scoped assistants respect book-level rules, per-book disable, and per-book muted rules
+    await confirmAuthorPreference({
+      novelId: novelOn,
+      dimension: "dialogue",
+      title: "对话带潜台词",
+      ruleStatement: "审讯对话里每人各藏一层意图。",
+      scope: "book",
+    });
+    await saveNovelPersonalPreferencePolicy(novelOn, {
+      inheritMode: "default",
+      mutedPersonalRuleIds: [craft.rule.id],
+    });
+    await saveNovelPersonalPreferencePolicy(novelOff, {
+      inheritMode: "disabled",
+    });
+
+    const bookOnText = await resolveNovelAssistantAuthorMemoryText({
+      novelId: novelOn,
+      db: prisma,
+    });
+    assert.ok(bookOnText.includes("[本书已确认偏好]"));
+    assert.ok(bookOnText.includes("审讯对话里每人各藏一层意图"));
+    assert.ok(bookOnText.includes("[合作习惯]"));
+    assert.ok(bookOnText.includes(collab.rule.title));
+    assert.ok(bookOnText.includes(tasteSuspense.rule.title));
+    assert.ok(!bookOnText.includes("克制留白"), "book-muted personal rule must be excluded");
+
+    const bookOffText = await resolveNovelAssistantAuthorMemoryText({
+      novelId: novelOff,
+      db: prisma,
+    });
+    assert.equal(bookOffText, "", "novel with inheritMode=disabled and no book rules receives empty memory");
+
+    // Context router sends novelId -> novel policy, no novelId -> pre-book personal memory
+    assert.equal(
+      await resolveAssistantAuthorMemoryForContext({ novelId: novelOff, db: prisma }),
+      "",
+    );
+    const contextOnText = await resolveAssistantAuthorMemoryForContext({ novelId: novelOn, db: prisma });
+    assert.ok(contextOnText.includes("审讯对话里每人各藏一层意图"));
+
+    // 4. Verify all wired prompt assets render memory cleanly when present and stay clean when absent
+    const openBaseInput = {
+      catalogText: "题材库：都市悬疑",
+      currentBriefText: "暂无",
+      history: [],
+      requestText: "我想写一本现代悬疑",
+    };
+    const [openV2SysOff, openV2HumanOff] = bookOpeningAgentPrompt.render(openBaseInput, { writingLanguage: "zh-CN" });
+    assert.ok(!String(openV2SysOff.content).includes("作者个人记忆参考规则"));
+    assert.ok(!String(openV2HumanOff.content).includes("=== Author Long-Term Memory ==="));
+
+    const [openV2SysOn, openV2HumanOn] = bookOpeningAgentPrompt.render(
+      { ...openBaseInput, authorMemoryText: openingTurn1 },
+      { writingLanguage: "zh-CN" },
+    );
+    assert.ok(String(openV2SysOn.content).includes("作者个人记忆参考规则"));
+    assert.ok(String(openV2HumanOn.content).includes("=== Author Long-Term Memory ==="));
+    assert.ok(String(openV2HumanOn.content).includes("两个反差较大"));
+
+    const [, openV3HumanOn] = bookOpeningAgentPromptV3.render(
+      { ...openBaseInput, authorMemoryText: openingTurn1 },
+      { writingLanguage: "zh-CN" },
+    );
+    assert.ok(String(openV3HumanOn.content).includes("=== Author Long-Term Memory ==="));
+
+    const [trialSys, trialHuman] = bookOpeningTrialScenePrompt.render(
+      {
+        briefText: "书名：暗巷迷踪",
+        authorMemoryText: trialSuspense,
+        pov: "third_limited",
+        pacing: "balanced",
+        targetWords: 450,
+      },
+      { writingLanguage: "zh-CN" },
+    );
+    assert.ok(String(trialSys.content).includes("作者长期创作记忆"));
+    assert.ok(String(trialHuman.content).includes("=== 作者长期创作记忆 ==="));
+    assert.ok(String(trialHuman.content).includes("克制留白"));
+
+    const [editSys, editHuman] = bookEditAgentPrompt.render(
+      {
+        snapshotText: "书名：暗巷迷踪",
+        authorMemoryText: bookOnText,
+        history: [],
+        requestText: "把反派动机改扎实一点",
+      },
+      { writingLanguage: "zh-CN" },
+    );
+    assert.ok(String(editSys.content).includes("作者偏好与个人记忆参考"));
+    assert.ok(String(editHuman.content).includes("=== Author Memory & Preferences ==="));
+    assert.ok(String(editHuman.content).includes("悬疑反派自洽"));
+
+    const [outlineSys, outlineHuman] = outlineWorkbenchDialogue.render({
+      document: { story: { nodeId: "s1", title: "测试" } },
+      baseVersion: 1,
+      requestText: "讨论第二卷冲突",
+      priorProposal: null,
+      history: [],
+      authorMemoryText: bookOnText,
+    });
+    assert.ok(String(outlineSys.content).includes("authorMemoryText"));
+    assert.ok(String(outlineHuman.content).includes("悬疑反派自洽"));
+
+    const [outlineInitSys, outlineInitHuman] = outlineInitialGeneratePrompt.render({
+      idea: "写一个雨夜侦探故事",
+      rough: true,
+      authorMemoryText: openingTurn1,
+    });
+    assert.ok(String(outlineInitSys.content).includes("authorMemoryText"));
+    assert.ok(String(outlineInitHuman.content).includes("两个反差较大"));
+
+    const [outlineVolSys, outlineVolHuman] = outlineVolumeReviewPrompt.render({
+      volume: { nodeId: "v1", title: "第一卷" },
+      document: { volumes: [] },
+      requestText: "加强本卷高潮",
+      baseVersion: 1,
+      history: [],
+      priorProposal: null,
+      authorMemoryText: bookOnText,
+    });
+    assert.ok(String(outlineVolSys.content).includes("authorMemoryText"));
+    assert.ok(String(outlineVolHuman.content).includes("悬疑反派自洽"));
+
+    const [outlineChapSys, outlineChapHuman] = outlineChapterReviewPrompt.render({
+      chapter: { nodeId: "c1", title: "第1章" },
+      document: { chapters: [] },
+      requestText: "优化结尾钩子",
+      baseVersion: 1,
+      history: [],
+      priorProposal: null,
+      authorMemoryText: bookOnText,
+    });
+    assert.ok(String(outlineChapSys.content).includes("authorMemoryText"));
+    assert.ok(String(outlineChapHuman.content).includes("悬疑反派自洽"));
+
+    const [castSys, castHuman] = castReviewDialoguePrompt.render({
+      storyInput: "都市悬疑",
+      character: { name: "陈默", role: "主角", background: null, personality: "冷静", storyFunction: "破案", currentGoal: "查明真相" },
+      cast: [],
+      relations: [],
+      history: [],
+      priorProposal: null,
+      authorMemory: bookOnText,
+      requestText: "让性格更有锋芒",
+    });
+    assert.ok(String(castSys.content).includes("authorMemory"));
+    assert.ok(String(castHuman.content).includes("审讯对话里每人各藏一层意图"));
+
+    const [volSys, volHuman] = volumeReviewDialoguePrompt.render({
+      storyInput: "都市悬疑",
+      volume: { title: "第一卷", sortOrder: 1, summary: "开局", mainPromise: "破案", climax: "反转", nextVolumeHook: "线索" },
+      previousVolume: null,
+      nextVolume: null,
+      history: [],
+      priorProposal: null,
+      authorMemory: bookOnText,
+      requestText: "讨论高潮",
+    });
+    assert.ok(String(volSys.content).includes("authorMemory"));
+    assert.ok(String(volHuman.content).includes("悬疑反派自洽"));
+
+    const [chapSys, chapHuman] = chapterReviewDialoguePrompt.render({
+      storyInput: "都市悬疑",
+      volumeTitle: "第一卷",
+      chapter: { order: 1, title: "第1章", summary: "案发", purpose: "引入", exclusiveEvent: null, endingState: null, nextChapterEntryState: null, styleContract: null },
+      scenes: [],
+      editor: { taskSheet: "审讯" },
+      requestText: "讨论审讯张力",
+      history: [],
+      priorProposal: null,
+      authorMemory: bookOnText,
+    });
+    assert.ok(String(chapSys.content).includes("authorMemory"));
+    assert.ok(String(chapHuman.content).includes("审讯对话里每人各藏一层意图"));
+
+    const [proseSys, proseHuman] = proseReviewDialoguePrompt.render({
+      chapter: { order: 1, title: "第1章", taskSheet: null, mustAvoid: null },
+      editor: { 1: "雨夜里灯光很暗。" },
+      storyInput: "都市悬疑",
+      requestText: "帮我润色第一段",
+      history: [],
+      priorProposal: null,
+      authorMemory: bookOnText,
+    });
+    assert.ok(String(proseSys.content).includes("authorMemory"));
+    assert.ok(String(proseHuman.content).includes("审讯对话里每人各藏一层意图"));
+
+    const [fbSys] = runtimeFallbackAnswerPrompt.render({
+      toolList: "- list_novels",
+      goal: "帮我想个开篇方向",
+      structuredIntentJson: "{}",
+      summary: "完成",
+      groundingFacts: "[]",
+      authorMemoryText: openingTurn1,
+    });
+    assert.ok(String(fbSys.content).includes("两个反差较大"));
+
+    const [guideSys] = runtimeSetupGuidancePrompt.render({
+      sceneInstruction: "引导开书",
+      goal: "我想写新书",
+      intentFacts: "无",
+      knownFacts: "无",
+      authorMemoryText: openingTurn1,
+    });
+    assert.ok(String(guideSys.content).includes("两个反差较大"));
+
+    const [ideateSys] = runtimeSetupIdeationPrompt.render({
+      goal: "给我两套反派设定",
+      structuredIntentJson: "{}",
+      facts: "无",
+      authorMemoryText: openingTurn1,
+    });
+    assert.ok(String(ideateSys.content).includes("悬疑线反派"));
+  } finally {
     await cleanupPersonalMemoryAndNovels(allNovels, allGenres);
   }
 });

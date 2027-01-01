@@ -20,6 +20,7 @@ interface Input {
   baseVersion: number;
   history: { author: string; assistant: string | null }[];
   priorProposal: unknown;
+  authorMemoryText?: string;
   documentAttachments?: PromptDocumentAttachment[];
   imageAttachments?: PromptImageAttachment[];
 }
@@ -35,6 +36,7 @@ export const outlineChapterReviewPrompt: PromptAsset<Input, z.infer<typeof outpu
         "即使当前章没有某个可选字段，也可以为它给出新值。作者只要求调整某一项时，只返回该字段；要求保留的已有字段不应列入 changes。例如仅补章末悬念时返回 endingHook，保留 summary。",
         "需要修改时，每个有变化的字段给一个完整的新值和理由。其他章节及出场人物仅供参考。要求涉及全书时可说明如何从大纲助手继续讨论。",
         "解释或澄清时返回空 changes。追问已有提案时，结合作者最新要求，相对当前保存稿给出完整的修改建议。",
+        ...(input.authorMemoryText ? ["若输入包含 authorMemoryText，可在回复方式与章纲设计上自然参考作者长期偏好，但始终优先服从本轮要求与已有大纲事实。"] : []),
       ].join("\n")),
       buildHumanMessageWithAttachments(JSON.stringify(rest), imageAttachments),
     ];

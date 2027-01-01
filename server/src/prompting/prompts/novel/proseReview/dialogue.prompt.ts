@@ -17,6 +17,7 @@ interface Input {
   finding?: FinalFinding;
   inspectionContext?: FinalReviewContext;
   priorProposal: ReviewChange<string>[] | null;
+  authorMemory?: string;
 }
 export const proseReviewDialoguePrompt: PromptAsset<Input, z.infer<typeof proseDialogueOutput>> = {
   id: "novel.director.prose_dialogue",
@@ -38,6 +39,7 @@ export const proseReviewDialoguePrompt: PromptAsset<Input, z.infer<typeof proseD
             ]
           : []),
         "每项建议应能单独采纳。保留未涉及的原句、人物口吻、情节事实和段落衔接，不改其他章，不续写未授权章节。",
+        ...(input.authorMemory ? ["若输入包含 authorMemory，可在沟通方式、表达习惯与改写取向上自然参考作者长期偏好，但始终优先服从本轮要求与本章硬事实。"] : []),
       ].join("\n"),
     ),
     new HumanMessage(JSON.stringify(input)),

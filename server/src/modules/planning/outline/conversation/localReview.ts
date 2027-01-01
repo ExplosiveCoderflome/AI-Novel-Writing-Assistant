@@ -38,6 +38,7 @@ interface ReviewInput {
   baseVersion: number;
   history: { author: string; assistant: string | null }[];
   priorProposal: unknown;
+  authorMemoryText?: string;
   provider?: string;
   model?: string;
   documentAttachments?: PromptDocumentAttachment[];
@@ -52,6 +53,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
     baseVersion,
     history,
     priorProposal,
+    authorMemoryText,
     documentAttachments,
     imageAttachments,
   } = input;
@@ -64,6 +66,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
     baseVersion,
     history,
     priorProposal,
+    ...(authorMemoryText ? { authorMemoryText } : {}),
     ...(documentAttachments ? { documentAttachments } : {}),
     ...(imageAttachments ? { imageAttachments } : {}),
   };

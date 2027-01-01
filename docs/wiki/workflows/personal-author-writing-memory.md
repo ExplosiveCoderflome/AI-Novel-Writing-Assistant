@@ -27,6 +27,12 @@
   - 二稿审改：`secondDraftAuthorPreferences.ts`
   - 整章安全重写：`SafeChapterRewriteAiService.ts`
   - 统一上下文读取：`authorPreferencesReader.ts`
+- 所有面向作者的 AI 开书与协作对话入口必须通过统一格式化入口 `assistantAuthorMemory.ts` 接入个人记忆（仅作默认参考，严格服从本轮新要求、已锁定全书目标与已写正文硬事实）：
+  - **AI 对话开书**（`bookOpeningAgent/service.ts` + `bookOpeningAgent.prompt.ts` v2/v3）：在 `defaultInheritForNovels === true` 时带入 `合作习惯 / 故事品味 / 表达偏好`；首轮未定题材时对题材限定项显式标注适用题材，确定题材后过滤不匹配项。
+  - **建书前试写**（`bookOpeningAgent/trial.ts` + `bookOpeningTrialScene.prompt.ts`）：仅带入 `故事品味 / 表达偏好`（跳过纯聊天合作习惯）。
+  - **AI 改书助手**（`bookEditAgent/service.ts` + `bookEditAgent.prompt.ts`）与 **V2 阶段评审/精修/完稿讨论**（`ReviewConversation.ts` → 角色阵容、分卷大纲、章节任务、正文审阅与完稿检查对话）：按 `resolveNovelAssistantAuthorMemoryText` 读取本书生效偏好与个人记忆，严格尊重单书继承开关与屏蔽清单。
+  - **独立大纲工作台对话**（`OutlineWorkbenchConversation.ts` + `localReview.ts`）：已绑定小说时按本书策略读取，未绑定小说时按全局默认开关读取。
+  - **创作中枢与通用 AI 对话**（`answerComposer.ts`、`novelSetupGuidanceComposer.ts`、`novelSetupIdeationComposer.ts`、`routes/chat.ts`）：通过 `resolveOptionalAssistantAuthorMemoryForContext` 接入，绑定小说走本书策略，全局对话走默认开关。
 - 按题材标签匹配规则：个人规则的 `genreTags` 为空（或含 `通用` / `all`）时对所有作品生效；非空时按作品题材名称大小写不敏感匹配，未匹配的规则不会注入该作品，并在书内面板明确标示“题材未匹配”。
 - 新增或修改个人创作记忆的 HTTP 接口必须通过 `shared/types/novel/authorPersonalization.ts` 的 Zod Schema 校验，且所有面向用户的提示均提供 1:1 中英双语词条或 `uiMessage`。
 
@@ -44,6 +50,7 @@
 
 - `shared/types/novel/authorPersonalization.ts`
 - `server/src/services/novel/personalization/personalAuthorMemoryStore.ts`
+- `server/src/services/novel/personalization/assistantAuthorMemory.ts`
 - `server/src/services/novel/personalization/AuthorPersonalizationService.ts`
 - `server/src/services/novel/personalization/authorPreferenceManagement.ts`
 - `server/src/routes/authorMemory.ts`

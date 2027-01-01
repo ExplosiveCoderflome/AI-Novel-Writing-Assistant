@@ -24,6 +24,7 @@ import {
   type BookOpeningTrialSceneRawOutput,
 } from "../../../prompting/prompts/novel/director/bookOpeningTrialScene.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
+import { resolvePreBookAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import {
   clampOpeningText,
   formatBookOpeningTurnFailure,
@@ -341,10 +342,18 @@ export async function startOpeningTrialScene(params: {
     async () => {
       await agentReplyLive.during(input.requestId, progressLabel, true, (itemKey) =>
         runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
+          const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
+            db,
+            writingLanguage,
+            genreName: brief.genreName || null,
+            allowedKinds: ["taste", "craft"],
+            includeGenreTaggedWhenGenreUnknown: false,
+          });
           const streamed = await streamStructuredPrompt({
             asset: bookOpeningTrialScenePrompt,
             promptInput: {
               briefText,
+              authorMemoryText: authorMemoryText || undefined,
               scenePrompt: meta.scenePrompt || undefined,
               pov: meta.pov,
               pacing: meta.pacing,

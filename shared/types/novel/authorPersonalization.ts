@@ -90,6 +90,7 @@ export interface ConfirmedAuthorPreferenceRule {
   confirmedAt: string;
   revokedAt?: string | null;
   sourceOrigin?: "novel" | "personal_profile";
+  memoryKind?: PersonalMemoryKind;
   rationale?: string | null;
   genreTags?: string[];
 }

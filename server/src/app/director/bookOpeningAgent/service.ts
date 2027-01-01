@@ -33,6 +33,7 @@ import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
+import { resolvePreBookAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import { buildBookOpeningHistory } from "./history";
 import {
   buildOpeningTurnPayload,
@@ -301,6 +302,13 @@ export class BookOpeningAgentService {
       },
       async () => {
         const catalog = await loadOpeningCatalog(this.db);
+        const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
+          db: this.db,
+          writingLanguage,
+          genreName: referenceBrief.genreName || null,
+          allowedKinds: ["collaboration", "taste", "craft"],
+          includeGenreTaggedWhenGenreUnknown: true,
+        });
         const windowed = await prepareConversationHistoryWindow({
           db: this.db,
           assistantKind: "book_opening",
@@ -334,6 +342,7 @@ export class BookOpeningAgentService {
               promptInput: {
                 catalogText,
                 currentBriefText,
+                authorMemoryText: authorMemoryText || undefined,
                 referenceContextText: referenceContextText || undefined,
                 conversationSummary: windowed.summaryText || undefined,
                 documentAttachments: documents.length > 0 ? documents : undefined,

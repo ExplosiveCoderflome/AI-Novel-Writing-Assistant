@@ -2,6 +2,7 @@ import { writingTargetOrDefault } from "../../platform/llm/execution/WritingMode
 import { getLLM } from "../../llm/factory";
 import { preparePromptExecution, runTextPrompt } from "../../prompting/core/promptRunner";
 import { runtimeSetupGuidancePrompt } from "../../prompting/prompts/agent/runtime.prompts";
+import { resolveOptionalAssistantAuthorMemoryForContext } from "../../services/novel/personalization";
 import type { StructuredIntent, ToolCall, ToolExecutionContext } from "../types";
 import type { ToolExecutionResult } from "./runtimeHelpers";
 import {
@@ -91,6 +92,11 @@ async function composeWarmGuidance(input: {
 }): Promise<string> {
   try {
     const resolvedMaxTokens = resolveGuidanceMaxTokens(input.context.maxTokens);
+    const authorMemoryText = await resolveOptionalAssistantAuthorMemoryForContext({
+      novelId: input.context.novelId,
+      genreName: input.structuredIntent?.genre ?? null,
+      callerTag: "runtime-setup-guidance",
+    });
     const sceneInstruction = input.scene === "create_missing_title"
       ? "用户刚表达想写一本小说，但还没有形成可创建的标题。"
       : input.scene === "produce_missing_title"
@@ -98,15 +104,17 @@ async function composeWarmGuidance(input: {
         : input.scene === "create_setup"
           ? "小说已经创建成功，现在要继续做开书初始化引导。"
           : "用户刚切换回一部小说的工作区，需要继续未完成的初始化。";
+    const promptInput = {
+      sceneInstruction,
+      goal: input.goal,
+      intentFacts: buildIntentFacts(input.structuredIntent),
+      knownFacts: input.facts,
+      ...(authorMemoryText ? { authorMemoryText } : {}),
+    };
     if (guidanceLLMFactory === getLLM) {
       const result = await runTextPrompt({
         asset: runtimeSetupGuidancePrompt,
-        promptInput: {
-          sceneInstruction,
-          goal: input.goal,
-          intentFacts: buildIntentFacts(input.structuredIntent),
-          knownFacts: input.facts,
-        },
+        promptInput,
         options: {
           ...writingTargetOrDefault(input.context),
           temperature: Math.max(input.context.temperature ?? 0.7, 0.7),
@@ -118,12 +126,7 @@ async function composeWarmGuidance(input: {
 
     const prepared = preparePromptExecution({
       asset: runtimeSetupGuidancePrompt,
-      promptInput: {
-        sceneInstruction,
-        goal: input.goal,
-        intentFacts: buildIntentFacts(input.structuredIntent),
-        knownFacts: input.facts,
-      },
+      promptInput,
     });
     const llm = await guidanceLLMFactory(input.context.provider ?? "deepseek", {
       model: input.context.model,

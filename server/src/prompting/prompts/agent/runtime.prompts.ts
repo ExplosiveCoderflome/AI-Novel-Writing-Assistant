@@ -7,6 +7,7 @@ export interface RuntimeFallbackAnswerPromptInput {
   structuredIntentJson: string;
   summary: string;
   groundingFacts: string;
+  authorMemoryText?: string;
 }
 
 export interface RuntimeSetupGuidancePromptInput {
@@ -14,12 +15,14 @@ export interface RuntimeSetupGuidancePromptInput {
   goal: string;
   intentFacts: string;
   knownFacts: string;
+  authorMemoryText?: string;
 }
 
 export interface RuntimeSetupIdeationPromptInput {
   goal: string;
   structuredIntentJson: string;
   facts: string;
+  authorMemoryText?: string;
 }
 
 export const runtimeFallbackAnswerPrompt: PromptAsset<RuntimeFallbackAnswerPromptInput, string, string> = {
@@ -58,6 +61,9 @@ export const runtimeFallbackAnswerPrompt: PromptAsset<RuntimeFallbackAnswerPromp
       "",
       "以下是可用工具目录：",
       input.toolList,
+      ...(input.authorMemoryText?.trim()
+        ? ["", "作者个人创作记忆（仅作沟通方式与建议取向参考，绝不能覆盖工具事实或虚构信息）：", input.authorMemoryText.trim()]
+        : []),
     ].join("\n")),
     new HumanMessage([
       `用户目标：${input.goal}`,
@@ -106,6 +112,9 @@ export const runtimeSetupGuidancePrompt: PromptAsset<RuntimeSetupGuidancePromptI
       "",
       "结构建议（隐式，不要输出标签）：",
       "轻承接当前状态 → 自然过渡 → 提出一个核心问题（收尾）",
+      ...(input.authorMemoryText?.trim()
+        ? ["", "作者个人创作记忆（可在沟通语气与选项组织上自然贴合，若与当前目标冲突以当前目标为准）：", input.authorMemoryText.trim()]
+        : []),
     ].join("\n")),
     new HumanMessage([
       `场景：${input.sceneInstruction}`,
@@ -156,6 +165,9 @@ export const runtimeSetupIdeationPrompt: PromptAsset<RuntimeSetupIdeationPromptI
       "",
       "收尾规则：",
       "最后补一句简短自然的引导，方便用户直接选一版、混搭两版，或让我继续往下细化。",
+      ...(input.authorMemoryText?.trim()
+        ? ["", "作者个人创作记忆（构思备选方案时自然贴合作者的合作习惯与故事品味；若与本轮明确要求冲突，以本轮要求为准）：", input.authorMemoryText.trim()]
+        : []),
     ].join("\n")),
     new HumanMessage([
       `用户当前请求：${input.goal}`,
