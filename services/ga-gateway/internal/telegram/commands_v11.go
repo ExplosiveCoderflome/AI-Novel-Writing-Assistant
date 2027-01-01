@@ -128,6 +128,28 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 		return c.handleMissionCallback(cb, env)
 	case strings.HasPrefix(data, "mail:"):
 		return c.handleMailCallback(cb, env)
+	case strings.HasPrefix(data, "gate:opt_remember:"):
+		rest := strings.TrimPrefix(data, "gate:opt_remember:")
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			_ = c.AnswerCallbackQuery(cb.ID, "选项参数无效")
+			return 0, env, nil
+		}
+		gateID = parts[0]
+		decision = "opt_remember:" + parts[1]
+		note = "selected option " + parts[1] + " and remembered default via Telegram"
+		badge = "📌 已选方案 " + parts[1] + " 并记住默认"
+	case strings.HasPrefix(data, "gate:opt:"):
+		rest := strings.TrimPrefix(data, "gate:opt:")
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			_ = c.AnswerCallbackQuery(cb.ID, "选项参数无效")
+			return 0, env, nil
+		}
+		gateID = parts[0]
+		decision = "opt:" + parts[1]
+		note = "selected option " + parts[1] + " via Telegram 1-tap button"
+		badge = "✅ 已选择方案 " + parts[1]
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")

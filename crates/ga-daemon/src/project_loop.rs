@@ -264,7 +264,7 @@ fn build_milestone_prompt(workdir: &Path, ms: &ProjectMilestone, round: usize, p
     if !plan.is_empty() {
         parts.push(format!("Plan excerpt (PLAN.md):\n{plan}"));
     }
-    parts.push("Keep changes focused, strictly English, <=700 lines per file, do not touch eval/ or delete historical files, and do not push to git remotes.".into());
+    parts.push("Keep changes focused, strictly English, <=700 lines per file, record any non-obvious assumptions in assumptions.json, do not touch eval/ or delete historical files, and do not push to git remotes.".into());
     parts.join("\n\n")
 }
 
@@ -370,6 +370,37 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
         return Err((400, "only 'none' or 'agy' reviewer is supported".into()));
     }
     let dry_run = payload.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+    let approved_gate_id = payload.get("approved_gate_id").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+
+    if !dry_run && approved_gate_id.is_none() {
+        let assessment = crate::decision_boundary::assess_decision_boundary(&state.data_dir, &alias, &ms.prompt);
+        if assessment.should_gate {
+            let cat = if assessment.severity.is_s3() { "s3_decision" } else { "conflict_decision" };
+            let (gate, notified) = crate::autonomy_gates::create_gate_and_notify(
+                state,
+                &alias,
+                cat,
+                &format!("{} · {} 需确认决策边界", sf.project, ms.id),
+                &assessment.reasons.join("; "),
+                "选 A 按新契约执行；选 B 沿用现有先例。确认后再继续运行。",
+                json!({
+                    "facet": ms.id,
+                    "severity": assessment.severity.as_str(),
+                    "default_key": "B",
+                    "options": assessment.default_options,
+                }),
+            )
+            .map_err(|e| (500, e))?;
+            return Ok(json!({
+                "paused_by_gate": true,
+                "gate_id": gate.id,
+                "notified": notified,
+                "severity": assessment.severity.as_str(),
+                "reasons": assessment.reasons,
+                "brier_tripped": assessment.brier_tripped,
+            }));
+        }
+    }
 
     if dry_run {
         return Ok(json!({
@@ -468,6 +499,28 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
                         }
                     }
                     Err(e) => { verified = false; run_error = format!("commit failed: {e}"); }
+                }
+            }
+            let _ = crate::decision_feedback::run_shadow_cluster_checks(&st, &alias_t, &verify_out);
+            let _ = crate::decision_feedback::record_decision_replay(
+                &st.data_dir, &ms_clone.id, &alias_t, &ms_clone.title, 0.75, verified,
+                if verified { "milestone verified" } else { &run_error },
+            );
+            let assumptions = crate::decision_boundary::parse_assumptions_file(&wt_dir);
+            if !assumptions.is_empty() {
+                if let Ok(store) = ga_core::durable::DurableStore::open(&st.data_dir.join("control.sqlite")) {
+                    let _ = store.upsert_task_state_card(&ga_core::durable::TaskStateCard {
+                        task_id: format!("proj-{alias_t}-{}", ms_clone.id),
+                        goal: truncate_chars(&ms_clone.title, 200),
+                        constraints_json: json!([format!("workspace={alias_t}")]).to_string(),
+                        completed_steps_json: json!([format!("verified={verified}")]).to_string(),
+                        active_decisions_json: serde_json::to_string(&assumptions).unwrap_or_else(|_| "[]".into()),
+                        refuted_hypotheses_json: "[]".into(),
+                        blockers_json: "[]".into(),
+                        acceptance_criteria_json: json!([ms_clone.verify_cmd.trim()]).to_string(),
+                        revision: 1,
+                        updated_at: Utc::now().to_rfc3339(),
+                    });
                 }
             }
             if !verified {

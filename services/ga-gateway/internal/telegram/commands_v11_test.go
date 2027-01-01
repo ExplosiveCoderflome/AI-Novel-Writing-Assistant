@@ -177,6 +177,28 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 		t.Fatalf("owner callback failed: %v", err)
 	}
 	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 4,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-opt",
+			From:    User{ID: 42},
+			Message: &Message{MessageID: 12, Chat: Chat{ID: 42}, Text: "【需要你确认】S3 决策"},
+			Data:    "gate:opt:gate-two:A",
+		},
+	}); err != nil {
+		t.Fatalf("owner opt callback failed: %v", err)
+	}
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 5,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-opt-rem",
+			From:    User{ID: 42},
+			Message: &Message{MessageID: 13, Chat: Chat{ID: 42}, Text: "【需要你确认】S1 偏好"},
+			Data:    "gate:opt_remember:gate-three:B",
+		},
+	}); err != nil {
+		t.Fatalf("owner opt_remember callback failed: %v", err)
+	}
+	if _, _, err := cli.HandleUpdate(Update{
 		UpdateID: 3,
 		CallbackQuery: &CallbackQuery{
 			ID:      "cb-kb",
@@ -217,7 +239,7 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(decided) != 2 || decided[0] != "gate-one:approved" || decided[1] != "gate-one:approved" {
+	if len(decided) != 4 || decided[0] != "gate-one:approved" || decided[1] != "gate-two:opt:A" || decided[2] != "gate-three:opt_remember:B" || decided[3] != "gate-one:approved" {
 		t.Fatalf("unexpected decided calls: %+v", decided)
 	}
 	joinedMethods := strings.Join(tgMethods, ",")
