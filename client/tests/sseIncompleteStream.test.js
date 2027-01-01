@@ -442,3 +442,55 @@ test("rewrite starts generation without clearing the saved chapter in a separate
     client.clear();
   }
 });
+
+test("a later save retires only the interrupted draft for the changed chapter", async (t) => {
+  const { require, document, components: c } = await mountEnvironment(t, "http://localhost/", [
+    "export { useSSE } from './hooks/useSSE';",
+    "export { useCurrentChapterStream } from './pages/novels/hooks/useCurrentChapterStream';",
+  ]);
+  const React = require("react");
+  const root = require("react-dom/client").createRoot(document.getElementById("root"));
+  const { response, controller } = fakeStreamResponse();
+  t.mock.method(globalThis, "fetch", async () => response);
+  const target = { chapterId: "a", chapterLabel: "A", sourceContent: "原稿" };
+  let stream, owner;
+  function Fixture({ chapters }) {
+    const [active, setActive] = React.useState(target);
+    stream = c.useSSE();
+    owner = c.useCurrentChapterStream(chapters, active, setActive, stream);
+    return React.createElement("output", {}, owner ? stream.content : chapters[0]?.content);
+  }
+  const render = chapters => React.act(async () => root.render(React.createElement(Fixture, { chapters })));
+  const original = { id: "a", content: "原稿" };
+  const revised = { id: "a", content: "新正文" };
+  try {
+    await render([original]);
+    let pending;
+    await React.act(async () => { pending = stream.start("/stream", {}); });
+    await React.act(async () => controller.enqueue(chunk("中断草稿")));
+    await render([revised]);
+    assert.equal(stream.isStreaming, true);
+    assert.equal(owner, target);
+    await render([original]);
+    await React.act(async () => { controller.close(); await pending; });
+    assert.ok(stream.error);
+
+    // Failed repair, unrelated save and temporarily missing query data must keep the draft.
+    await render([{ id: "b", content: "另一章" }, { ...original, updatedAt: "later" }]);
+    await render([]);
+    await render([original]);
+    assert.equal(owner, target);
+    assert.equal(stream.content, "中断草稿");
+    assert.ok(stream.error);
+
+    await render([revised]);
+    assert.equal(owner, null);
+    assert.equal(stream.content, "");
+    assert.equal(stream.error, null);
+    assert.equal(document.querySelector("output").textContent, "新正文");
+    await render([original]);
+    assert.equal(owner, null);
+  } finally {
+    await React.act(async () => root.unmount());
+  }
+});

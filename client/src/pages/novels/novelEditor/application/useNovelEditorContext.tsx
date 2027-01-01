@@ -21,6 +21,7 @@ import { toast } from "@/components/ui/toast";
 import { useLLMStore } from "@/store/llmStore";
 import { useDirectorRealtimeStore } from "@/store/directorRealtimeStore";
 import { buildWorldInjectionSummary } from "../../novelEdit.utils";
+import type { ChapterStreamTarget } from "../../hooks/useCurrentChapterStream";
 import type { ChapterExecutionStrategy } from "../../chapterExecution.utils";
 import { useNovelContinuationSources } from "../../hooks/useNovelContinuationSources";
 import { useNovelWorldSlice } from "../../hooks/useNovelWorldSlice";
@@ -111,8 +112,8 @@ export function useNovelEditorContext() {
   const [structuredMessage, setStructuredMessage] = useFeedbackState();
   const [chapterOperationMessage, setChapterOperationMessage] = useFeedbackState();
   const [chapterStrategy, setChapterStrategy] = useState<ChapterExecutionStrategy>({ runMode: "fast", wordSize: "medium", conflictLevel: 60, pace: "balanced", aiFreedom: "medium" });
-  const [activeChapterStream, setActiveChapterStream] = useState<{ chapterId: string; chapterLabel: string } | null>(null);
-  const [activeRepairStream, setActiveRepairStream] = useState<{ chapterId: string; chapterLabel: string } | null>(null);
+  const [activeChapterStream, setActiveChapterStream] = useState<ChapterStreamTarget | null>(null);
+  const [activeRepairStream, setActiveRepairStream] = useState<ChapterStreamTarget | null>(null);
   const [isDirectorExitActionExpanded, setIsDirectorExitActionExpanded] = useState(false);
   const [dismissedTakeoverSignature, setDismissedTakeoverSignature] = useState("");
   const [characterMessage, setCharacterMessage] = useFeedbackState();
