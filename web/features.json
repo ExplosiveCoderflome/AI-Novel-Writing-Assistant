@@ -1109,6 +1109,34 @@
       ]
     },
     {
+      "id": "xagent-bridge-v29",
+      "category": "brain",
+      "status": "active",
+      "since": "v2.9",
+      "name": "XAgent Gateway Bridge, Z-Library Dry-Run Preview & Local 4090 Think Guard",
+      "name_zh": "XAgent 统一专家网关、选书预演与本地 4090 防超时加速",
+      "summary": "Registers xagent-repo (branch mode) for controlled evolution, exposes allowlisted POST /experts/gateway (route/diagnose/review/playbook/vs_kb/export_ca with sandboxed exports) and strictly dry-run POST /experts/books/preview (Z-Library Wave 1 quality/timeliness scoring), and defaults local Ollama /api/chat calls to think=false to eliminate 180s stalls.",
+      "summary_zh": "打通 GeneralAgent 到 xagent 的研发与调用双通道：可走分支工作区优化 xagent 代码、通过安全网关调用 6 位专家与导出顾问证据包、干跑预览 Z-Library 选书打分；并默认关闭本地 4090 的慢速 thinking 防止超时卡顿。",
+      "how_to_use": "Dispatch @xagent-repo missions for xagent upgrades, call POST /experts/gateway or POST /experts/books/preview with X-GA-Token.",
+      "how_to_use_zh": "派单时用 @xagent-repo 改 xagent 代码；或通过本地控制接口 POST /experts/gateway 与 POST /experts/books/preview 调用专家和预览选书。",
+      "triggers": [
+        "@xagent-repo",
+        "POST /experts/gateway",
+        "POST /experts/books/preview"
+      ],
+      "endpoints": [
+        "POST /experts/gateway",
+        "POST /experts/books/preview"
+      ],
+      "files": [
+        "crates/ga-daemon/src/cognitive_bridge.rs",
+        "crates/ga-daemon/src/ipc_reflexes.rs",
+        "crates/ga-daemon/src/mission_workspace.rs",
+        "crates/ga-daemon/src/model_adapter.rs",
+        "crates/ga-daemon/src/mission_workers.rs"
+      ]
+    },
+    {
       "id": "redteam-self-verify",
       "category": "standby",
       "status": "active",

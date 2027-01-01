@@ -33,6 +33,12 @@ fn default_aliases(repo_root: &Path) -> Vec<WorkspaceAlias> {
             description: "Personal xagent knowledge base (read-only)".into(),
         },
         WorkspaceAlias {
+            alias: "xagent-repo".into(),
+            path: r"C:\Users\lilin\xagent".into(),
+            mode: "branch".into(),
+            description: "xagent book-to-expert & Z-Library pipeline repository (persistent feat/* branch)".into(),
+        },
+        WorkspaceAlias {
             alias: "generalagent".into(),
             path: repo_root.display().to_string(),
             mode: "worktree".into(),

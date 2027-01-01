@@ -8,7 +8,7 @@
 - **Catalog Version**: `v2.8.0`
 - **Last Updated**: `2026-12-31`
 - **Categories**: `8`
-- **Features**: `41` total (`40` active, `1` standby)
+- **Features**: `42` total (`41` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -95,6 +95,7 @@
 | **Lane C Pure-Local RTX 4090 Mode** | Active | `v1.2` | Routes confidential prompts strictly to local Ollama (gemma4:e4b on RTX 4090) through a compact AnchorCard with zero outbound internet traffic. | Prefix your message with '纯本地:' or 'local:', or pass force_local=true / sensitivity=corp_confidential to POST /relay. | `POST /relay`, `crates/ga-daemon/src/lane_c.rs`, `crates/ga-daemon/src/model_adapter.rs` |
 | **Context Runtime, Multi-Turn Threads & Skill Loader** | Active | `v1.3` | Unifies prompt assembly with ContextManager/ContextFrame (byte-stable prefix caching, P0-P3 retention), thread_id multi-turn memory, TaskStateCard checkpoints, and L0/L1/L2 progressive skill loading. | Works automatically in Telegram (per thread/reply) and /relay; inspect active task cards via GET /tasks in the Control Room. | `GET /tasks`, `GET /metrics/summary`, `crates/ga-daemon/src/context_manager.rs`, `crates/ga-core/src/context.rs`, `crates/ga-daemon/src/prompt_cache.rs` |
 | **RTX 4090 VRAM Governor** | Active | `v1.0` | Monitors RTX 4090 VRAM and utilization against the 22 GB safety cap and can unload resident Ollama models on demand when you game or run heavy local apps. | Send /gpu in Telegram, or click 'Yield 4090' in the Web Control Room (POST /telemetry/mode with mode=Stop). | `GET /gpu`, `POST /telemetry/mode`, `crates/ga-daemon/src/gpu_governor.rs` |
+| **XAgent Gateway Bridge, Z-Library Dry-Run Preview & Local 4090 Think Guard** | Active | `v2.9` | Registers xagent-repo (branch mode) for controlled evolution, exposes allowlisted POST /experts/gateway (route/diagnose/review/playbook/vs_kb/export_ca with sandboxed exports) and strictly dry-run POST /experts/books/preview (Z-Library Wave 1 quality/timeliness scoring), and defaults local Ollama /api/chat calls to think=false to eliminate 180s stalls. | Dispatch @xagent-repo missions for xagent upgrades, call POST /experts/gateway or POST /experts/books/preview with X-GA-Token. | `POST /experts/gateway`, `POST /experts/books/preview`, `crates/ga-daemon/src/cognitive_bridge.rs`, `crates/ga-daemon/src/ipc_reflexes.rs`, `crates/ga-daemon/src/mission_workspace.rs` |
 
 ### 2. Aegis PC & AI Security Shield
 
