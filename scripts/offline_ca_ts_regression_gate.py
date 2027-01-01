@@ -290,8 +290,9 @@ def evaluate_gate(
         failures.append(f"textbox_overlaps_regressed:{baseline_ref['textbox_overlap_pairs']}->{arm_b['textbox_overlap_pairs']}")
     if arm_b["drawio_total_warnings"] > baseline_ref["drawio_total_warnings"]:
         failures.append(f"drawio_warnings_regressed:{baseline_ref['drawio_total_warnings']}->{arm_b['drawio_total_warnings']}")
-    if arm_b["confirmed_pillar_depth_score"] < baseline_ref["confirmed_pillar_depth_score"] - 0.5:
-        failures.append(f"confirmed_aws_depth_regressed:{baseline_ref['confirmed_pillar_depth_score']}->{arm_b['confirmed_pillar_depth_score']}")
+    # Anchor confirmed AWS depth to factual source arm_a (anti-Goodhart): do not reward prior runs that leaked unconfirmed keywords without [TBC].
+    if arm_b["confirmed_pillar_depth_score"] < arm_a["confirmed_pillar_depth_score"] - 0.5:
+        failures.append(f"confirmed_aws_depth_regressed:{arm_a['confirmed_pillar_depth_score']}->{arm_b['confirmed_pillar_depth_score']}")
     if arm_b["action_title_pass_pct"] < baseline_ref["action_title_pass_pct"] - 2.0:
         failures.append(f"action_title_regressed:{baseline_ref['action_title_pass_pct']}->{arm_b['action_title_pass_pct']}")
 
@@ -308,6 +309,8 @@ def evaluate_gate(
         improvements.append("confirmed_pillar_depth_score")
     if arm_b["tbc_gap_pillars_flagged"] > baseline_ref.get("tbc_gap_pillars_flagged", 0):
         improvements.append("tbc_gap_pillars_flagged")
+    if arm_b.get("tbc_gap_total_signals", 0) > baseline_ref.get("tbc_gap_total_signals", 0):
+        improvements.append("tbc_gap_total_signals")
 
     if failures:
         verdict = "REJECT"
