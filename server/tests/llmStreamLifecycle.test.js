@@ -8,7 +8,11 @@ const { getEventListeners } = require("node:events");
 const { HumanMessage } = require("@langchain/core/messages");
 
 // Compile only these adapters; cache policy is unrelated and no DB/network is loaded.
+let cachedInvokeTimeout;
 function loadSource(name) {
+  if (name === "invokeTimeout" && cachedInvokeTimeout) {
+    return cachedInvokeTimeout;
+  }
   const filename = path.resolve(__dirname, "../src/llm", `${name}.ts`);
   const loaded = new Module(filename, module);
   loaded.filename = filename;
@@ -37,9 +41,13 @@ function loadSource(name) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     fileName: filename,
   }).outputText, filename);
+  if (name === "invokeTimeout") {
+    cachedInvokeTimeout = loaded.exports;
+  }
   return loaded.exports;
 }
 
+const { runWithEnforcedTimeout } = loadSource("invokeTimeout");
 const { attachLLMRequestLimiter, createProviderModelLimiter } = loadSource("requestLimiter");
 const { createAnthropicLLM } = loadSource("anthropicClient");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -312,4 +320,57 @@ test("Anthropic timeout cleans up an unconsumed response and malformed JSON clea
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(requestSignal.aborted, false);
   assert.equal(getEventListeners(caller.signal, "abort").length, 0);
+});
+
+test("Anthropic adapter only sets disableDefaultTimeouts when effective silent timeout exceeds 300s", async (t) => {
+  const calls = [];
+  t.mock.method(global, "fetch", async (_url, request) => {
+    calls.push({
+      disableDefaultTimeouts: request?.disableDefaultTimeouts,
+      hasSignal: request?.signal != null,
+    });
+    if (String(request?.body ?? "").includes('"stream":true')) {
+      return pendingResponse(request.signal, { bytes: 'data: {"type":"message_stop"}\n\n' });
+    }
+    return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }] }));
+  });
+
+  const unconfigured = createAnthropicLLM({ model: "fixture", baseURL: "https://fixture.invalid", temperature: 0 });
+
+  // 1. Default invoke (180s) -> keep default undici timeouts.
+  await unconfigured.invoke(messages);
+
+  // 2. Unguarded stream with no timeout -> keep default undici timeouts.
+  await Array.fromAsync(await unconfigured.stream(messages));
+
+  // 3. Guarded stream with idle timeout <= 300s -> keep default undici timeouts.
+  await runWithEnforcedTimeout({
+    label: "anthropic-default-idle",
+    timeoutMs: 900_000,
+    idleTimeoutMs: 90_000,
+    run: async (signal) => {
+      await Array.fromAsync(await unconfigured.stream(messages, { signal }));
+    },
+  });
+
+  // 4. Guarded stream with idle timeout > 300s (Market Radar) -> opt in with signal.
+  await runWithEnforcedTimeout({
+    label: "anthropic-market-radar",
+    timeoutMs: 900_000,
+    idleTimeoutMs: 480_000,
+    run: async (signal) => {
+      await Array.fromAsync(await unconfigured.stream(messages, { signal }));
+    },
+  });
+
+  // 5. Direct invoke with explicit timeoutMs > 300s -> opt in with signal.
+  await anthropic(600_000).invoke(messages);
+
+  assert.deepEqual(calls, [
+    { disableDefaultTimeouts: undefined, hasSignal: true },
+    { disableDefaultTimeouts: undefined, hasSignal: true },
+    { disableDefaultTimeouts: undefined, hasSignal: true },
+    { disableDefaultTimeouts: true, hasSignal: true },
+    { disableDefaultTimeouts: true, hasSignal: true },
+  ]);
 });

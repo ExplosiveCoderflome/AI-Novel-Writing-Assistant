@@ -30,6 +30,7 @@ import {
 import { resolveModelTemperature } from "./capabilities";
 import { createAnthropicLLM } from "./anthropicClient";
 import { resolveOpenAICompatibleRequestHeaders } from "./authHeaders";
+import { getActiveEnforcedSilentTimeoutMs, shouldDisableDefaultTransportTimeouts } from "./invokeTimeout";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
@@ -642,6 +643,9 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
             authMode: resolved.authMode,
             apiKey: resolved.apiKey,
           }),
+          ...(init?.signal && shouldDisableDefaultTransportTimeouts(getActiveEnforcedSilentTimeoutMs())
+            ? { disableDefaultTimeouts: true }
+            : {}),
         }),
         defaultHeaders: buildOpenAICompatibleDefaultHeaders(resolved.authMode, resolved.apiKey),
       },

@@ -2,9 +2,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  MARKET_RADAR_ANALYSIS_IDLE_TIMEOUT_MS,
+  MARKET_RADAR_ANALYSIS_TIMEOUT_MS,
   buildMarketBriefRuntimePromptBlock,
   findMarketFoundationAsset,
   parseStoredMarketBriefSelection,
+  resolveMarketRadarAnalysisTimeouts,
   toMarketFoundationCandidate,
   selectMarketAnalysisItems,
   selectMarketAnalysisSnapshots,
@@ -235,4 +238,44 @@ test("legacy automatic foundation references become manual candidates without a 
     primaryStoryMode: { existingId: "mode-existing", name: "升级成长", reason: "推进证据" },
     secondaryStoryMode: null,
   });
+});
+
+test("market radar analysis timeouts default to 8m idle / 15m total and honor env overrides independently", () => {
+  const prevIdle = process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+  const prevTotal = process.env.LLM_DEFAULT_TIMEOUT_MS;
+  try {
+    delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+    assert.deepEqual(resolveMarketRadarAnalysisTimeouts(), {
+      idleTimeoutMs: 8 * 60_000,
+      timeoutMs: 15 * 60_000,
+    });
+    assert.equal(MARKET_RADAR_ANALYSIS_IDLE_TIMEOUT_MS, 480_000);
+    assert.equal(MARKET_RADAR_ANALYSIS_TIMEOUT_MS, 900_000);
+
+    process.env.LLM_STREAM_IDLE_TIMEOUT_MS = "120000";
+    assert.deepEqual(resolveMarketRadarAnalysisTimeouts(), {
+      idleTimeoutMs: 120_000,
+      timeoutMs: 900_000,
+    });
+
+    delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    process.env.LLM_DEFAULT_TIMEOUT_MS = "300000";
+    assert.deepEqual(resolveMarketRadarAnalysisTimeouts(), {
+      idleTimeoutMs: 480_000,
+      timeoutMs: 300_000,
+    });
+
+    process.env.LLM_STREAM_IDLE_TIMEOUT_MS = "0";
+    process.env.LLM_DEFAULT_TIMEOUT_MS = "invalid";
+    assert.deepEqual(resolveMarketRadarAnalysisTimeouts(), {
+      idleTimeoutMs: 480_000,
+      timeoutMs: 900_000,
+    });
+  } finally {
+    if (prevIdle === undefined) delete process.env.LLM_STREAM_IDLE_TIMEOUT_MS;
+    else process.env.LLM_STREAM_IDLE_TIMEOUT_MS = prevIdle;
+    if (prevTotal === undefined) delete process.env.LLM_DEFAULT_TIMEOUT_MS;
+    else process.env.LLM_DEFAULT_TIMEOUT_MS = prevTotal;
+  }
 });
