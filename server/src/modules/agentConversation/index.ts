@@ -5,6 +5,45 @@ import { agentReplyLive } from "./AgentReplyLive";
 
 type Start = AgentTurnInput & { scopeKey: string; contextVersion: string };
 const running = "running";
+const DEFAULT_MULTI_INSTANCE_STALE_MS = 15 * 60_000;
+const ORPHANED_TURN_REPLY_TEXT = "服务已重启，本轮生成已中断，请重新发送或重试。";
+const activeTurnControllers = new Map<string, AbortController>();
+
+function createTurnAbortError(reason?: string): Error {
+  const error = new Error(reason?.trim() || "本轮生成已停止。");
+  error.name = "AbortError";
+  return error;
+}
+
+export function registerActiveAgentTurn(turnId: string): { signal: AbortSignal; dispose: () => void } {
+  const existing = activeTurnControllers.get(turnId);
+  if (existing) {
+    existing.abort(createTurnAbortError("Replaced by a newer turn controller."));
+  }
+  const controller = new AbortController();
+  activeTurnControllers.set(turnId, controller);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      if (activeTurnControllers.get(turnId) === controller) {
+        activeTurnControllers.delete(turnId);
+      }
+    },
+  };
+}
+
+export function abortActiveAgentTurn(turnId: string, reason?: string): boolean {
+  const controller = activeTurnControllers.get(turnId);
+  if (!controller) {
+    return false;
+  }
+  activeTurnControllers.delete(turnId);
+  if (!controller.signal.aborted) {
+    controller.abort(createTurnAbortError(reason));
+  }
+  return true;
+}
+
 export { agentReplyLive };
 export { streamAgentReply } from "./http/streamReply";
 export { recentAgentDiscussion } from "./discussionHistory";
@@ -35,13 +74,21 @@ export class AgentConversationStore {
   }
 
   /** Persist before dispatch. A replay returns the original receipt without a second model call. */
-  async startReply(input: Start, answer: () => Promise<void>, failureMessage: (error: unknown) => string) {
+  async startReply(input: Start, answer: (signal: AbortSignal) => Promise<void>, failureMessage: (error: unknown) => string) {
     const { turn, created } = await this.start(input);
     if (created) {
+      const activeTurn = registerActiveAgentTurn(turn.id);
       agentReplyLive.begin(turn.id);
-      void answer().catch(error => this.stop(input.scopeKey, turn.id, "failed", failureMessage(error)))
+      void answer(activeTurn.signal)
+        .catch(error => {
+          if (activeTurn.signal.aborted) return;
+          return this.stop(input.scopeKey, turn.id, "failed", failureMessage(error));
+        })
         .catch(error => console.error("[agent-conversation] failed to close turn", turn.id, error))
-        .finally(() => agentReplyLive.end(turn.id));
+        .finally(() => {
+          activeTurn.dispose();
+          agentReplyLive.end(turn.id);
+        });
     }
     return { turnId: turn.id };
   }
@@ -53,9 +100,40 @@ export class AgentConversationStore {
     if (!changed.count) throw new AppError("本轮讨论已结束，请查看对话记录。", 409, { uiMessage: { key: "serviceErrors:thisTurnHasEndedCheckTheConversationHistory" } });
   }
 
+  /**
+   * Recover stale `running` turns left behind by a prior server crash/restart (#553).
+   * In multi-instance deployments (`AI_NOVEL_MULTI_INSTANCE=true`), only turns older than
+   * `staleMs` are recovered so active turns on peer instances remain untouched.
+   */
+  static async recoverOrphanedRunningTurns(
+    db: PrismaClient,
+    options?: { staleBefore?: Date; multiInstance?: boolean },
+  ): Promise<number> {
+    const multiInstance = options?.multiInstance ?? (process.env.AI_NOVEL_MULTI_INSTANCE === "true");
+    const cutoff = options?.staleBefore
+      ?? (multiInstance ? new Date(Date.now() - DEFAULT_MULTI_INSTANCE_STALE_MS) : new Date());
+    const activeIds = Array.from(activeTurnControllers.keys());
+    const result = await db.agentConversationTurn.updateMany({
+      where: {
+        status: running,
+        createdAt: { lte: cutoff },
+        ...(activeIds.length > 0 ? { id: { notIn: activeIds } } : {}),
+      },
+      data: {
+        status: "interrupted",
+        activeSlot: null,
+        replyText: ORPHANED_TURN_REPLY_TEXT,
+      },
+    });
+    return result.count;
+  }
+
   async stop(scopeKey: string, id: string, status: "failed" | "interrupted", replyText: string) {
     const changed = await this.db.agentConversationTurn.updateMany({ where: { scopeKey, id, status: running },
       data: { status, activeSlot: null, replyText } });
     if (!changed.count && status === "interrupted") throw new AppError("本轮状态已改变，请刷新对话。", 409, { uiMessage: { key: "serviceErrors:thisTurnChangedRefreshTheConversation" } });
+    if (changed.count) {
+      abortActiveAgentTurn(id, replyText);
+    }
   }
 }

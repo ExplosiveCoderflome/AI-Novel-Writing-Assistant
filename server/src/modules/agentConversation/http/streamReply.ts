@@ -22,7 +22,7 @@ export function streamAgentReply(res: Response, turnId: string, status: string) 
       if (pending) send(pending);
     });
   }
-  if (status !== "running") return send({turnId, text:"", stage:"", done:true});
+  if (status !== "running" || !agentReplyLive.has(turnId)) return send({turnId, text:"", stage:"", done:true});
   const unsubscribe = agentReplyLive.subscribe(turnId, send);
   res.once("close", unsubscribe);
 }

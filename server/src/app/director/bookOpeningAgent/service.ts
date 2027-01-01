@@ -29,6 +29,7 @@ import {
   validateTurnAttachments,
 } from "../../../modules/assistantSessions";
 import { artifactContentHash } from "../../../modules/director";
+import { resolveDefaultLlmRequestTimeoutMs } from "../../../llm/invokeTimeout";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
@@ -299,7 +300,7 @@ export class BookOpeningAgentService {
         requestText: input.requestText,
         contextVersion,
       },
-      async () => {
+      async (signal) => {
         const catalog = await loadOpeningCatalog(this.db);
         const windowed = await prepareConversationHistoryWindow({
           db: this.db,
@@ -347,6 +348,8 @@ export class BookOpeningAgentService {
                 model,
                 reasoningEnabled: input.reasoningEnabled ?? true,
                 temperature: 0.45,
+                timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
+                signal,
                 stage: "book_opening_agent",
                 itemKey,
                 scope: "book_opening_agent",

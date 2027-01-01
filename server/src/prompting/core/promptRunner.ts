@@ -1,5 +1,5 @@
 import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
-import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
+import { createLlmLiveRetryMessage, LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import { classifyResponseEvidence, emptyResponseEvidence, terminalResponseReason } from "../../platform/llm/diagnostics/structuredEvidence";
 import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
@@ -1055,6 +1055,15 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
       signal: input.options?.signal,
       promptMeta: prepared.invocation,
       estimatedInputTokens: prepared.context.estimatedInputTokens,
+      maxPrimaryPreFirstChunkRetries: 1,
+      onPrimaryRetry: ({ attempt, maxAttempts, delayMs }) => {
+        const seconds = Math.max(1, Math.ceil(delayMs / 1000));
+        liveSession?.phase(
+          "waiting_retry",
+          `请求遇到临时故障，${seconds} 秒后进行第 ${attempt}/${maxAttempts} 次重试…`,
+          createLlmLiveRetryMessage({ seconds, attempt, maxAttempts }),
+        );
+      },
       createLlm: (provider, options) => promptRunnerLLMFactory(provider, options as Parameters<typeof getLLM>[1]),
       openAttempt: async (llm, nextResolvedLLM, spec) => {
         if (!liveSession) {

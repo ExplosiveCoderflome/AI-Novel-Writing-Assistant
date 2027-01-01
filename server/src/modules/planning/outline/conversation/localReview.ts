@@ -40,6 +40,7 @@ interface ReviewInput {
   priorProposal: unknown;
   provider?: string;
   model?: string;
+  signal?: AbortSignal;
   documentAttachments?: PromptDocumentAttachment[];
   imageAttachments?: PromptImageAttachment[];
 }
@@ -48,6 +49,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
   const {
     provider,
     model,
+    signal,
     requestText,
     baseVersion,
     history,
@@ -58,6 +60,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
   const modelOptions = {
     ...(provider ? { provider: provider as LLMProvider } : {}),
     ...(model ? { model } : {}),
+    ...(signal ? { signal } : {}),
   };
   const sharedPromptInput = {
     requestText,

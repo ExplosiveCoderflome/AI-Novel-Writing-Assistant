@@ -21,6 +21,9 @@ export const agentReplyLive = {
   begin(turnId: string) {
     turns.set(turnId, {snapshot: {turnId, stage: "正在整理你的想法…", text: "", done: false}, listeners: new Set()});
   },
+  has(turnId: string) {
+    return turns.has(turnId);
+  },
   subscribe(turnId: string, send: Listener) {
     const turn = turns.get(turnId);
     if (!turn) return () => {};

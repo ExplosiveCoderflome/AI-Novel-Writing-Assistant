@@ -18,6 +18,7 @@ export interface ImpactDialogueContext {
   turnId: string;
   conversationHistory: { author: string; assistant: string | null }[];
   priorProposalId?: string;
+  signal?: AbortSignal;
 }
 
 export class CharacterImpactService {
@@ -116,7 +117,11 @@ export class CharacterImpactService {
   ): Promise<{review: ImpactReview; reply?: {replyText: string; responseKind: "explanation" | "proposal"}}> {
     if (dialogue) {
       const result = await agentReplyLive.during(dialogue.turnId, reviewStages[role], role === "payoff", itemKey =>
-        runOutlineProposalStructuredCall({asset: characterDialoguePrompt, promptInput, options: {itemKey, ...modelOptions}}));
+        runOutlineProposalStructuredCall({
+          asset: characterDialoguePrompt,
+          promptInput,
+          options: { itemKey, ...modelOptions, ...(dialogue.signal ? { signal: dialogue.signal } : {}) },
+        }));
       const {replyText, responseKind, ...review} = impactDialogueReviewSchema.parse(result.output);
       return {review, reply: {replyText, responseKind}};
     }

@@ -199,11 +199,11 @@ export class OutlineWorkbenchConversation {
       await sessionStore.patchSessionMeta("outline_workbench", scopeKey, { contextConfig: input.contextConfig });
     }
     const result = await this.store.startReply({ ...input, scopeKey, contextVersion: String(input.baseVersion) },
-      () => this.generate(projectId, input, {
+      (signal) => this.generate(projectId, input, {
         documents,
         images: imageDelivery.promptImages,
         degradedNote: imageDelivery.degradedNote,
-      }), error => {
+      }, signal), error => {
       const visionError = formatVisionRejectionError(error, "zh-CN");
       if (visionError) return visionError;
       const mapped = mapOutlineGenerateFailure(error, "edit");
@@ -226,6 +226,7 @@ export class OutlineWorkbenchConversation {
       images: AssistantImageAttachmentInput[];
       degradedNote: string | null;
     },
+    signal?: AbortSignal,
   ) {
     const current = await new OutlineRepository(this.db).getCurrent(projectId);
     if (!current?.revision || current.project.currentVersion !== input.baseVersion || current.project.status !== "active") throw conflict();
@@ -287,6 +288,7 @@ export class OutlineWorkbenchConversation {
         priorProposal,
         ...(input.provider ? { provider: input.provider } : {}),
         ...(input.model ? { model: input.model } : {}),
+        ...(signal ? { signal } : {}),
         ...(attachmentDelivery?.documents?.length ? { documentAttachments: attachmentDelivery.documents } : {}),
         ...(attachmentDelivery?.images?.length ? { imageAttachments: attachmentDelivery.images } : {}),
       })
@@ -299,6 +301,7 @@ export class OutlineWorkbenchConversation {
           conversationSummary: windowed.summaryText || undefined,
           documentAttachments: attachmentDelivery?.documents?.length ? attachmentDelivery.documents : undefined,
           imageAttachments: attachmentDelivery?.images?.length ? attachmentDelivery.images : undefined,
+          signal,
         },
       );
     if (answer.kind === "edit" || answer.kind === "chapter_edit" || answer.kind === "volume_edit") assertValidOutlineEditOperations(answer.payload.operations, { document });
@@ -330,11 +333,13 @@ export class OutlineWorkbenchConversation {
       conversationSummary?: string;
       documentAttachments?: AssistantDocumentAttachmentInput[];
       imageAttachments?: AssistantImageAttachmentInput[];
+      signal?: AbortSignal;
     },
   ) {
     const modelOptions = {
       ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
       ...(input.model ? { model: input.model } : {}),
+      ...(extras?.signal ? { signal: extras.signal } : {}),
     };
     const dialogue = input.action === "generate_initial" ? null : await agentReplyLive.during(input.requestId, "大纲助手正在回复…", true, itemKey =>
       runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: { itemKey, ...modelOptions },

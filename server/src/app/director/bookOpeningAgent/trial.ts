@@ -18,6 +18,7 @@ import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
 import { AgentConversationStore, agentReplyLive } from "../../../modules/agentConversation";
 import { artifactContentHash } from "../../../modules/director";
+import { resolveDefaultLlmRequestTimeoutMs } from "../../../llm/invokeTimeout";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
   bookOpeningTrialScenePrompt,
@@ -338,7 +339,7 @@ export async function startOpeningTrialScene(params: {
       requestText: serializeTrialRequestMeta(meta),
       contextVersion,
     },
-    async () => {
+    async (signal) => {
       await agentReplyLive.during(input.requestId, progressLabel, true, (itemKey) =>
         runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
           const streamed = await streamStructuredPrompt({
@@ -358,6 +359,8 @@ export async function startOpeningTrialScene(params: {
               model,
               reasoningEnabled: input.reasoningEnabled ?? false,
               temperature: 0.72,
+              timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
+              signal,
               stage: "book_opening_trial_scene",
               itemKey,
               scope: "book_opening_trial_scene",

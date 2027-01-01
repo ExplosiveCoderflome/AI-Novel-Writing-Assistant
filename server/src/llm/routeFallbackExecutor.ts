@@ -484,6 +484,52 @@ interface ActiveStreamAttempt<TChunk, TState> {
  * Resolves and streams a text or structured LLM call with pre-first-chunk fallback
  * and accurate end-of-stream health cooldown tracking (#618 / #549).
  */
+const DEFAULT_PRE_FIRST_CHUNK_RETRY_DELAY_MS = 800;
+const MAX_PRE_FIRST_CHUNK_RETRY_DELAY_MS = 5_000;
+
+function resolvePreFirstChunkRetryDelayMs(
+  retryAfterMs: number | null | undefined,
+  overrideDelayMs?: number,
+): number {
+  if (typeof overrideDelayMs === "number" && Number.isFinite(overrideDelayMs) && overrideDelayMs >= 0) {
+    return Math.floor(overrideDelayMs);
+  }
+  if (typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+    return Math.min(MAX_PRE_FIRST_CHUNK_RETRY_DELAY_MS, Math.max(200, Math.ceil(retryAfterMs)));
+  }
+  return DEFAULT_PRE_FIRST_CHUNK_RETRY_DELAY_MS;
+}
+
+function createAbortSignalError(signal: AbortSignal): Error {
+  const reason = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error(typeof reason === "string" && reason.trim() ? reason.trim() : "Request aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+async function waitWithAbortSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw createAbortSignalError(signal);
+  }
+  if (ms <= 0) {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortSignalError(signal!));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function executeStreamWithRouteFallback<TChunk, TState = undefined>(input: {
   mode: "text" | "structured";
   taskType: TaskType;
@@ -498,6 +544,9 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
   signal?: AbortSignal;
   promptMeta?: unknown;
   estimatedInputTokens?: number;
+  maxPrimaryPreFirstChunkRetries?: number;
+  primaryRetryDelayMs?: number;
+  onPrimaryRetry?: (info: { attempt: number; maxAttempts: number; delayMs: number; error: unknown }) => void;
   createLlm: (provider: LLMProvider | undefined, options: Record<string, unknown>) => Promise<ChatOpenAI>;
   openAttempt: (
     llm: ChatOpenAI,
@@ -591,33 +640,75 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
     await closeStreamIteratorBounded(attempt.iterator);
   };
 
-  const openPrimaryAttempt = async (): Promise<ActiveStreamAttempt<TChunk, TState>> => {
-    const llm = await input.createLlm(input.primaryProvider, buildPrimaryClientOptions(input));
-    const initialResolved = getResolvedLLMClientOptionsFromInstance(llm);
-    let opened: OpenedStreamAttempt<TChunk, TState>;
-    try {
-      opened = await input.openAttempt(
-        llm,
-        initialResolved,
-        toPrimaryAttemptSpec(initialResolved, input.primaryProvider, input.primaryModel),
-      );
-    } catch (error) {
-      throw error;
-    }
-    const resolved = opened.resolved ?? initialResolved;
-    return {
-      iterator: opened.rawStream[Symbol.asyncIterator](),
-      resolved,
-      timeoutGuard: opened.timeoutGuard,
-      state: opened.state,
-      meta: toPrimaryMeta(resolved, input.primaryProvider, input.primaryModel),
-      target: {
-        provider: resolved?.provider ?? primaryIdentity.provider,
-        model: resolved?.model ?? primaryIdentity.model,
-      },
-      isFallback: false,
-      closed: false,
+  const maxPrimaryPreFirstChunkRetries = !inExecutionPolicy
+    && typeof input.maxPrimaryPreFirstChunkRetries === "number"
+    && Number.isFinite(input.maxPrimaryPreFirstChunkRetries)
+    && input.maxPrimaryPreFirstChunkRetries > 0
+    ? Math.floor(input.maxPrimaryPreFirstChunkRetries)
+    : 0;
+
+  const openPrimaryAttempt = async (isRetry = false): Promise<ActiveStreamAttempt<TChunk, TState>> => {
+    const run = async (): Promise<ActiveStreamAttempt<TChunk, TState>> => {
+      const llm = await input.createLlm(input.primaryProvider, buildPrimaryClientOptions(input));
+      const initialResolved = getResolvedLLMClientOptionsFromInstance(llm);
+      let opened: OpenedStreamAttempt<TChunk, TState>;
+      try {
+        opened = await input.openAttempt(
+          llm,
+          initialResolved,
+          toPrimaryAttemptSpec(initialResolved, input.primaryProvider, input.primaryModel),
+        );
+      } catch (error) {
+        throw error;
+      }
+      const resolved = opened.resolved ?? initialResolved;
+      return {
+        iterator: opened.rawStream[Symbol.asyncIterator](),
+        resolved,
+        timeoutGuard: opened.timeoutGuard,
+        state: opened.state,
+        meta: toPrimaryMeta(resolved, input.primaryProvider, input.primaryModel),
+        target: {
+          provider: resolved?.provider ?? primaryIdentity.provider,
+          model: resolved?.model ?? primaryIdentity.model,
+        },
+        isFallback: false,
+        closed: false,
+      };
     };
+    return isRetry ? runWithLlmLiveAttemptKind("retry", run) : run();
+  };
+
+  const openPrimaryWithRetries = async (): Promise<{
+    attempt: ActiveStreamAttempt<TChunk, TState>;
+    retriesUsed: number;
+  }> => {
+    let retriesUsed = 0;
+    while (true) {
+      try {
+        const attempt = await openPrimaryAttempt(retriesUsed > 0);
+        return { attempt, retriesUsed };
+      } catch (error) {
+        const eligibility = classifyFallbackEligibility(error, input.signal);
+        if (
+          retriesUsed < maxPrimaryPreFirstChunkRetries
+          && eligibility.eligible
+          && !isTerminalFallbackError(error, input.signal)
+        ) {
+          retriesUsed += 1;
+          const delayMs = resolvePreFirstChunkRetryDelayMs(eligibility.retryAfterMs, input.primaryRetryDelayMs);
+          input.onPrimaryRetry?.({
+            attempt: retriesUsed + 1,
+            maxAttempts: maxPrimaryPreFirstChunkRetries + 1,
+            delayMs,
+            error,
+          });
+          await waitWithAbortSignal(delayMs, input.signal);
+          continue;
+        }
+        throw error;
+      }
+    }
   };
 
   const openFallbackAttempt = async (
@@ -692,6 +783,7 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
     initialAttempt: ActiveStreamAttempt<TChunk, TState>,
     state: {
       nextCandidateIndex: number;
+      primaryRetriesUsed: number;
       primaryCoolingDown: boolean;
       primaryError: unknown;
       primaryErrorSummary: string | null;
@@ -743,26 +835,65 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
                 await closeAttempt(failedAttempt);
                 const { eligibility, summary } = recordFailureIfEligible(failedAttempt.target, error);
 
-                // Once any chunk reached the caller, we cannot seamlessly switch streams mid-response.
-                if (emittedAnyChunk || fastPath || isTerminalFallbackError(error, input.signal)) {
+                // Once any chunk reached the caller, we cannot seamlessly switch or retry mid-response.
+                if (emittedAnyChunk || isTerminalFallbackError(error, input.signal)) {
                   finished = true;
                   throw error;
                 }
 
-                if (!failedAttempt.isFallback) {
-                  state.primaryError = error;
-                  state.primaryErrorSummary = summary;
-                  state.primaryEligibility = eligibility;
-                  if (candidates.length === 0) {
+                // Pre-first-chunk primary transport retry (#584): retry transient 429/5xx/timeout/network errors
+                // before exhausting primary or escalating to fallback candidates.
+                if (
+                  !failedAttempt.isFallback
+                  && state.primaryRetriesUsed < maxPrimaryPreFirstChunkRetries
+                  && eligibility.eligible
+                ) {
+                  state.primaryRetriesUsed += 1;
+                  const delayMs = resolvePreFirstChunkRetryDelayMs(eligibility.retryAfterMs, input.primaryRetryDelayMs);
+                  input.onPrimaryRetry?.({
+                    attempt: state.primaryRetriesUsed + 1,
+                    maxAttempts: maxPrimaryPreFirstChunkRetries + 1,
+                    delayMs,
+                    error,
+                  });
+                  try {
+                    await waitWithAbortSignal(delayMs, input.signal);
+                    activeAttempt = await openPrimaryAttempt(true);
+                    continue;
+                  } catch (retryOpenError) {
+                    const retryRecorded = recordFailureIfEligible(failedAttempt.target, retryOpenError);
+                    if (isTerminalFallbackError(retryOpenError, input.signal)) {
+                      finished = true;
+                      throw retryOpenError;
+                    }
+                    state.primaryError = retryOpenError;
+                    state.primaryErrorSummary = retryRecorded.summary;
+                    state.primaryEligibility = retryRecorded.eligibility;
+                    if (fastPath || candidates.length === 0) {
+                      finished = true;
+                      throw retryOpenError;
+                    }
+                  }
+                } else {
+                  if (fastPath) {
                     finished = true;
                     throw error;
                   }
-                } else {
-                  state.fallbackErrors.push({
-                    provider: failedAttempt.target.provider,
-                    model: failedAttempt.target.model,
-                    reason: summary,
-                  });
+                  if (!failedAttempt.isFallback) {
+                    state.primaryError = error;
+                    state.primaryErrorSummary = summary;
+                    state.primaryEligibility = eligibility;
+                    if (candidates.length === 0) {
+                      finished = true;
+                      throw error;
+                    }
+                  } else {
+                    state.fallbackErrors.push({
+                      provider: failedAttempt.target.provider,
+                      model: failedAttempt.target.model,
+                      reason: summary,
+                    });
+                  }
                 }
 
                 let switched = false;
@@ -838,9 +969,10 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
   };
 
   if (fastPath) {
-    const attempt = await openPrimaryAttempt();
+    const { attempt, retriesUsed } = await openPrimaryWithRetries();
     return wrapStream(attempt, {
       nextCandidateIndex: 0,
+      primaryRetriesUsed: retriesUsed,
       primaryCoolingDown: false,
       primaryError: null,
       primaryErrorSummary: null,
@@ -863,9 +995,10 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
     primaryErrorSummary = `主目标 ${primaryIdentity.provider}/${primaryIdentity.model} 冷却中（${state?.lastError ?? "连续失败"}）`;
   } else {
     try {
-      const attempt = await openPrimaryAttempt();
+      const { attempt, retriesUsed } = await openPrimaryWithRetries();
       return wrapStream(attempt, {
         nextCandidateIndex: 0,
+        primaryRetriesUsed: retriesUsed,
         primaryCoolingDown: false,
         primaryError: null,
         primaryErrorSummary: null,
@@ -902,6 +1035,7 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
       const attempt = await openFallbackAttempt(entry, routeDegradedReason, primaryErrorSummary);
       return wrapStream(attempt, {
         nextCandidateIndex,
+        primaryRetriesUsed: maxPrimaryPreFirstChunkRetries,
         primaryCoolingDown,
         primaryError,
         primaryErrorSummary,
