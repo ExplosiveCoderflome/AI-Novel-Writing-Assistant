@@ -209,6 +209,7 @@ test("demo showcase strictly rejects all AI generation, model, export, and comic
     ["GET", "/comic/export-jobs/../../etc/artifacts/passwd"],
     ["GET", "/comic/export-jobs/job1/archive"],
     ["POST", "/comic/episodes/ep1/export"],
+    ["GET", "/director-next/novels/demo-sample-novel-zh/final-review/exports/v1"],
   ]) {
     const res = request(method, reqPath);
     assert.equal(res.code, 403, `${method} ${reqPath} should return 403`);
@@ -219,6 +220,24 @@ test("demo showcase strictly rejects all AI generation, model, export, and comic
   assert.equal(request("PUT", "/novels/demo-sample-novel-zh", { provider: "deepseek" }).code, 403);
   assert.equal(request("PUT", "/novels/demo-sample-novel-zh", { apiKey: "sk-123" }).code, 403);
   assert.equal(request("GET", "/novels", {}, { baseURL: "https://example.invalid" }).code, 403);
+  assert.equal(request("PUT", "/novels/demo-sample-novel-zh", { requestProtocol: "openai" }).code, 403);
+
+  // Diagnostic one-shot submission allows provider/model/requestProtocol metadata tags while still blocking secrets
+  assert.equal(
+    request("POST", "/diagnostics/send-once", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      requestProtocol: "openai_chat_completions",
+    }).forwarded,
+    true,
+  );
+  assert.equal(
+    request("POST", "/diagnostics/send-once", {
+      provider: "deepseek",
+      apiKey: "sk-should-be-blocked",
+    }).code,
+    403,
+  );
 
   // Disabled feature areas rejected
   for (const [method, reqPath] of [

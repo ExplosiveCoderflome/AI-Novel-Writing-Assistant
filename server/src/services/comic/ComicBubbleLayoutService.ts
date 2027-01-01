@@ -13,6 +13,7 @@ import sharp from "sharp";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
 import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
+import { assertContainedPath, isSafeComicId, resolveContainedPath } from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -189,8 +190,16 @@ function escapeXml(s: string): string {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+function resolveLetteredPanelDir(panelId: string): string | null {
+  if (!isSafeComicId(panelId)) return null;
+  return resolveContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_LETTERED_DIR), panelId);
+}
+
 function letteredPanelDir(panelId: string): string {
-  return path.join(resolveGeneratedImagesRoot(), COMIC_LETTERED_DIR, panelId);
+  if (!isSafeComicId(panelId)) {
+    throw new AppError("非法的资源路径。", 400, { uiMessage: { key: "serviceErrors:invalidResourcePath" } });
+  }
+  return assertContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_LETTERED_DIR), panelId);
 }
 
 function letteredPanelUrl(panelId: string): string {
@@ -198,12 +207,16 @@ function letteredPanelUrl(panelId: string): string {
 }
 
 async function findPanelImageBuffer(panelId: string): Promise<Buffer> {
-  const rawDir = path.join(resolveGeneratedImagesRoot(), "comic-panels", panelId);
+  if (!isSafeComicId(panelId)) {
+    throw new AppError("非法的资源路径。", 400, { uiMessage: { key: "serviceErrors:invalidResourcePath" } });
+  }
+  const rawDir = assertContainedPath(path.join(resolveGeneratedImagesRoot(), "comic-panels"), panelId);
   let entries: string[];
   try { entries = await fs.readdir(rawDir); } catch { throw new AppError("格子图尚未生成，请先生成图像。", 400, { uiMessage: { key: "serviceErrors:generateThePanelImageFirst" } }); }
   const file = entries.find((f) => /^panel\.(png|jpg|webp)$/i.test(f));
   if (!file) throw new AppError("格子图文件不存在。", 400, { uiMessage: { key: "serviceErrors:panelImageFileNotFound" } });
-  return fs.readFile(path.join(rawDir, file));
+  const filePath = assertContainedPath(rawDir, file);
+  return fs.readFile(filePath);
 }
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -283,7 +296,10 @@ export class ComicBubbleLayoutService {
 
   /** 读取已排版图文件（供 HTTP 路由流式响应） */
   async getLetteredImageFile(panelId: string): Promise<Buffer | null> {
-    const filePath = path.join(letteredPanelDir(panelId), "lettered.png");
+    const dir = resolveLetteredPanelDir(panelId);
+    if (!dir) return null;
+    const filePath = resolveContainedPath(dir, "lettered.png");
+    if (!filePath) return null;
     try {
       return await fs.readFile(filePath);
     } catch {

@@ -116,13 +116,18 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
 
 export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
   if (isDemoReadOnly() || isDemoSandbox()) {
+    const demoMessage: UiMessage & { fallback: string } = {
+      key: "demo:gateway.DEMO_AI_DISABLED",
+      fallback: "在线演示不提供 AI 生成，下载本地版填入自己的 API Key 即可完整使用。",
+    };
     return {
       readyForCreation: false,
       providers: [],
       selectedProvider: null,
       selectedModel: null,
       routeCoverage: { configured: 0, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: [...MODEL_ROUTE_TASK_TYPES] },
-      blockingReasons: ["在线演示不提供 AI 生成，下载本地版填入自己的 API Key 即可完整使用。"],
+      blockingReasons: [demoMessage.fallback],
+      blockingReasonUiMessages: [demoMessage],
       recommendedAction: "configure_provider",
     };
   }

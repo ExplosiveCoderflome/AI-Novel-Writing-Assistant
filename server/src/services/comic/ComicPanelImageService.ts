@@ -22,6 +22,7 @@ import { comicSpriteSheetService } from "./ComicSpriteSheetService";
 import { resolveSceneFile, type SceneBible } from "./ComicSceneService";
 import { IMAGE_SIZES, type ImageSize } from "../image/types";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { assertContainedPath, isSafeComicId, resolveContainedPath } from "./comicPathSafety";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -55,8 +56,16 @@ export interface PanelImageData {
 const COMIC_IMAGES_DIR = "comic-panels";
 const DEFAULT_PROVIDER: LLMProvider = "openai";
 
+function resolveComicPanelDir(panelId: string): string | null {
+  if (!isSafeComicId(panelId)) return null;
+  return resolveContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_IMAGES_DIR), panelId);
+}
+
 function comicPanelDir(panelId: string): string {
-  return path.join(resolveGeneratedImagesRoot(), COMIC_IMAGES_DIR, panelId);
+  if (!isSafeComicId(panelId)) {
+    throw new AppError("非法的资源路径。", 400, { uiMessage: { key: "serviceErrors:invalidResourcePath" } });
+  }
+  return assertContainedPath(path.join(resolveGeneratedImagesRoot(), COMIC_IMAGES_DIR), panelId);
 }
 
 function panelImageUrl(panelId: string): string {
@@ -510,7 +519,9 @@ export class ComicPanelImageService {
     panelId: string,
     version?: number,
   ): Promise<{ buffer: Buffer; ext: string } | null> {
-    const dir = comicPanelDir(panelId);
+    if (version !== undefined && (!Number.isInteger(version) || version < 1)) return null;
+    const dir = resolveComicPanelDir(panelId);
+    if (!dir) return null;
     let entries: string[];
     try {
       entries = await fs.readdir(dir);
@@ -522,13 +533,16 @@ export class ComicPanelImageService {
     const panelFile = entries.find((f) => pattern.test(f));
     if (!panelFile) return null;
     const ext = path.extname(panelFile).replace(".", "").toLowerCase();
-    const buffer = await fs.readFile(path.join(dir, panelFile));
+    const filePath = resolveContainedPath(dir, panelFile);
+    if (!filePath) return null;
+    const buffer = await fs.readFile(filePath);
     return { buffer, ext };
   }
 }
 
 async function cleanOldPanelFiles(panelId: string, keepExt: string): Promise<void> {
-  const dir = comicPanelDir(panelId);
+  const dir = resolveComicPanelDir(panelId);
+  if (!dir) return;
   let entries: string[];
   try { entries = await fs.readdir(dir); } catch { return; }
   for (const f of entries) {

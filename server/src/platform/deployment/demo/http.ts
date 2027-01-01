@@ -46,7 +46,7 @@ const safeReadPaths = new Set([
 
 const assistantSessionReadPattern = /^\/assistant-sessions\/(book_opening|book_edit|outline_workbench)\/[^/]+\/sessions(?:\/[^/]+)?$/;
 
-const exportPathPattern = /(?:^|\/)(?:export|export-saved-draft|export-as-document|export-jobs|artifacts|archive)(?:\/|$)/i;
+const exportPathPattern = /(?:^|\/)(?:exports?|export-saved-draft|export-as-document|export-jobs|artifacts|archive)(?:\/|$)/i;
 
 const aiAreaSet = new Set([
   "llm",
@@ -166,7 +166,7 @@ function invalidTransport(input: unknown, options?: { allowDiagnosticModelTags?:
     for (const [field, child] of Object.entries(value)) {
       const key = field.replace(/[^a-z0-9]/gi, "").toLowerCase();
       if (
-        transportFields.has(key)
+        (transportFields.has(key) && !(options?.allowDiagnosticModelTags && key === "requestprotocol"))
         || key.endsWith("apikey")
         || key.endsWith("baseurl")
         || key.endsWith("endpoint")

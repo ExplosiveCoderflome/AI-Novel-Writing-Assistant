@@ -42,7 +42,7 @@ export function DemoShowcaseBanner(props: {
     {
       key: "payoffs",
       label: t("showcaseLayerPayoffs"),
-      to: novelBase ? `${novelBase}?stage=pipeline` : "/novels",
+      to: novelBase ? `${novelBase}?stage=outline` : "/novels",
       icon: GitBranch,
     },
     {
