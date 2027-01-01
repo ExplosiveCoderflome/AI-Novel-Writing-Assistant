@@ -1,4 +1,4 @@
-import {demoDatabaseUrl, isDemoSandbox} from "../platform/deployment/demo/config";
+import {demoDatabaseUrl, isDemoSandbox} from "../platform/deployment/demo/env";
 
 export type DatabaseProvider = "postgresql" | "sqlite";
 

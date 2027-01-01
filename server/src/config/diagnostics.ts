@@ -10,7 +10,7 @@ import {
   type BuildGitMetadata,
   type DiagnosticRuntimeKind,
 } from "@ai-novel/shared/diagnostics";
-import { isDemoSandbox } from "../platform/deployment/demo/config";
+import { isDemoSandbox } from "../platform/deployment/demo/env";
 import { resolveAppDataRoot, resolveAppRuntimeMode, resolveWorkspaceRoot } from "../runtime/appPaths";
 
 export interface DiagnosticsConfig {
