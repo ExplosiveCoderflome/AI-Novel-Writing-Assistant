@@ -1,0 +1,24 @@
+{
+  "zh": [
+    "新增作品级「正文提示词模式」开关，支持在「强提示词模式（标准扶手）」与「自由创作模式（轻约束）」之间按书切换，去除默认商业套路与微观标点束缚的同时继续严守事实、人物与作者红线。",
+    "优化跨章单向时间线、人物位置与道具状态延续，减少重复表态与配角注水，并在正文批次开始前自动留存阶段快照便于对照与回滚。",
+    "在线演示升级为免 Key 可编辑展示沙盒并预制完整示例小说；热门题材雷达后台分析默认连续 8 分钟无输出才中断、单次最长等待 15 分钟。",
+    "修复导演 V2 执行合同卡停、结构化输出截断自动降级重试与路由指引、单章推荐额度偏小、修文复检独立重试额度与步骤 Token 遥测恒为 0 等问题。",
+    "修复伏笔账本窗口兑现/阶段揭示指令、必触碰与可延后互斥、禁止揭露边界、已兑现终态守卫、精修诊断评审路由与缓存复用、以及写作任务统一沿用发起时所选模型。",
+    "修复内置 Kimi（Moonshot 官方地址）404 协议错配并更新为当前在服的 Kimi K3 默认模型，同步修复短篇导出正文、导出只读边界、书架统计、畸形 JSON 提示、断网弹窗去重、书名与搜索长度校验及漫画导出路径安全校验。",
+    "感谢 @changanchang 提交并合入 PR #769（写作任务沿用发起时所选模型）与 #771（CLI/MCP 与可视化工作台待办），以及 PR #770（经 #772 整合优化题材雷达超时兼容）。",
+    "感谢 @juhuakaipingagier 持续提供详尽实测复现与根因定位，推动修复 #742–#747、#749–#751、#753–#755、#757–#758 与 #760–#767 共 22 项核心缺陷。",
+    "感谢 @hanki526 反馈内置 Kimi 404 问题（#774）与默认章节字数入口建议（#773）。"
+  ],
+  "en": [
+    "Added a per-book prose prompt mode toggle between Strict Guardrails and Free Creation (light constraints), removing default commercial tropes and micro-punctuation restrictions while preserving established facts, character boundaries, and author red lines.",
+    "Improved cross-chapter one-way timeline, location, and prop continuity with anti-filler discipline, and added automatic pre-prose stage snapshots before chapter batch runs for safe rollback.",
+    "Upgraded the public online demo into a keyless editable sandbox preloaded with a complete sample novel, and raised Market Radar default stream idle timeout to 8 minutes (15 minutes max per request).",
+    "Fixed Director V2 legacy execution-contract pause loops, structured-output truncation retry and routing guidance, undersized chapter budget recommendations, independent candidate review retry budgets, and zeroed step token telemetry.",
+    "Fixed payoff ledger window directives, required vs. deferrable obligation mutual exclusion, forbidden reveal handling, terminal paid-off guards, cached revision diagnosis on the review route, and request-scoped writing model inheritance across tasks.",
+    "Fixed built-in Kimi 404 protocol mismatches with active Kimi K3 defaults and specific diagnostics, plus fixes for short-story export prose, read-only exports, bookshelf counts, malformed JSON errors, duplicate offline toasts, title/search limits, and comic export path safety.",
+    "Thanks to @changanchang for merged PRs #769 (request-scoped writing model inheritance) and #771 (CLI/MCP and visual workbench roadmap), plus PR #770 (absorbed via #772 for Market Radar timeout compatibility).",
+    "Thanks to @juhuakaipingagier for detailed reproductions and root-cause analyses driving 22 core fixes across #742–#747, #749–#751, #753–#755, #757–#758, and #760–#767.",
+    "Thanks to @hanki526 for reporting the built-in Kimi 404 connectivity issue (#774) and sharing default chapter length discoverability feedback (#773)."
+  ]
+}
