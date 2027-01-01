@@ -6,6 +6,7 @@ import {
   dedupeRiskSignals,
   mapPayoffLedgerRow,
   mergePreservedBookContractSourceRefs,
+  preserveTerminalPaidOffStatus,
   resolveEffectivePayoffWindow,
   resolvePayoffLedgerSyncLedgerKey,
   sanitizePayoffLedgerSyncItem,
@@ -49,21 +50,27 @@ export const writePayoff: ConsumerWriter = async ({ tx, context, output, previou
       bookContractPayoffs,
       previous: existing,
     });
-    const item = applyDeterministicOverdueStatus(
-      sanitizePayoffLedgerSyncItem({
-        ...rawItem,
-        targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
-        targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
-      }),
-      order,
+    const item = preserveTerminalPaidOffStatus(
+      applyDeterministicOverdueStatus(
+        sanitizePayoffLedgerSyncItem({
+          ...rawItem,
+          targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+          targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+        }),
+        order,
+      ),
+      existing,
     );
+    const preservedPayoffChapterId = existing?.currentStatus === "paid_off" && existing.payoffChapterId
+      ? existing.payoffChapterId
+      : reference(item.payoffChapterId ?? item.payoffChapterOrder, item.currentStatus === "paid_off" ? chapterId : null) ?? existing?.payoffChapterId ?? null;
     const data = { title: item.title, summary: item.summary, scopeType: item.scopeType, currentStatus: item.currentStatus,
       targetStartChapterOrder: item.targetStartChapterOrder ?? null, targetEndChapterOrder: item.targetEndChapterOrder ?? null,
       firstSeenChapterOrder: existing?.firstSeenChapterOrder ?? item.firstSeenChapterOrder ?? order,
       lastTouchedChapterOrder: item.lastTouchedChapterOrder ?? order, lastTouchedChapterId,
       setupChapterId: reference(item.setupChapterId ?? item.setupChapterOrder ?? item.firstSeenChapterOrder,
         item.currentStatus === "setup" || item.currentStatus === "hinted" ? chapterId : null) ?? existing?.setupChapterId ?? null,
-      payoffChapterId: reference(item.payoffChapterId ?? item.payoffChapterOrder, item.currentStatus === "paid_off" ? chapterId : null) ?? existing?.payoffChapterId ?? null,
+      payoffChapterId: preservedPayoffChapterId,
       lastSnapshotId: snapshotId ?? existing?.lastSnapshotId ?? null,
       sourceRefsJson: JSON.stringify(sourceRefs),
       evidenceJson: JSON.stringify(item.evidence.length ? item.evidence.map(ref => ({ ...ref, chapterId: ref.chapterId ?? chapterId, chapterOrder: ref.chapterOrder ?? order }))
@@ -100,14 +107,17 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
           bookContractPayoffs,
           previous: previousItem,
         });
-        const item = applyDeterministicOverdueStatus(
-          sanitizePayoffLedgerSyncItem({
-            ...raw,
-            sourceRefs: mergedSourceRefs,
-            targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
-            targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
-          }),
-          order,
+        const item = preserveTerminalPaidOffStatus(
+          applyDeterministicOverdueStatus(
+            sanitizePayoffLedgerSyncItem({
+              ...raw,
+              sourceRefs: mergedSourceRefs,
+              targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+              targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+            }),
+            order,
+          ),
+          previousItem,
         );
         resolved.set(ledgerKey, { ...item, ledgerKey });
       }
@@ -117,11 +127,14 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
       for (const item of resolved.values()) {
         const previous = existing.find(row => row.ledgerKey === item.ledgerKey);
         const refs = normalizePayoffLedgerPromptChapterRefs({ item, previous, lookup, currentChapterOrder: order, sourceChapterId: chapterId });
+        const payoffChapterId = previous?.currentStatus === "paid_off" && previous.payoffChapterId
+          ? previous.payoffChapterId
+          : refs.payoffChapterId;
         const data = { title: item.title, summary: item.summary, scopeType: item.scopeType, currentStatus: item.currentStatus,
           targetStartChapterOrder: item.targetStartChapterOrder ?? null, targetEndChapterOrder: item.targetEndChapterOrder ?? null,
           firstSeenChapterOrder: item.firstSeenChapterOrder ?? previous?.firstSeenChapterOrder ?? null,
           lastTouchedChapterOrder: item.lastTouchedChapterOrder ?? previous?.lastTouchedChapterOrder ?? null,
-          lastTouchedChapterId: refs.lastTouchedChapterId, setupChapterId: refs.setupChapterId, payoffChapterId: refs.payoffChapterId,
+          lastTouchedChapterId: refs.lastTouchedChapterId, setupChapterId: refs.setupChapterId, payoffChapterId,
           lastSnapshotId: snapshotId ?? previous?.lastSnapshotId ?? null, sourceRefsJson: JSON.stringify(refs.sourceRefs), evidenceJson: JSON.stringify(refs.evidence),
           riskSignalsJson: JSON.stringify(clearStaleRiskSignal(dedupeRiskSignals(item.riskSignals))), statusReason: item.statusReason?.trim() || null, confidence: item.confidence ?? null };
         await tx.payoffLedgerItem.upsert({ where: { novelId_ledgerKey: { novelId, ledgerKey: item.ledgerKey } }, create: { novelId, ledgerKey: item.ledgerKey, ...data }, update: data });

@@ -7,6 +7,7 @@ import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecution
 import {
   DEFAULT_MODEL_OUTPUT_TOKENS,
   isLikelyAnthropicBaseUrl,
+  isOpenAiOnlyOfficialBaseUrl,
   type LLMProvider,
   type ProviderAuthMode,
   type ProviderRequestProtocol,
@@ -470,7 +471,7 @@ export async function resolveLLMClientOptions(
   ) {
     providerDefaultProtocol = "anthropic";
   }
-  const requestProtocol: ProviderRequestProtocol =
+  const requestedProtocol: ProviderRequestProtocol =
     options.requestProtocol === "anthropic"
       ? "anthropic"
       : options.requestProtocol === "openai_responses"
@@ -478,6 +479,10 @@ export async function resolveLLMClientOptions(
         : options.requestProtocol === "openai_compatible"
           ? "openai_compatible"
           : providerDefaultProtocol;
+  const requestProtocol: ProviderRequestProtocol =
+    requestedProtocol === "anthropic" && isOpenAiOnlyOfficialBaseUrl(resolvedProvider, baseURL)
+      ? "openai_compatible"
+      : requestedProtocol;
 
   const capability = await loadCapability(
     { provider: capabilityProvider, model, baseURL: capabilityBaseURL, requestProtocol },

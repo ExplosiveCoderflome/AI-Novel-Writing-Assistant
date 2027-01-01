@@ -309,6 +309,41 @@ export function sanitizePayoffLedgerSyncItem<T extends PayoffLedgerSyncCandidate
   };
 }
 
+export function preserveTerminalPaidOffStatus<
+  T extends Pick<
+    PayoffLedgerSyncCandidate,
+    "currentStatus" | "targetStartChapterOrder" | "targetEndChapterOrder" | "statusReason" | "riskSignals"
+  >,
+>(
+  item: T,
+  previous?: {
+    currentStatus?: string | null;
+    targetStartChapterOrder?: number | null;
+    targetEndChapterOrder?: number | null;
+    statusReason?: string | null;
+  } | null,
+): T {
+  if (previous?.currentStatus !== "paid_off" || item.currentStatus === "paid_off") {
+    return item;
+  }
+  const guardReason = "该伏笔已兑现（paid_off），已阻止后续章节将其回退为未兑现状态。";
+  return {
+    ...item,
+    currentStatus: "paid_off",
+    targetStartChapterOrder: previous.targetStartChapterOrder ?? item.targetStartChapterOrder ?? null,
+    targetEndChapterOrder: previous.targetEndChapterOrder ?? item.targetEndChapterOrder ?? null,
+    statusReason: previous.statusReason?.trim() || item.statusReason?.trim() || guardReason,
+    riskSignals: dedupeRiskSignals([
+      ...item.riskSignals,
+      {
+        code: "paid_off_regression_blocked",
+        severity: "low",
+        summary: guardReason,
+      },
+    ]),
+  };
+}
+
 export function applyDeterministicOverdueStatus<
   T extends Pick<PayoffLedgerSyncCandidate, "currentStatus" | "targetEndChapterOrder" | "statusReason">,
 >(

@@ -442,10 +442,37 @@ function buildChapterExecutionObligationContract(input: {
   characterBehaviorGuides: ChapterWriteContext["characterBehaviorGuides"];
   ledgerPendingItems: ChapterWriteContext["ledgerPendingItems"];
 }): ChapterWriteContext["obligationContract"] {
+  const activeDirectiveKeys = new Set<string>();
+  const activeDirectiveTitles = new Set<string>();
+  for (const directive of input.payoffDirectives) {
+    const key = directive.ledgerKey?.trim().toLowerCase();
+    if (key) activeDirectiveKeys.add(key);
+    const title = directive.title?.trim().toLowerCase();
+    if (title) activeDirectiveTitles.add(title);
+  }
+  const requiredPayoffDirectives = input.payoffDirectives.filter((item) => item.operation !== "forbid");
+  const forbiddenDirectiveItems = input.payoffDirectives
+    .filter((item) => item.operation === "forbid")
+    .map((item) => {
+      const reveal = item.forbiddenReveal?.trim();
+      const title = item.title.trim();
+      if (reveal && title && reveal !== title) {
+        return `${title}（禁止提前揭露：${reveal}）`;
+      }
+      return reveal || title;
+    });
+  const deferrablePendingItems = input.ledgerPendingItems.filter((item) => {
+    const key = item.ledgerKey?.trim().toLowerCase();
+    if (key && activeDirectiveKeys.has(key)) return false;
+    const title = item.title?.trim().toLowerCase();
+    if (title && activeDirectiveTitles.has(title)) return false;
+    return true;
+  });
+
   return {
     mustHitNow: uniqueStrings(input.chapterMission.mustAdvance),
     mustPreserve: uniqueStrings(input.chapterMission.mustPreserve),
-    requiredPayoffTouches: uniqueStrings(input.payoffDirectives.map((item) => (
+    requiredPayoffTouches: uniqueStrings(requiredPayoffDirectives.map((item) => (
       `${item.operation}: ${item.title}`
     ))),
     requiredCharacterAppearances: uniqueStrings(input.characterBehaviorGuides
@@ -463,9 +490,10 @@ function buildChapterExecutionObligationContract(input: {
       ...(input.chapterStateGoal?.targetRelationships ?? []),
       ...(input.chapterStateGoal?.targetConflicts ?? []),
     ]),
-    canDefer: uniqueStrings(input.ledgerPendingItems.map((item) => item.title)),
+    canDefer: uniqueStrings(deferrablePendingItems.map((item) => item.title)),
     forbiddenCrossings: uniqueStrings([
       ...input.protectedSecrets,
+      ...forbiddenDirectiveItems,
       ...(input.chapterBoundary?.doNotCross ?? []),
       ...(input.chapterBoundary?.protectedReveals ?? []),
     ]),

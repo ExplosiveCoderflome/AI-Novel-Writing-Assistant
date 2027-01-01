@@ -412,16 +412,29 @@ test("revising a written outline preserves its prose and supports review with th
   const {plannerService} = require("../../dist/services/planner/PlannerService");
   const novelId = "chapter-stale";
   await prisma.novel.create({ data: { id: novelId, title: "渡口", directorVersion: "v2" } });
+  const validSceneCards = JSON.stringify({
+    targetWordCount: 2500,
+    lengthBudget: { targetWordCount: 2500, softMinWordCount: 2125, softMaxWordCount: 2875, hardMaxWordCount: 3125 },
+    scenes: [
+      { key: "s1", title: "启程", purpose: "抵达渡口", mustAdvance: ["到达渡口"], mustPreserve: ["线索未泄"], entryState: "准备出发", exitState: "到达渡口", forbiddenExpansion: [], targetWordCount: 800 },
+      { key: "s2", title: "遇阻", purpose: "面对盘查", mustAdvance: ["应付盘查"], mustPreserve: ["身份隐蔽"], entryState: "到达渡口", exitState: "顺利登船", forbiddenExpansion: [], targetWordCount: 900 },
+      { key: "s3", title: "开船", purpose: "渡江留钩", mustAdvance: ["离开码头"], mustPreserve: ["压力延续"], entryState: "顺利登船", exitState: "船离码头", forbiddenExpansion: [], targetWordCount: 800 },
+    ],
+  });
   const plans = [1, 2].map(chapterOrder => ({
     id: `plan-${chapterOrder}`, chapterId: `chapter-${chapterOrder}`, volumeId: "volume", chapterOrder,
-    title: `第${chapterOrder}章`, summary: "走到渡口", purpose: "乘船", taskSheet: "原任务",
-    sceneCards: "原场景", targetWordCount: 2500, payoffRefs: [],
+    title: `第${chapterOrder}章`, summary: "走到渡口", purpose: "乘船",
+    exclusiveEvent: `第${chapterOrder}章渡口突围`, endingState: "登船离岸",
+    nextChapterEntryState: "江面起雾", conflictLevel: 65, revealLevel: 40,
+    mustAvoid: "不得提前暴露幕后人", taskSheet: "原任务",
+    sceneCards: validSceneCards, targetWordCount: 2500, payoffRefs: [],
   }));
   for (const item of plans) {
     await prisma.chapter.create({ data: {
       id: item.chapterId, novelId, order: item.chapterOrder, title: item.title,
       content: item.chapterOrder === 1 ? "第一章作者已保存的正文" : "", taskSheet: item.taskSheet, sceneCards: item.sceneCards,
-      targetWordCount: item.targetWordCount,
+      targetWordCount: item.targetWordCount, conflictLevel: item.conflictLevel,
+      revealLevel: item.revealLevel, mustAvoid: item.mustAvoid,
     } });
   }
   const workspace = buildVolumeWorkspaceDocument({ novelId, activeVersionId: "version", source: "volume",
@@ -471,7 +484,7 @@ test("revising a written outline preserves its prose and supports review with th
   assert.equal((await readPageContractSync(prisma, novelId, "chapter-2")).status, "stale");
   const second = await prisma.chapter.findUniqueOrThrow({ where: { id: "chapter-2" } });
   assert.equal(second.taskSheet, "原任务");
-  assert.equal(second.sceneCards, "原场景");
+  assert.equal(second.sceneCards, validSceneCards);
   assert(!(await readExistingAssets(nextRun)).some(asset => ["chapter_task_sheet", "chapter_execution_contract"].includes(asset.type)));
 });
 

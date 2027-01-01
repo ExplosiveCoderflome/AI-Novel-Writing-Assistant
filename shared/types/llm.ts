@@ -48,6 +48,31 @@ export function isLikelyAnthropicBaseUrl(baseURL?: string | null): boolean {
   }
 }
 
+/**
+ * Returns true for official endpoints that strictly expose OpenAI-compatible APIs
+ * (such as Moonshot's `api.moonshot.cn/v1` / `api.moonshot.ai/v1`) and do not serve
+ * Anthropic's `/v1/messages`. Explicit `/anthropic` paths and custom third-party
+ * gateways remain unaffected.
+ */
+export function isOpenAiOnlyOfficialBaseUrl(
+  provider?: string | null,
+  baseURL?: string | null,
+): boolean {
+  const trimmed = baseURL?.trim();
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (/(?:^|\.)api\.moonshot\.(?:cn|ai)$/i.test(parsed.hostname)) {
+        return !isLikelyAnthropicBaseUrl(trimmed);
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  return provider === "kimi";
+}
+
 export interface ModelConfig {
   provider: LLMProvider;
   model: string;

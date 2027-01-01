@@ -1,5 +1,6 @@
 import {
   isLikelyAnthropicBaseUrl,
+  isOpenAiOnlyOfficialBaseUrl,
   PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
   type LLMProvider,
@@ -8,12 +9,13 @@ import {
 } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { isPrismaMissingTableError } from "../../db/prismaErrors";
-import { getProviderEnvBaseUrl, isBuiltInProvider } from "../../llm/providers";
+import { getProviderEnvBaseUrl, isBuiltInProvider, PROVIDERS } from "../../llm/providers";
 
 const PROVIDER_PROTOCOL_PREFIX = "provider.requestProtocol.";
 const PROVIDER_REASONING_EFFORT_PREFIX = "provider.reasoningEffort.";
 const ROUTE_REASONING_EFFORT_PREFIX = "modelRoute.reasoningEffort.";
 const LEGACY_ANTHROPIC_URL_MIGRATION_KEY = "migration.providerProtocol.anthropicUrlV1";
+const OPENAI_ONLY_OFFICIAL_MIGRATION_KEY = "migration.providerProtocol.openAiOnlyOfficialV1";
 
 type ProviderProtocolChangeListener = (provider: LLMProvider) => void;
 const providerProtocolChangeListeners = new Set<ProviderProtocolChangeListener>();
@@ -52,9 +54,13 @@ export function resolveEffectiveProviderProtocol(
   savedValue: unknown,
   baseURL?: string | null,
 ): ProviderRequestProtocol {
-  return savedValue == null
+  const effective = savedValue == null
     ? resolveDefaultProviderProtocol(provider, baseURL)
     : normalizeProviderRequestProtocol(savedValue);
+  if (effective === "anthropic" && isOpenAiOnlyOfficialBaseUrl(provider, baseURL)) {
+    return "openai_compatible";
+  }
+  return effective;
 }
 
 export function normalizeOptionalReasoningEffortSetting(value: unknown): ReasoningEffort | null {
@@ -193,6 +199,81 @@ export async function reconcileLegacyAnthropicProviderProtocols(): Promise<{
     await prisma.appSetting.upsert({
       where: { key: LEGACY_ANTHROPIC_URL_MIGRATION_KEY },
       create: { key: LEGACY_ANTHROPIC_URL_MIGRATION_KEY, value: "done" },
+      update: { value: "done" },
+    });
+
+    return { migratedProviders, migratedRoutes, skipped: false };
+  } catch (error) {
+    if (isPrismaMissingTableError(error)) {
+      return { migratedProviders: [], migratedRoutes: [], skipped: true };
+    }
+    throw error;
+  }
+}
+
+export async function reconcileUnsupportedAnthropicProviderProtocols(): Promise<{
+  migratedProviders: string[];
+  migratedRoutes: string[];
+  skipped: boolean;
+}> {
+  try {
+    const marker = await prisma.appSetting.findUnique({
+      where: { key: OPENAI_ONLY_OFFICIAL_MIGRATION_KEY },
+      select: { value: true },
+    });
+    if (marker?.value === "done") {
+      return { migratedProviders: [], migratedRoutes: [], skipped: true };
+    }
+
+    const [apiKeys, savedProtocols, routes] = await Promise.all([
+      prisma.aPIKey.findMany({ select: { provider: true, baseURL: true } }),
+      listProviderRequestProtocols(),
+      prisma.modelRouteConfig.findMany({
+        select: { taskType: true, provider: true, requestProtocol: true },
+      }),
+    ]);
+
+    const baseUrlByProvider = new Map<string, string | undefined>();
+    for (const record of apiKeys) {
+      const effectiveBaseURL = record.baseURL?.trim()
+        || (isBuiltInProvider(record.provider)
+          ? (getProviderEnvBaseUrl(record.provider) ?? PROVIDERS[record.provider].baseURL)
+          : undefined);
+      baseUrlByProvider.set(record.provider, effectiveBaseURL);
+    }
+
+    const isOpenAiOnlyProvider = (provider: string): boolean => {
+      const baseURL = baseUrlByProvider.has(provider)
+        ? baseUrlByProvider.get(provider)
+        : (isBuiltInProvider(provider) ? (getProviderEnvBaseUrl(provider) ?? PROVIDERS[provider].baseURL) : undefined);
+      return isOpenAiOnlyOfficialBaseUrl(provider, baseURL);
+    };
+
+    const migratedProviders: string[] = [];
+    for (const [provider, protocol] of savedProtocols.entries()) {
+      if (protocol === "anthropic" && isOpenAiOnlyProvider(provider)) {
+        await saveProviderRequestProtocol(provider as LLMProvider, "openai_compatible");
+        migratedProviders.push(provider);
+      }
+    }
+
+    const migratedRoutes: string[] = [];
+    for (const route of routes) {
+      const normalizedProvider = route.provider.trim() || "deepseek";
+      if (route.requestProtocol === "anthropic" && isOpenAiOnlyProvider(normalizedProvider)) {
+        await prisma.modelRouteConfig.update({
+          where: { taskType: route.taskType },
+          data: {
+            requestProtocol: "openai_compatible",
+          },
+        });
+        migratedRoutes.push(route.taskType);
+      }
+    }
+
+    await prisma.appSetting.upsert({
+      where: { key: OPENAI_ONLY_OFFICIAL_MIGRATION_KEY },
+      create: { key: OPENAI_ONLY_OFFICIAL_MIGRATION_KEY, value: "done" },
       update: { value: "done" },
     });
 

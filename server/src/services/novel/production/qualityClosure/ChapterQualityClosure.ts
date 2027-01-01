@@ -138,18 +138,24 @@ export async function applyChapterQualityClosure(input: {
 
   const retries = chapterResult.reviewRetries;
   if (retries?.exhausted && !chapterResult.pass && replanRecommendation?.scope !== "global_book") {
-    const detail = `第${chapter.order}章检查重试已用 ${retries.used}/${retries.maxRetries} 次，正文已保留，${retries.onExhausted === "pause_for_manual" ? "等待确认后继续" : "检查未完成，继续后续章节"}。`;
+    const scopeSummary = retries.usedByScope && retries.usedByScope.initial > 0 && retries.usedByScope.candidate > 0
+      ? `初审 ${retries.usedByScope.initial}/${retries.maxRetries} 次、复检 ${retries.usedByScope.candidate}/${retries.maxRetries} 次`
+      : `${retries.usedByScope ? Math.max(retries.usedByScope.initial, retries.usedByScope.candidate) : retries.used}/${retries.maxRetries} 次`;
+    const effectiveAttempt = retries.usedByScope
+      ? Math.max(retries.usedByScope.initial, retries.usedByScope.candidate)
+      : retries.used;
+    const detail = `第${chapter.order}章检查重试已用 ${scopeSummary}，正文已保留，${retries.onExhausted === "pause_for_manual" ? "等待确认后继续" : "检查未完成，继续后续章节"}。`;
     if (!input.qualityAlertDetails.includes(detail)) input.qualityAlertDetails.push(detail);
     const policy = { ...(input.governance?.policy ?? { maxAutomaticRetries: 0, issueActions: {} }),
       issueActions: { ...input.governance?.policy.issueActions, "quality.loop_exhausted": retries.onExhausted } };
     if (input.governance) {
       await reportPipelineIssue({ governance: { ...input.governance, policy }, workflowTaskId: input.workflowTaskId,
         novelId: input.novelId, jobId: input.jobId, issueCode: "quality.loop_exhausted", stage: "chapter_review_retry_exhausted",
-        summary: detail, chapterId: chapter.id, chapterOrder: chapter.order, attempt: retries.used, hasUsableOutput: true,
+        summary: detail, chapterId: chapter.id, chapterOrder: chapter.order, attempt: effectiveAttempt, hasUsableOutput: true,
         applyAction: applyDecision });
     } else {
       await applyDecision(resolveDirectorIssueDecision({ policy, occurrence: { issueCode: "quality.loop_exhausted",
-        attempt: retries.used, maxAttempts: retries.maxRetries, hasUsableOutput: true } }));
+        attempt: effectiveAttempt, maxAttempts: retries.maxRetries, hasUsableOutput: true } }));
     }
     await input.beforeFuturePlanning?.();
     return { shouldStopAfterCurrentChapter, stopAction };

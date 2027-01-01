@@ -79,7 +79,10 @@ import {
   hasSystemResourceBootstrapChanges,
 } from "./services/bootstrap/SystemResourceBootstrapService";
 import { initializeRagSettingsCompatibility } from "./services/settings/RagCompatibilityBootstrapService";
-import { reconcileLegacyAnthropicProviderProtocols } from "./services/settings/ProviderProtocolSettingsService";
+import {
+  reconcileLegacyAnthropicProviderProtocols,
+  reconcileUnsupportedAnthropicProviderProtocols,
+} from "./services/settings/ProviderProtocolSettingsService";
 import { migrateLegacyCapabilityProtocolKeys } from "./llm/compatibility/probing";
 import onboardingRoutes from "./modules/setup/onboarding/http/onboardingRoutes";
 import { qualityDebtSettingsService } from "./services/settings/QualityDebtSettingsService";
@@ -554,6 +557,13 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
       || anthropicProtocolMigration.migratedRoutes.length > 0
     ) {
       console.info("[server] migrated legacy Anthropic-compatible provider protocols.", anthropicProtocolMigration);
+    }
+    const openAiOnlyProtocolMigration = await reconcileUnsupportedAnthropicProviderProtocols();
+    if (
+      openAiOnlyProtocolMigration.migratedProviders.length > 0
+      || openAiOnlyProtocolMigration.migratedRoutes.length > 0
+    ) {
+      console.info("[server] corrected unsupported Anthropic protocol on OpenAI-only providers.", openAiOnlyProtocolMigration);
     }
     const capabilityKeyMigration = await migrateLegacyCapabilityProtocolKeys();
     if (capabilityKeyMigration.migratedKeys.length > 0) {

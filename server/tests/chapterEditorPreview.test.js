@@ -60,11 +60,76 @@ test('workspace diagnosis retains AI repair goals, approach and protected inform
 test('registered diagnosis accepts no actionable issues and legacy cards without new repair fields',()=>{
   const asset=getRegisteredPromptAsset('novel.chapter_editor.workspace_diagnosis','v2');
   assert.ok(asset);
+  assert.equal(asset.taskType, 'review', 'workspace diagnosis should route to review instead of writer (#761)');
   assert.deepEqual(asset.outputSchema.parse({cards:[]}),{cards:[]});
   assert.doesNotThrow(()=>asset.outputSchema.parse({cards:[{
     title:'旧诊断',problemSummary:'节奏拖慢',whyItMatters:'推进迟缓',recommendedAction:'compress',
     recommendedScope:'selection',severity:'medium',
   }]}));
+});
+
+test('workspace diagnosis caches by content+context fingerprint, deduplicates concurrent calls, and honors forceRefresh (#761)', async (t) => {
+  const { prisma } = require("../dist/db/prisma.js");
+  const checkpointStore = new Map();
+  const originalFindUnique = prisma.chapterArtifactSyncCheckpoint.findUnique;
+  const originalUpsert = prisma.chapterArtifactSyncCheckpoint.upsert;
+  prisma.chapterArtifactSyncCheckpoint.findUnique = async ({ where }) => {
+    const key = JSON.stringify(where.novelId_chapterId_contentHash_artifactType_syncMode);
+    return checkpointStore.get(key) ?? null;
+  };
+  prisma.chapterArtifactSyncCheckpoint.upsert = async ({ where, create, update }) => {
+    const key = JSON.stringify(where.novelId_chapterId_contentHash_artifactType_syncMode);
+    const saved = { status: update.status ?? create.status, metadataJson: update.metadataJson ?? create.metadataJson };
+    checkpointStore.set(key, saved);
+    return saved;
+  };
+  t.after(() => {
+    prisma.chapterArtifactSyncCheckpoint.findUnique = originalFindUnique;
+    prisma.chapterArtifactSyncCheckpoint.upsert = originalUpsert;
+  });
+
+  let llmCalls = 0;
+  let capturedOptions = null;
+  const service = new ChapterEditorWorkspaceService({}, {}, async (input) => {
+    llmCalls += 1;
+    capturedOptions = input.options;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    return {
+      output: {
+        cards: [{
+          ...repairBrief,
+          recommendedAction: 'compress',
+          recommendedScope: 'selection',
+          paragraphStart: 1,
+          paragraphEnd: 1,
+          severity: 'medium',
+          sourceTags: ['节奏'],
+        }],
+      },
+    };
+  });
+  service.loadContext = async () => createWorkspaceContext();
+
+  // 1. Concurrent opens deduplicate into one single LLM call.
+  const [first, concurrent] = await Promise.all([
+    service.getWorkspace('novel-1', 'chapter-1'),
+    service.getWorkspace('novel-1', 'chapter-1'),
+  ]);
+  assert.equal(llmCalls, 1);
+  assert.equal(first.diagnosticCards.length, 1);
+  assert.equal(concurrent.diagnosticCards.length, 1);
+  assert.equal(capturedOptions.temperature, 0.2);
+  assert.equal(capturedOptions.timeoutMs, 45000);
+
+  // 2. Subsequent open on unchanged chapter hits persistent cache with 0 LLM calls.
+  const cached = await service.getWorkspace('novel-1', 'chapter-1');
+  assert.equal(llmCalls, 1);
+  assert.equal(cached.diagnosticCards[0].repairGoal, repairBrief.repairGoal);
+  assert.match(cached.refreshReason, /已复用/);
+
+  // 3. Explicit forceRefresh bypasses cache and invokes LLM once more.
+  await service.getWorkspace('novel-1', 'chapter-1', { forceRefresh: true });
+  assert.equal(llmCalls, 2);
 });
 
 function createWorkspaceContext() {

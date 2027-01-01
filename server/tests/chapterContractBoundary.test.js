@@ -79,3 +79,58 @@ test("chapter payoff directives forbid protected reveals instead of advancing th
   assert.equal(directives[0].operation, "forbid");
   assert.equal(directives[0].forbiddenReveal, "收件人其实是主角自己");
 });
+
+test("chapter payoff directives emit partial_reveal before window, payoff inside window, filter far-future pending_payoff, and dedupe buckets", () => {
+  const sharedItem = createPayoff({
+    ledgerKey: "window-payoff",
+    title: "核心真相兑现",
+    currentStatus: "pending_payoff",
+    targetStartChapterOrder: 300,
+    targetEndChapterOrder: 302,
+  });
+
+  const makeSnapshotAt = (chapterOrder) => ({
+    narrative: {
+      currentChapterOrder: chapterOrder,
+      overduePayoffs: [],
+      urgentPayoffs: [sharedItem],
+      pendingPayoffs: [sharedItem],
+    },
+  });
+
+  // ch 298: far before targetStart - 1 (299), should be filtered out
+  assert.deepEqual(buildChapterPayoffDirectives(makeSnapshotAt(298), []), []);
+
+  // ch 299: one chapter before window start -> partial_reveal, deduplicated across buckets
+  const ch299 = buildChapterPayoffDirectives(makeSnapshotAt(299), []);
+  assert.equal(ch299.length, 1);
+  assert.equal(ch299[0].operation, "partial_reveal");
+
+  // ch 300..302: inside payoff window -> payoff
+  for (const order of [300, 301, 302]) {
+    const directives = buildChapterPayoffDirectives(makeSnapshotAt(order), []);
+    assert.equal(directives.length, 1);
+    assert.equal(directives[0].operation, "payoff");
+  }
+
+  // targetEndChapterOrder-only far-future pending_payoff should be filtered until targetEnd - 1
+  const endOnlyItem = createPayoff({
+    ledgerKey: "end-only-payoff",
+    title: "远期仅填截止章伏笔",
+    currentStatus: "pending_payoff",
+    targetStartChapterOrder: null,
+    targetEndChapterOrder: 30,
+  });
+  const endOnlyAt = (chapterOrder) => buildChapterPayoffDirectives({
+    narrative: {
+      currentChapterOrder: chapterOrder,
+      overduePayoffs: [],
+      urgentPayoffs: [],
+      pendingPayoffs: [endOnlyItem],
+    },
+  }, []);
+  assert.deepEqual(endOnlyAt(3), []);
+  assert.deepEqual(endOnlyAt(28), []);
+  assert.equal(endOnlyAt(29)[0]?.operation, "partial_reveal");
+  assert.equal(endOnlyAt(30)[0]?.operation, "payoff");
+});
