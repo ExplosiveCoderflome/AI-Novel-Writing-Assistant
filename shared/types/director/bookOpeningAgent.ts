@@ -50,7 +50,7 @@ export const BOOK_OPENING_TRIAL_LIMITS = {
   scenePrompt: 400,
   toneNote: 200,
   sceneTitle: 120,
-  prose: 3600,
+  prose: 6000,
   voiceSummary: 400,
   pacingSummary: 300,
   directionNote: 600,

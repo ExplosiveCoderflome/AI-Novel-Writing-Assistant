@@ -65,6 +65,20 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   const formRef = useRef(form);
   formRef.current = form;
   const previewRequestToken = useRef(0);
+  const providerTestTokenRef = useRef<Record<string, number>>({});
+
+  const clearProviderTestResult = (provider: LLMProvider) => {
+    providerTestTokenRef.current[provider] = (providerTestTokenRef.current[provider] ?? 0) + 1;
+    setProviderTestResults((prev) => {
+      if (!(provider in prev) || prev[provider] === null) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [provider]: null,
+      };
+    });
+  };
 
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
@@ -170,10 +184,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       }),
     onSuccess: async (response, variables) => {
       resetDialogState();
-      setProviderTestResults((prev) => ({
-        ...prev,
-        [variables.provider]: null,
-      }));
+      clearProviderTestResult(variables.provider);
       setActionResult(feedbackFromResponse(response, modelMessage("saved")));
       setRefreshWarning(Boolean(response.warnings?.length));
       await invalidateProviderQueries();
@@ -247,8 +258,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   const deleteCustomProviderMutation = useMutation({
     mutationFn: (provider: LLMProvider) => deleteCustomProvider(provider),
-    onSuccess: async (response) => {
+    onSuccess: async (response, provider) => {
       resetDialogState();
+      clearProviderTestResult(provider);
       setActionResult(feedbackFromResponse(response, modelMessage("deleted")));
       await invalidateProviderQueries();
     },
@@ -265,6 +277,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       return saveAPIKeySetting(provider.provider, { isActive: false });
     },
     onSuccess: async (response, provider) => {
+      clearProviderTestResult(provider.provider);
       setActionResult(feedbackFromResponse(response, modelMessage(provider.kind === "builtin" ? "removed" : "deleted")));
       await invalidateProviderQueries();
     },
@@ -298,10 +311,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       saveAPIKeySetting(payload.provider, { requestProtocol: payload.requestProtocol }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
-      setProviderTestResults((prev) => ({
-        ...prev,
-        [variables.provider]: null,
-      }));
+      clearProviderTestResult(variables.provider);
       const switchedMessageKey = variables.requestProtocol === "anthropic"
         ? "protocolSwitchedAnthropic"
         : variables.requestProtocol === "openai_responses"
@@ -331,6 +341,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
+      if (variables.reasoningEnabled !== undefined || variables.reasoningEffort !== undefined) {
+        clearProviderTestResult(variables.provider);
+      }
       setActionResult({ ...variables.message, params: { ...variables.message.params, provider: providerName } });
       await invalidateProviderQueries();
     },
@@ -471,6 +484,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const handleProviderCardTest = (provider: APIKeyStatus) => {
+    const requestToken = (providerTestTokenRef.current[provider.provider] ?? 0) + 1;
+    providerTestTokenRef.current[provider.provider] = requestToken;
     setProviderTestResults((prev) => ({
       ...prev,
       [provider.provider]: null,
@@ -489,12 +504,14 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       },
       {
         onSuccess: (response) => {
+          if (providerTestTokenRef.current[provider.provider] !== requestToken) return;
           setProviderTestResults((prev) => ({
             ...prev,
             [provider.provider]: { response },
           }));
         },
         onError: (error) => {
+          if (providerTestTokenRef.current[provider.provider] !== requestToken) return;
           setProviderTestResults((prev) => ({
             ...prev,
             [provider.provider]: { error },

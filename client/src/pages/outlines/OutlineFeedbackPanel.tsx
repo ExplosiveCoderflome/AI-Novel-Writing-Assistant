@@ -12,7 +12,10 @@ import {
   retryOutlineFeedbackRun,
   updateOutlineFeedbackSettings,
 } from "@/api/outlines";
+import { getAPIKeySettings } from "@/api/settings";
+import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { featureFlags } from "@/config/featureFlags";
 import { useIsMobileViewport } from "@/components/layout/mobile/useIsMobileViewport";
 import { createOutlineId } from "./outlineNodes";
@@ -74,6 +77,49 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
       return runs.some((run) => run.status === "pending" || run.status === "running") ? 3000 : false;
     },
   });
+  const apiKeysQuery = useQuery({
+    queryKey: queryKeys.settings.apiKeys,
+    queryFn: getAPIKeySettings,
+    staleTime: 5 * 60_000,
+  });
+
+  const providerConfigs = useMemo(() => apiKeysQuery.data?.data ?? [], [apiKeysQuery.data?.data]);
+  const selectableProviders = useMemo(() => {
+    const active = providerConfigs.filter((item) => item.isConfigured || item.provider === settingsDraft.provider);
+    return active.length > 0 ? active : providerConfigs;
+  }, [providerConfigs, settingsDraft.provider]);
+  const selectedProviderConfig = useMemo(
+    () => providerConfigs.find((item) => item.provider === settingsDraft.provider),
+    [providerConfigs, settingsDraft.provider],
+  );
+  const providerOptions = useMemo(() => {
+    const items = [
+      { value: "", label: uiI18n.t("feedbackModelFollowDefault", { ns: "outlines" }) },
+      ...selectableProviders.map((item) => ({
+        value: item.provider,
+        label: item.displayName || item.name || item.provider,
+      })),
+    ];
+    if (settingsDraft.provider && !items.some((item) => item.value === settingsDraft.provider)) {
+      items.push({ value: settingsDraft.provider, label: settingsDraft.provider });
+    }
+    return items;
+  }, [selectableProviders, settingsDraft.provider]);
+  const modelOptions = useMemo(() => {
+    if (!settingsDraft.provider) return [];
+    const hidden = new Set(selectedProviderConfig?.hiddenModels ?? []);
+    const visible = (selectedProviderConfig?.models ?? []).filter((model) => !hidden.has(model) || model === settingsDraft.model);
+    if (selectedProviderConfig?.currentModel && !visible.includes(selectedProviderConfig.currentModel)) {
+      visible.unshift(selectedProviderConfig.currentModel);
+    }
+    if (settingsDraft.model && !visible.includes(settingsDraft.model)) {
+      visible.unshift(settingsDraft.model);
+    }
+    return [
+      { value: "", label: uiI18n.t("feedbackModelFollowDefault", { ns: "outlines" }) },
+      ...visible.map((model) => ({ value: model, label: model })),
+    ];
+  }, [selectedProviderConfig, settingsDraft.provider, settingsDraft.model]);
 
   useEffect(() => {
     if (statusQuery.data?.settings) setSettingsDraft(defaultSettings(statusQuery.data.settings));
@@ -88,7 +134,12 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
   };
 
   const saveSettings = useMutation({
-    mutationFn: () => updateOutlineFeedbackSettings(outlineId, settingsDraft),
+    mutationFn: () => updateOutlineFeedbackSettings(outlineId, {
+      mode: settingsDraft.mode,
+      everyN: settingsDraft.everyN,
+      ...(settingsDraft.provider?.trim() ? { provider: settingsDraft.provider.trim() } : {}),
+      ...(settingsDraft.provider?.trim() && settingsDraft.model?.trim() ? { model: settingsDraft.model.trim() } : {}),
+    }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["outline-feedback", outlineId] });
     },
@@ -170,6 +221,42 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
                     onChange={(event) => setSettingsDraft((current) => ({ ...current, everyN: Number(event.target.value) || 1 }))}
                   />
                 </label>
+              ) : null}
+              <div className="space-y-1 text-xs">
+                <span className="block text-muted-foreground">{uiI18n.t("feedbackAnalysisProvider", { ns: "outlines" })}</span>
+                <Select
+                  size="sm"
+                  className="min-w-[160px]"
+                  aria-label={uiI18n.t("feedbackAnalysisProvider", { ns: "outlines" })}
+                  value={settingsDraft.provider ?? ""}
+                  options={providerOptions}
+                  onValueChange={(nextProvider) => {
+                    const matched = providerConfigs.find((item) => item.provider === nextProvider);
+                    setSettingsDraft((current) => ({
+                      ...current,
+                      provider: nextProvider || undefined,
+                      model: nextProvider ? (matched?.currentModel || matched?.models?.[0] || undefined) : undefined,
+                    }));
+                  }}
+                />
+              </div>
+              {settingsDraft.provider ? (
+                <div className="space-y-1 text-xs">
+                  <span className="block text-muted-foreground">{uiI18n.t("feedbackAnalysisModel", { ns: "outlines" })}</span>
+                  <Select
+                    size="sm"
+                    className="min-w-[190px]"
+                    aria-label={uiI18n.t("feedbackAnalysisModel", { ns: "outlines" })}
+                    value={settingsDraft.model ?? ""}
+                    options={modelOptions}
+                    onValueChange={(nextModel) => {
+                      setSettingsDraft((current) => ({
+                        ...current,
+                        model: nextModel || undefined,
+                      }));
+                    }}
+                  />
+                </div>
               ) : null}
               <Button type="submit" size="sm" variant="outline" disabled={saveSettings.isPending}>
                 {saveSettings.isPending ? uiI18n.t("saving", {ns: "outlines"}) : uiI18n.t("saveSettings", {ns: "outlines"})}

@@ -190,4 +190,15 @@ export default {
     promptPlaceholder: "Describe it in plain words, e.g., Slow down this scene or let the protagonist make a costly mistake…",
     promptSubmit: "Send to AI Assistant",
   },
+  styleAndRules: {
+    heading: "Active Style Profiles & Anti-AI Rules",
+    styleProfilesLabel: "Bound style profiles",
+    styleProfilesEmpty: "None bound (default prose style)",
+    manageStyleCta: "Manage styles",
+    antiAiRulesLabel: "Effective anti-AI rules",
+    antiAiRulesCount: "{{total}} active ({{global}} global · {{style}} style-linked)",
+    antiAiRulesEmpty: "No anti-AI rules enabled",
+    antiAiRulesMore: "+{{count}} more",
+    manageAntiAiCta: "Manage rules",
+  },
 } as const;

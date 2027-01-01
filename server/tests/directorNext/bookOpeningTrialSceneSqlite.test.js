@@ -299,3 +299,25 @@ test("T14: launched sessions reject new trial generation and adoption with 409",
     (error) => error instanceof AppError && error.statusCode === 409,
   );
 });
+
+test("#595: English trial scene up to 720 words (~4800 chars) passes prose schema while exceeding 6000 chars fails", () => {
+  const englishProse4800 = `${"The harbor fog swallowed the iron lantern along the stone pier. ".repeat(76)}He paused.`;
+  assert.ok(englishProse4800.length > 3600 && englishProse4800.length <= 6000);
+  const parsed = bookOpeningTrialSceneOutputSchema.safeParse({
+    prose: englishProse4800,
+    sceneTitle: "Fog at the Stone Pier",
+    voiceSummary: "Close third-person limited with taut atmospheric detail.",
+    pacingSummary: "Slow-burn opening building toward the harbor confrontation.",
+    directionNote: "Keep restrained sensory pacing and avoid omniscient exposition.",
+  });
+  assert.equal(parsed.success, true);
+
+  const oversized = bookOpeningTrialSceneOutputSchema.safeParse({
+    prose: "a".repeat(6001),
+    sceneTitle: "Too Long",
+    voiceSummary: "Voice",
+    pacingSummary: "Pacing",
+    directionNote: "Note",
+  });
+  assert.equal(oversized.success, false);
+});
