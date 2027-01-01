@@ -940,7 +940,13 @@ export class NovelPipelineExecutor {
           }
           if (shouldStopAfterCurrentChapter) {
             pendingManualRecovery = true;
-            if (chapterResult.reviewRetries?.exhausted) pendingManualRecoveryReason = `第${chapter.order}章检查重试已用 ${chapterResult.reviewRetries.used}/${chapterResult.reviewRetries.maxRetries} 次，正文已保留，请从小说工作台确认后继续。`;
+            if (chapterResult.reviewRetries?.exhausted) {
+              const retries = chapterResult.reviewRetries;
+              const scopeSummary = retries.usedByScope && retries.usedByScope.initial > 0 && retries.usedByScope.candidate > 0
+                ? `初审 ${retries.usedByScope.initial}/${retries.maxRetries} 次、复检 ${retries.usedByScope.candidate}/${retries.maxRetries} 次`
+                : `${retries.usedByScope ? Math.max(retries.usedByScope.initial, retries.usedByScope.candidate) : retries.used}/${retries.maxRetries} 次`;
+              pendingManualRecoveryReason = `第${chapter.order}章检查重试已用 ${scopeSummary}，正文已保留，请从小说工作台确认后继续。`;
+            }
             logPipelineWarn("章节需要人工处理，已暂停后续章节流水线", {
               jobId,
               order: chapter.order,

@@ -125,13 +125,20 @@ function isPayoffEligibleForActiveDirectives(
   if (payoff.currentStatus === "overdue" || payoff.currentStatus === "setup") {
     return true;
   }
-  if (
-    chapterOrder > 0
-    && payoff.currentStatus === "pending_payoff"
-    && typeof payoff.targetStartChapterOrder === "number"
-    && chapterOrder < payoff.targetStartChapterOrder - 1
-  ) {
-    return false;
+  if (chapterOrder > 0 && payoff.currentStatus === "pending_payoff") {
+    if (
+      typeof payoff.targetStartChapterOrder === "number"
+      && chapterOrder < payoff.targetStartChapterOrder - 1
+    ) {
+      return false;
+    }
+    if (
+      payoff.targetStartChapterOrder == null
+      && typeof payoff.targetEndChapterOrder === "number"
+      && chapterOrder < payoff.targetEndChapterOrder - 1
+    ) {
+      return false;
+    }
   }
   return true;
 }

@@ -67,6 +67,33 @@ test('finalization receipt survives a fresh store, isolates jobs and invalidates
   await new ChapterPipelineFinalizationStore().save('n', 'c', 'job-1', content, result);
   const restored = await new ChapterPipelineFinalizationStore().load('n', 'c', 'job-1');
   assert.deepEqual(restored, {content, result});
+
+  const perScopeResult = {
+    ...result,
+    reviewRetries: {
+      maxRetries: 1,
+      used: 2,
+      usedByScope: {initial: 1, candidate: 1},
+      onExhausted: 'pause_for_manual',
+      exhausted: true,
+    },
+  };
+  await new ChapterPipelineFinalizationStore().save('n', 'c', 'job-per-scope', content, perScopeResult);
+  assert.deepEqual(await new ChapterPipelineFinalizationStore().load('n', 'c', 'job-per-scope'), {content, result: perScopeResult});
+  await assert.rejects(
+    new ChapterPipelineFinalizationStore().save('n', 'c', 'job-invalid-scope', content, {
+      ...result,
+      reviewRetries: {
+        maxRetries: 1,
+        used: 3,
+        usedByScope: {initial: 2, candidate: 1},
+        onExhausted: 'pause_for_manual',
+        exhausted: true,
+      },
+    }),
+    /无法保存/,
+  );
+
   assert.equal(await new ChapterPipelineFinalizationStore().load('n', 'c', 'job-2'), null);
   content = 'author edited draft';
   assert.equal(await new ChapterPipelineFinalizationStore().load('n', 'c', 'job-1'), null);

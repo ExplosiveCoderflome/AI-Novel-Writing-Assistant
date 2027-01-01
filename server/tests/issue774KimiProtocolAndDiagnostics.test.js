@@ -84,4 +84,15 @@ test("resolveConnectivityDiagnosticHint distinguishes Anthropic 404 from Kimi/Mo
   );
   assert.equal(kimiGeneric404?.uiMessage?.key, "serviceErrors:connectivityModelNotFound");
   assert.deepEqual(kimiGeneric404?.uiMessage?.params, { model: "old-model" });
+
+  const anthropicModelNotFound = resolveConnectivityDiagnosticHint(
+    Object.assign(new Error('404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-old does not exist"}}'), { status: 404 }),
+    "anthropic",
+    null,
+    "https://api.anthropic.com",
+    "anthropic",
+    "claude-old",
+  );
+  assert.equal(anthropicModelNotFound?.uiMessage?.key, "serviceErrors:connectivityModelNotFound");
+  assert.deepEqual(anthropicModelNotFound?.uiMessage?.params, { model: "claude-old" });
 });

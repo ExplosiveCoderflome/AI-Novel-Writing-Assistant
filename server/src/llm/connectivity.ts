@@ -127,19 +127,6 @@ export function resolveConnectivityDiagnosticHint(
     };
   }
 
-  if (
-    requestProtocol === "anthropic"
-    && (
-      status === 404
-      || /404\b|not found|unknown url|\/messages\b.*not supported|invalid url/i.test(lower)
-    )
-  ) {
-    return {
-      message: "当前渠道不支持 Anthropic 协议（/v1/messages）。建议将请求协议切换为「OpenAI 兼容（Chat Completions）」，或确认该渠道是否提供专门的 Anthropic 接口地址。",
-      uiMessage: { key: "serviceErrors:connectivityAnthropicUnsupported" },
-    };
-  }
-
   const isExplicitModelNotFound = /model_not_found|resource_not_found_error|model.*(?:not found|does not exist)|not found.*model/i.test(lower);
   if (
     isExplicitModelNotFound
@@ -155,6 +142,19 @@ export function resolveConnectivityDiagnosticHint(
     return {
       message: "所选模型在当前 API Key 下不存在或已下线。请先点击「刷新模型」获取该账号当前可用模型后再测试。",
       uiMessage: { key: "serviceErrors:connectivityModelNotFoundGeneric" },
+    };
+  }
+
+  if (
+    requestProtocol === "anthropic"
+    && (
+      status === 404
+      || /404\b|not found|unknown url|\/messages\b.*not supported|invalid url/i.test(lower)
+    )
+  ) {
+    return {
+      message: "当前渠道不支持 Anthropic 协议（/v1/messages）。建议将请求协议切换为「OpenAI 兼容（Chat Completions）」，或确认该渠道是否提供专门的 Anthropic 接口地址。",
+      uiMessage: { key: "serviceErrors:connectivityAnthropicUnsupported" },
     };
   }
 

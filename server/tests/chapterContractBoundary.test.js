@@ -112,4 +112,25 @@ test("chapter payoff directives emit partial_reveal before window, payoff inside
     assert.equal(directives.length, 1);
     assert.equal(directives[0].operation, "payoff");
   }
+
+  // targetEndChapterOrder-only far-future pending_payoff should be filtered until targetEnd - 1
+  const endOnlyItem = createPayoff({
+    ledgerKey: "end-only-payoff",
+    title: "远期仅填截止章伏笔",
+    currentStatus: "pending_payoff",
+    targetStartChapterOrder: null,
+    targetEndChapterOrder: 30,
+  });
+  const endOnlyAt = (chapterOrder) => buildChapterPayoffDirectives({
+    narrative: {
+      currentChapterOrder: chapterOrder,
+      overduePayoffs: [],
+      urgentPayoffs: [],
+      pendingPayoffs: [endOnlyItem],
+    },
+  }, []);
+  assert.deepEqual(endOnlyAt(3), []);
+  assert.deepEqual(endOnlyAt(28), []);
+  assert.equal(endOnlyAt(29)[0]?.operation, "partial_reveal");
+  assert.equal(endOnlyAt(30)[0]?.operation, "payoff");
 });
