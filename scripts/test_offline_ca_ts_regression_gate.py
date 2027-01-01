@@ -125,10 +125,33 @@ def main() -> int:
         assert (state / "refuted_hypotheses.jsonl").is_file()
 
         rc3, out3 = _run_gate(arm_a, arm_b_tbc, state, "cand-tbc-honest")
-        assert rc3 == 0, out3
+        assert rc3 == 0 and out3["verdict"] == "PROMOTE", out3
         # Anti-gaming: [TBC - WA Cost Optimization] MUST NOT inflate confirmed AWS depth score!
         assert out3["arm_b"]["confirmed_pillar_depth_score"] == out1["arm_b"]["confirmed_pillar_depth_score"], (out3, out1)
         assert out3["arm_b"]["tbc_gap_pillars_flagged"] >= 1, out3
+        assert "tbc_gap_total_signals" in out3["improvements"], out3
+
+        # Anti-Goodhart: if a prior historical_best leaked an untagged keyword (inflating confirmed depth above arm_a),
+        # an honest candidate matching arm_a's confirmed depth with more [TBC] gap disclosures must still PROMOTE,
+        # while dropping below arm_a's confirmed depth must still REJECT.
+        inflated_best = json.loads((state / "historical_best.json").read_text(encoding="utf-8"))
+        inflated_best["confirmed_pillar_depth_score"] = round(out3["arm_a"]["confirmed_pillar_depth_score"] + 15.0, 1)
+        inflated_best["tbc_gap_total_signals"] = 1
+        (state / "historical_best.json").write_text(json.dumps(inflated_best), encoding="utf-8")
+
+        rc4, out4 = _run_gate(arm_a, arm_b_tbc, state, "cand-honest-vs-inflated-best")
+        assert rc4 == 0 and out4["verdict"] == "PROMOTE", out4
+
+        arm_b_drop = td / "b_drop"
+        _make_arm(
+            arm_b_drop,
+            [("KMS Hardening Cuts Exposure Across Core Workload Tiers Today", "Uses KMS encryption at rest only.")],
+            overlap=False,
+            warnings=[],
+        )
+        rc5, out5 = _run_gate(arm_a, arm_b_drop, state, "cand-drop-below-arm-a")
+        assert rc5 == 2 and out5["verdict"] == "REJECT", out5
+        assert any(f.startswith("confirmed_aws_depth_regressed:") for f in out5["gate_failures"]), out5
     print("ALL OFFLINE REGRESSION GATE TESTS PASSED.")
     return 0
 
