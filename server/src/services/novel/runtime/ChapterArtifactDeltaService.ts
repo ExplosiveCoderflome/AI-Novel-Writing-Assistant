@@ -31,6 +31,7 @@ import {
   dedupeRiskSignals,
   mapPayoffLedgerRow,
   mergePreservedBookContractSourceRefs,
+  preserveTerminalPaidOffStatus,
   resolveEffectivePayoffWindow,
   sanitizePayoffLedgerSyncItem,
   serializeLedgerJson,
@@ -974,13 +975,16 @@ export class ChapterArtifactDeltaService {
           bookContractPayoffs,
           previous,
         });
-        const item = applyDeterministicOverdueStatus(
-          sanitizePayoffLedgerSyncItem({
-            ...rawItem,
-            targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
-            targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
-          }),
-          input.chapterOrder,
+        const item = preserveTerminalPaidOffStatus(
+          applyDeterministicOverdueStatus(
+            sanitizePayoffLedgerSyncItem({
+              ...rawItem,
+              targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+              targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+            }),
+            input.chapterOrder,
+          ),
+          previous,
         );
         const setupChapterId = this.resolveChapterReference({
           value: item.setupChapterId ?? item.setupChapterOrder ?? item.firstSeenChapterOrder,
@@ -988,12 +992,14 @@ export class ChapterArtifactDeltaService {
           currentChapterId: input.chapterId,
           fallbackToCurrentChapter: item.currentStatus === "setup" || item.currentStatus === "hinted",
         }) ?? previous?.setupChapterId ?? null;
-        const payoffChapterId = this.resolveChapterReference({
-          value: item.payoffChapterId ?? item.payoffChapterOrder,
-          chapters: input.chapters,
-          currentChapterId: input.chapterId,
-          fallbackToCurrentChapter: item.currentStatus === "paid_off",
-        }) ?? previous?.payoffChapterId ?? null;
+        const payoffChapterId = previous?.currentStatus === "paid_off" && previous.payoffChapterId
+          ? previous.payoffChapterId
+          : this.resolveChapterReference({
+            value: item.payoffChapterId ?? item.payoffChapterOrder,
+            chapters: input.chapters,
+            currentChapterId: input.chapterId,
+            fallbackToCurrentChapter: item.currentStatus === "paid_off",
+          }) ?? previous?.payoffChapterId ?? null;
         const evidence = item.evidence.length > 0
           ? item.evidence.map((evidenceItem) => ({
             ...evidenceItem,

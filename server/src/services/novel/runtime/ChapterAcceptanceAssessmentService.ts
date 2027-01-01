@@ -716,7 +716,6 @@ function buildFallbackAssessment(failure: ReturnType<typeof describeAcceptanceFa
     assetSyncRecommendation: {
       priority: "normal",
       reason: "正文已保存，但建议后续补跑章节审校或资产同步。",
-      requiresFullPayoffReconcile: false,
     },
     continuePolicy: "continue",
   };

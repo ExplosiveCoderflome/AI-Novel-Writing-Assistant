@@ -1319,3 +1319,64 @@ test("opening_constraints stays required and survives tight writer budgets when 
   const emptyOpeningBlock = buildChapterWriterContextBlocks(emptyWrite).find((block) => block.group === "opening_constraints");
   assert.equal(emptyOpeningBlock, undefined);
 });
+
+test("obligationContract excludes active payoff directives from canDefer and keeps forbid directives out of requiredPayoffTouches", () => {
+  const pkg = createContextPackage();
+  pkg.chapterStateGoal.targetPayoffDirectives = [
+    {
+      ledgerKey: "key-payoff-active",
+      title: "主线密码兑现",
+      operation: "payoff",
+      reason: "本章必须完成主线密码兑现。",
+      forbiddenReveal: null,
+    },
+    {
+      ledgerKey: "key-forbid-reveal",
+      title: "终极幕后真凶",
+      operation: "forbid",
+      reason: "本章严禁提前揭露终极幕后真凶。",
+      forbiddenReveal: "真凶身份",
+    },
+  ];
+  pkg.ledgerPendingItems = [
+    {
+      id: "ledger-active",
+      novelId: "novel-1",
+      ledgerKey: "key-payoff-active",
+      title: "主线密码兑现",
+      summary: "与 active directive 同一条",
+      currentStatus: "pending_payoff",
+      targetStartChapterOrder: 5,
+      targetEndChapterOrder: 5,
+    },
+    {
+      id: "ledger-forbid-match",
+      novelId: "novel-1",
+      ledgerKey: "key-title-match-other",
+      title: "终极幕后真凶",
+      summary: "同标题被 forbid 命中的伏笔",
+      currentStatus: "pending_payoff",
+      targetStartChapterOrder: 20,
+      targetEndChapterOrder: 25,
+    },
+    {
+      id: "ledger-deferrable",
+      novelId: "novel-1",
+      ledgerKey: "key-truly-deferrable",
+      title: "远期配角身世",
+      summary: "可延后的伏笔",
+      currentStatus: "setup",
+      targetStartChapterOrder: 12,
+      targetEndChapterOrder: 15,
+    },
+  ];
+  const write = buildChapterWriteContext({ bookContract: pkg.bookContract, contextPackage: pkg });
+  const contract = write.obligationContract;
+
+  assert.ok(contract.requiredPayoffTouches.some((line) => line.includes("主线密码兑现")));
+  assert.ok(!contract.requiredPayoffTouches.some((line) => line.includes("终极幕后真凶")));
+  assert.ok(contract.forbiddenCrossings.some((line) => line.includes("终极幕后真凶")));
+  assert.ok(!contract.canDefer.some((line) => line.includes("主线密码兑现")));
+  assert.ok(!contract.canDefer.some((line) => line.includes("终极幕后真凶")));
+  assert.ok(contract.canDefer.some((line) => line.includes("远期配角身世")));
+});

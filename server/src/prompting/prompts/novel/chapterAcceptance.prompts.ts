@@ -297,7 +297,7 @@ export const chapterAcceptanceAssessmentSchema = z.object({
   assetSyncRecommendation: z.object({
     priority: z.enum(["normal", "high"]).default("normal"),
     reason: z.string().trim().min(1),
-    requiresFullPayoffReconcile: z.boolean().default(false),
+    requiresFullPayoffReconcile: z.boolean().optional(),
   }),
   continuePolicy: z.preprocess(normalizeContinuePolicy, z.enum(["continue", "repair_once", "pause"])),
   repairVerification: repairVerificationSchema.optional(),
@@ -313,6 +313,10 @@ export type ChapterAcceptanceAssessmentOutput = z.infer<typeof chapterAcceptance
 
 export const chapterAcceptanceModelSchema = chapterAcceptanceAssessmentSchema.omit({styleReviewFailure: true}).extend({
   repairDirectives: z.array(repairDirectiveModelSchema).default([]),
+  assetSyncRecommendation: z.object({
+    priority: z.enum(["normal", "high"]).default("normal"),
+    reason: z.string().trim().min(1),
+  }),
   styleReview: acceptanceStyleReviewModelSchema.nullable().describe("必填：写法检测开启时返回风险报告对象，即使结论为人工确认也不得遗漏；检测关闭时为 null。"),
 });
 type ChapterAcceptanceModelOutput = z.infer<typeof chapterAcceptanceModelSchema>;
@@ -360,7 +364,6 @@ const CHAPTER_ACCEPTANCE_EXAMPLE: ChapterAcceptanceModelOutput = {
   assetSyncRecommendation: {
     priority: "normal",
     reason: "同步钥匙归属与人物状态。",
-    requiresFullPayoffReconcile: false,
   },
   continuePolicy: "continue",
   continuityChecks: [],
@@ -457,7 +460,7 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
       "6. obligation contract 是本章硬合同。must hit now 与 forbidden crossing 缺口必须写入 missingObligations；可后续承接的 payoff、角色露面或目标变化缺口，只有会影响下一章入口时才写入 missingObligations，否则放入 riskTags。",
       "7. repairability 只能用 none、patchable_obligation_gap、rewrite_needed、plan_misalignment。局部漏写但不阻断下一章时优先 continue_with_risk；只有需要当前章节立刻补齐时才用 patchable_obligation_gap。",
       "8. 写法检测开启时按 style_contract 评估写法与反 AI 表达，明显违规归入 voice；检测关闭时不评价这些专项规则。普通措辞提升不升级为硬合同缺口。",
-      "9. assetSyncRecommendation 只判断资产同步优先级和是否需要全量伏笔对账，不要输出落库细节。",
+      "9. assetSyncRecommendation 只判断资产同步优先级与原因，不要输出落库细节；是否全量伏笔对账由后续 delta 抽取环节决定。",
       "10. blockingIssues.category 只能使用 continuity、character、plot、mode_fit、voice；节奏、重复、中段铺垫、结尾钩子都归入 plot。",
       "11. repairDirectives.target 只能使用 continuity、character、plot、ending、voice；不要输出 middle、pacing、internal_monologue、ending_tone 等自定义目标。",
       "12. repairDirectives.mode 只能使用 patch、rewrite、manual；continuePolicy 只能使用 continue、repair_once、pause。",
