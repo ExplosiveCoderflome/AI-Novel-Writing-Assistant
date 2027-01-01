@@ -54,9 +54,16 @@ export function selectChapterRepairCandidate(input: {
     || guard.checks.some(check => check.status !== "passed")
     || ["patch_scope", "edit_budget", "protected_terms", "semantic_facts"].some(code => !guard.checks.some(check => check.code === code))
   ))) {
+    const originalHasHardLength = input.original.runtimePackage.audit.openIssues.some(
+      (issue) => issue.code?.trim().toLowerCase() === "length_over_hard_max",
+    );
     return {
-      ...base, selected: "original", reasonCode: "original_retained_unverified_review",
-      reason: "候选正文的复验未完成有效核对，保留原稿及其检查结果。",
+      ...base,
+      selected: "original",
+      reasonCode: "original_retained_unverified_review",
+      reason: originalHasHardLength
+        ? "修复候选因复验未完成有效核对被丢弃，已保留原稿（原稿仍超出字数硬上限，请检查或重新修补）。"
+        : "候选正文的复验未完成有效核对，保留原稿及其检查结果。",
     };
   }
 

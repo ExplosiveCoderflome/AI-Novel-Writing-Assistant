@@ -17,13 +17,14 @@ async function fixture(t) {
  const scoped=(value,operation)=>api.runKernelRequestScope({unit:value.progress.unit,requestKey:value.activeRequestKey,maxRequests:10,reserveTokens:100,budget,fence:()=>api.assertKernelOwnership(f.db,f.context)},()=>review(value,operation));
  return {...f,req,store,run,budget,review,physical,scoped};
 }
-test('initial and candidate checks share one durable retry allowance across adapter recreation',async t=>{
+test('initial and candidate checks maintain independent durable retry allowances across adapter recreation (#767)',async t=>{
  const f=await fixture(t);
- await f.scoped(f.run,async()=>{const b=native.currentChapterReviewRetryBudget();await b.runCheck('initial',f.physical);await b.runCheck('initial',f.physical);});
+ await f.scoped(f.run,async()=>{const b=native.currentChapterReviewRetryBudget();await b.runCheck('initial',f.physical);await b.runCheck('initial',f.physical);
+  await assert.rejects(()=>b.runCheck('initial',f.physical),native.ReviewRetryExhaustedError);});
  const candidate=await f.store.compareAndSwap(f.run,{...f.run,activeStage:'verify',activeRequestKey:'candidate-check'});
- await f.scoped(candidate,async()=>{const b=native.currentChapterReviewRetryBudget();await b.runCheck('candidate',f.physical);
-  await assert.rejects(()=>b.runCheck('candidate',f.physical),native.ReviewRetryExhaustedError);assert.equal(b.summary().used,1);});
- assert.equal((await f.budget.read(f.run.progress.unit)).used,30);
+ await f.scoped(candidate,async()=>{const b=native.currentChapterReviewRetryBudget();await b.runCheck('candidate',f.physical);await b.runCheck('candidate',f.physical);
+  await assert.rejects(()=>b.runCheck('candidate',f.physical),native.ReviewRetryExhaustedError);assert.equal(b.summary().used,2);assert.deepEqual(b.summary().usedByScope,{initial:1,candidate:1});});
+ assert.equal((await f.budget.read(f.run.progress.unit)).used,40);
 });
 test('an exhausted native retry releases its own physical reservation before the provider can run',async t=>{
  const f=await fixture(t);let calls=0;

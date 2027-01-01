@@ -51,7 +51,10 @@ const identity = { novelId: 'offline-review', chapterId: 'c', executionId: 'job'
   assert.equal(budget.summary().maxRetries,2);
   await budget.runCheck('initial',claimModelRequest);
   await assert.rejects(budget.runCheck('initial',claimModelRequest));
-  assert.deepEqual(budget.summary(),{...policy,used:2,exhausted:true});
+  assert.deepEqual(budget.summary(),{...policy,used:2,usedByScope:{initial:2,candidate:0},exhausted:true});
+  // Candidate verification has its own independent allowance (1 initial + 2 retries), then exhausts cleanly.
+  await budget.runCheck('candidate',claimModelRequest);
+  await budget.runCheck('candidate',claimModelRequest);
   await budget.runCheck('candidate',claimModelRequest);
   await assert.rejects(budget.runCheck('candidate',claimModelRequest));
   const row = await prisma.chapterArtifactSyncCheckpoint.findFirstOrThrow({where:{artifactType:'chapter_review_retry_budget:v1'}});

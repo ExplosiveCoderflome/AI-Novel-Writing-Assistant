@@ -128,9 +128,14 @@ export async function previewChapterRewrite(
   return data;
 }
 
-export async function getChapterEditorWorkspace(novelId: string, chapterId: string) {
+export async function getChapterEditorWorkspace(
+  novelId: string,
+  chapterId: string,
+  options?: { forceRefresh?: boolean },
+) {
   const { data } = await apiClient.get<ApiResponse<ChapterEditorWorkspaceResponse>>(
     `/novels/${novelId}/chapters/${chapterId}/editor/workspace`,
+    options?.forceRefresh ? { params: { forceRefresh: "1" } } : undefined,
   );
   return data;
 }

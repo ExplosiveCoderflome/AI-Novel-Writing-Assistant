@@ -89,9 +89,14 @@ export function DirectorChapterEditor({
     queryFn: () => getDirectorWorkspaceChapter(novelId, chapterId),
     refetchOnWindowFocus: false,
   });
+  const forceRefreshWorkspaceRef = useRef(false);
   const workspaceQuery = useQuery({
     queryKey: queryKeys.novels.chapterEditorWorkspace(novelId, chapterId),
-    queryFn: () => getChapterEditorWorkspace(novelId, chapterId),
+    queryFn: () => {
+      const forceRefresh = forceRefreshWorkspaceRef.current;
+      forceRefreshWorkspaceRef.current = false;
+      return getChapterEditorWorkspace(novelId, chapterId, forceRefresh ? { forceRefresh: true } : undefined);
+    },
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -464,6 +469,7 @@ export function DirectorChapterEditor({
               }}
               onSelectionTextChange={onSelectionTextChange}
               onRefreshWorkspace={() => {
+                forceRefreshWorkspaceRef.current = true;
                 void workspaceQuery.refetch();
               }}
               isRefreshingWorkspace={workspaceQuery.isFetching}

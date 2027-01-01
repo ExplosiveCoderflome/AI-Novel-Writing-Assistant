@@ -68,16 +68,22 @@ for (const maxRetries of [0, 1, 3, 5]) {
     await assert.rejects(budget.runCheck('initial', invoke));
     await budget.recordResult('initial', false);
     assert.equal(calls.length, 1 + maxRetries);
-    assert.deepEqual(budget.summary(), { maxRetries, used: maxRetries, exhausted: true, onExhausted: 'continue_with_warning' });
+    assert.deepEqual(budget.summary(), {
+      maxRetries,
+      used: maxRetries,
+      usedByScope: { initial: maxRetries, candidate: 0 },
+      exhausted: true,
+      onExhausted: 'continue_with_warning',
+    });
     for (const repair of calls.filter(c => c.kind === 'repair')) {
       assert.ok(repair.messages.some(message => String(message.content).includes('手抄件在林砚手里')));
     }
   });
 }
 
-test('semantic correction and candidate verification share the same chapter allowance', async t => {
+test('initial acceptance and candidate verification each receive an independent retry allowance (#767)', async t => {
   const calls = models(t, () => '{"value":"wrong"}');
-  const budget = createTransientChapterReviewRetryBudget({ maxRetries: 2, onExhausted: 'pause_for_manual' });
+  const budget = createTransientChapterReviewRetryBudget({ maxRetries: 1, onExhausted: 'pause_for_manual' });
   const { chapterAcceptanceAssessmentPrompt } = require('../../dist/prompting/prompts/novel/chapterAcceptance.prompts');
   const { id, version, taskType, mode } = chapterAcceptanceAssessmentPrompt;
   const asset = { id, version, taskType, mode,
@@ -87,13 +93,34 @@ test('semantic correction and candidate verification share the same chapter allo
   const options = { provider: 'deepseek', model: 'offline-model' };
   await assert.rejects(budget.runCheck('initial', () => runStructuredPrompt({ asset, promptInput: {}, options })),
     /evidence is not from the candidate/);
-  assert.equal(calls.length, 3);
-  assert.equal(budget.summary().used, 2);
-  // A repaired candidate has one normal first verification, but no new correction allowance.
+  // Initial check gets 1 normal request + 1 semantic retry = 2 calls.
+  assert.equal(calls.length, 2);
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 0 });
+  // Candidate re-verification gets its own 1 normal request + 1 semantic retry = 2 calls (total 4), never starved by initial.
   await assert.rejects(budget.runCheck('candidate', () => runStructuredPrompt({ asset, promptInput: {}, options })),
     /evidence is not from the candidate/);
   assert.equal(calls.length, 4);
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 1 });
   assert.equal(budget.summary().used, 2);
+});
+
+test('legacy single-counter review retry checkpoint attributes prior usage conservatively to initial while granting candidate its own slot (#767)', async () => {
+  const { ChapterReviewRetryBudget, chapterReviewRetryStateSchema } = require('../../dist/services/novel/runtime/acceptance/retries/ChapterReviewRetryBudget');
+  let state = chapterReviewRetryStateSchema.parse({
+    version: 1,
+    policy: { maxRetries: 1, onExhausted: 'continue_with_warning' },
+    used: 1,
+    startedChecks: ['initial'],
+    failedChecks: [],
+  });
+  const budget = new ChapterReviewRetryBudget(state, { update: async change => (state = change(state)) });
+  // Initial already spent its 1 retry before restart -> cannot spend another.
+  await assert.rejects(budget.runCheck('initial', claimModelRequest));
+  // Candidate starts cleanly (first check) and still gets its own 1 retry, then stops.
+  await budget.runCheck('candidate', claimModelRequest);
+  await budget.runCheck('candidate', claimModelRequest);
+  await assert.rejects(budget.runCheck('candidate', claimModelRequest));
+  assert.deepEqual(budget.summary().usedByScope, { initial: 1, candidate: 1 });
 });
 
 test('transport retries cannot bypass a zero retry allowance', async t => {
