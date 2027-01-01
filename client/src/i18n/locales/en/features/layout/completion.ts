@@ -27,6 +27,7 @@ export default {
       "settings-models": "Models and providers",
       "model-routes": "Model routing",
       "settings-director": "AI Director settings",
+      "settings-author-memory": "Personal writing memory",
       "settings-knowledge": "Knowledge and style",
       "settings-maintenance": "Desktop and maintenance",
       "settings": "Settings",

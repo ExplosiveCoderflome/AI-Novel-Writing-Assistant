@@ -267,6 +267,7 @@ export default {
     "enabledSummary": "已启用偏好「{{title}}」，将从下一章开始生效。",
     "enabledSceneSummary": "已启用偏好「{{title}}」，仅在场景「{{target}}」中生效。",
     "enabledCharacterSummary": "已启用偏好「{{title}}」，仅在角色「{{target}}」出场的章节生效。",
+    "enabledPersonalSummary": "已将偏好「{{title}}」存入个人创作记忆（已剥离正文片段），并已在本书生效。",
     "examplesLabel": "你的改动对照",
     "exampleChapter": "第 {{order}} 章",
     "beforeExample": "改前：{{text}}",
@@ -276,7 +277,8 @@ export default {
       "once": "仅下一章",
       "scene": "指定场景",
       "character": "指定角色",
-      "book": "全书"
+      "book": "全书",
+      "author_long_term": "跨书长期偏好（个人记忆）"
     },
     "sceneTagLabel": "场景名称",
     "sceneTagPlaceholder": "填写章节场景的名称",
@@ -290,6 +292,7 @@ export default {
       "characterId": "请先选择角色。"
     },
     "confirmedScopedToast": "已启用偏好，只在你指定的范围内生效。",
+    "confirmedPersonalToast": "已存入个人创作记忆（已剥离私密正文片段），并已在本书生效。",
     "revokeAction": "撤销",
     "closeNotice": "关闭提示",
     "confirmedToast": "已启用本书偏好，将从下一章起生效。",

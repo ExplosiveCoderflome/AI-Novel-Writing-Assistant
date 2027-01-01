@@ -89,9 +89,174 @@ export interface ConfirmedAuthorPreferenceRule {
   crossBookAllowed: boolean;
   confirmedAt: string;
   revokedAt?: string | null;
+  sourceOrigin?: "novel" | "personal_profile";
+  rationale?: string | null;
+  genreTags?: string[];
 }
 
 export type AuthorPreferenceException = ConfirmedAuthorPreferenceRule["exceptions"][number];
+
+export const PERSONAL_AUTHOR_PREFERENCE_SOURCES = [
+  "manual",
+  "promoted_from_novel",
+  "candidate_confirmed",
+  "imported",
+] as const;
+
+export type PersonalAuthorPreferenceSource = typeof PERSONAL_AUTHOR_PREFERENCE_SOURCES[number];
+
+export const NOVEL_PERSONAL_INHERIT_MODES = [
+  "default",
+  "enabled",
+  "disabled",
+] as const;
+
+export type NovelPersonalInheritMode = typeof NOVEL_PERSONAL_INHERIT_MODES[number];
+
+export const PERSONAL_GENRE_TAGS_MAX = 8;
+export const PERSONAL_RED_LINES_MAX = 20;
+export const PERSONAL_RULES_MAX = 100;
+
+export interface PersonalAuthorPreferenceRule {
+  id: string;
+  dimension: AuthorPreferenceDimension;
+  title: string;
+  ruleStatement: string;
+  rationale?: string | null;
+  genreTags: string[];
+  active: boolean;
+  source: PersonalAuthorPreferenceSource;
+  sourceNovelId?: string | null;
+  sourceNovelTitle?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PersonalAuthorMemoryProfile {
+  version: 1;
+  defaultInheritForNovels: boolean;
+  writingIdentity: string;
+  personalRedLines: string[];
+  rules: PersonalAuthorPreferenceRule[];
+  updatedAt: string;
+}
+
+export interface NovelPersonalPreferencePolicy {
+  novelId: string;
+  inheritMode: NovelPersonalInheritMode;
+  mutedPersonalRuleIds: string[];
+  muteWritingIdentity: boolean;
+  mutedRedLines: string[];
+  updatedAt: string;
+}
+
+export interface ManagedNovelPersonalMemoryRule extends PersonalAuthorPreferenceRule {
+  mutedForBook: boolean;
+  genreMatched: boolean;
+}
+
+export interface ManagedNovelPersonalMemorySummary {
+  globalDefaultInherit: boolean;
+  inheritMode: NovelPersonalInheritMode;
+  effectiveInherited: boolean;
+  novelGenreName?: string | null;
+  writingIdentity: string;
+  muteWritingIdentity: boolean;
+  personalRedLines: string[];
+  mutedRedLines: string[];
+  rules: ManagedNovelPersonalMemoryRule[];
+}
+
+export const personalAuthorMemoryOverviewUpdateSchema = z.object({
+  defaultInheritForNovels: z.boolean().optional(),
+  writingIdentity: z.string().max(1200).optional(),
+  personalRedLines: z.array(z.string().trim().min(1).max(200)).max(PERSONAL_RED_LINES_MAX).optional(),
+}).refine(
+  (value) => (
+    value.defaultInheritForNovels !== undefined
+    || value.writingIdentity !== undefined
+    || value.personalRedLines !== undefined
+  ),
+  { message: "请至少更新一项个人创作记忆设置" },
+);
+
+export const personalAuthorPreferenceRuleCreateSchema = z.object({
+  dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  title: z.string().trim().min(1).max(120),
+  ruleStatement: z.string().trim().min(1).max(600),
+  rationale: z.string().trim().max(400).nullable().optional(),
+  genreTags: z.array(z.string().trim().min(1).max(40)).max(PERSONAL_GENRE_TAGS_MAX).optional(),
+  active: z.boolean().optional(),
+  source: z.enum(PERSONAL_AUTHOR_PREFERENCE_SOURCES).optional(),
+  sourceNovelId: z.string().trim().max(120).nullable().optional(),
+  sourceNovelTitle: z.string().trim().max(160).nullable().optional(),
+});
+
+export const personalAuthorPreferenceRuleUpdateSchema = z.object({
+  dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS).optional(),
+  title: z.string().trim().min(1).max(120).optional(),
+  ruleStatement: z.string().trim().min(1).max(600).optional(),
+  rationale: z.string().trim().max(400).nullable().optional(),
+  genreTags: z.array(z.string().trim().min(1).max(40)).max(PERSONAL_GENRE_TAGS_MAX).optional(),
+  active: z.boolean().optional(),
+}).refine(
+  (value) => (
+    value.dimension !== undefined
+    || value.title !== undefined
+    || value.ruleStatement !== undefined
+    || value.rationale !== undefined
+    || value.genreTags !== undefined
+    || value.active !== undefined
+  ),
+  { message: "请至少修改一项个人偏好内容" },
+);
+
+export const personalAuthorMemoryExportRuleSchema = z.object({
+  dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  title: z.string().trim().min(1).max(120),
+  ruleStatement: z.string().trim().min(1).max(600),
+  rationale: z.string().trim().max(400).nullable().optional(),
+  genreTags: z.array(z.string().trim().min(1).max(40)).max(PERSONAL_GENRE_TAGS_MAX).default([]),
+  active: z.boolean().default(true),
+});
+
+export const personalAuthorMemoryExportBundleSchema = z.object({
+  schemaVersion: z.literal(1),
+  exportedAt: z.string().optional(),
+  profile: z.object({
+    writingIdentity: z.string().max(1200).default(""),
+    personalRedLines: z.array(z.string().trim().min(1).max(200)).max(PERSONAL_RED_LINES_MAX).default([]),
+    rules: z.array(personalAuthorMemoryExportRuleSchema).max(PERSONAL_RULES_MAX).default([]),
+  }),
+});
+
+export const personalAuthorMemoryImportRequestSchema = z.object({
+  mode: z.enum(["merge", "replace"]).default("merge"),
+  bundle: personalAuthorMemoryExportBundleSchema,
+});
+
+export const novelPersonalPreferencePolicyUpdateSchema = z.object({
+  inheritMode: z.enum(NOVEL_PERSONAL_INHERIT_MODES).optional(),
+  mutedPersonalRuleIds: z.array(z.string().trim().min(1).max(120)).max(PERSONAL_RULES_MAX).optional(),
+  muteWritingIdentity: z.boolean().optional(),
+  mutedRedLines: z.array(z.string().trim().min(1).max(200)).max(PERSONAL_RED_LINES_MAX).optional(),
+}).refine(
+  (value) => (
+    value.inheritMode !== undefined
+    || value.mutedPersonalRuleIds !== undefined
+    || value.muteWritingIdentity !== undefined
+    || value.mutedRedLines !== undefined
+  ),
+  { message: "请至少修改一项本书继承设置" },
+);
+
+export type PersonalAuthorMemoryExportBundle = z.infer<typeof personalAuthorMemoryExportBundleSchema>;
+
+export interface PersonalAuthorMemoryImportResult {
+  importedCount: number;
+  skippedDuplicateCount: number;
+  profile: PersonalAuthorMemoryProfile;
+}
 
 /** Every active rule of one book, independent of any chapter being generated. */
 export interface ManagedAuthorPreferences {
@@ -101,6 +266,8 @@ export interface ManagedAuthorPreferences {
   characters: Array<{ id: string; name: string }>;
   /** Scene titles of the requested chapter, offered as ready-made scene targets. */
   sceneTagOptions: string[];
+  /** Author's cross-book personal memory profile & this book's inheritance overrides. */
+  personalMemory?: ManagedNovelPersonalMemorySummary;
 }
 
 export interface ResolvedAuthorPreferenceStack {
@@ -113,4 +280,8 @@ export interface ResolvedAuthorPreferenceStack {
   effectiveRules: ConfirmedAuthorPreferenceRule[];
   suppressedByExceptionRuleIds: string[];
   suppressedByHardConstraintNote: string;
+  /** Active personal writing identity summary when inherited and not muted for this book. */
+  personalWritingIdentity?: string | null;
+  /** Active personal long-term red lines when inherited and not muted for this book. */
+  personalRedLines?: string[];
 }

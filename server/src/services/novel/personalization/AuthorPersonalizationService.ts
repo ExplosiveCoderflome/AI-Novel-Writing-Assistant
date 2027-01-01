@@ -11,6 +11,17 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { authorPreferenceExtractPrompt } from "../../../prompting/prompts/novel/personalization/authorPreference.prompts";
+import {
+  buildPersonalRuleDedupeKey,
+  doesPersonalRuleMatchGenre,
+  getNovelPersonalPreferencePolicy,
+  getPersonalAuthorMemoryProfile,
+  resolveEffectiveCrossBookInheritance,
+} from "./personalAuthorMemoryStore";
+import type {
+  NovelPersonalPreferencePolicy,
+  PersonalAuthorMemoryProfile,
+} from "@ai-novel/shared/types/novel/authorPersonalization";
 import { assertAuthorPreferenceTarget, normalizeAuthorPreferenceException } from "./authorPreferenceTargets";
 
 export const AUTHOR_PREFERENCE_DECISION_CATEGORY = "author_preference_rule";
@@ -263,11 +274,12 @@ export interface EffectiveAuthorPreferenceQuery {
   sceneTag?: string;
   sceneTags?: string[];
   crossBookOptIn?: boolean;
+  novelGenreName?: string | null;
 }
 
 export function formatAuthorPreferenceRuleForPrompt(
   rule: Pick<ConfirmedAuthorPreferenceRule, "dimension" | "title" | "ruleStatement">
-    & Partial<Pick<ConfirmedAuthorPreferenceRule, "scope" | "sceneTag" | "characterId">>,
+    & Partial<Pick<ConfirmedAuthorPreferenceRule, "scope" | "sceneTag" | "characterId" | "rationale">>,
   options?: { characterNames?: ReadonlyMap<string, string> },
 ): string {
   const dimensionLabel = DIMENSION_LABELS[rule.dimension] ?? rule.dimension;
@@ -280,7 +292,97 @@ export function formatAuthorPreferenceRuleForPrompt(
   const limit = rule.scope === "scene" && rule.sceneTag
     ? `（仅限场景「${rule.sceneTag}」）`
     : characterName ? `（仅限角色「${characterName}」）` : "";
-  return title ? `[${dimensionLabel}] ${title}${limit}：${statement}` : `[${dimensionLabel}]${limit} ${statement}`;
+  const rationaleSuffix = rule.rationale?.trim() ? `（偏好原因：${rule.rationale.trim()}）` : "";
+  return title
+    ? `[${dimensionLabel}] ${title}${limit}：${statement}${rationaleSuffix}`
+    : `[${dimensionLabel}]${limit} ${statement}${rationaleSuffix}`;
+}
+
+export function formatResolvedAuthorPreferencesForPrompt(
+  stack: Pick<ResolvedAuthorPreferenceStack, "effectiveRules" | "personalWritingIdentity" | "personalRedLines">,
+  options?: { characterNames?: ReadonlyMap<string, string> },
+): string[] {
+  const lines = stack.effectiveRules.map((rule) => formatAuthorPreferenceRuleForPrompt(rule, options));
+  if (stack.personalWritingIdentity?.trim()) {
+    lines.push(`[个人创作底色] ${stack.personalWritingIdentity.trim()}`);
+  }
+  if (Array.isArray(stack.personalRedLines)) {
+    for (const redLine of stack.personalRedLines) {
+      const trimmed = redLine.trim();
+      if (trimmed) {
+        lines.push(`[个人长期雷区] ${trimmed}`);
+      }
+    }
+  }
+  return lines;
+}
+
+export function mergePersonalMemoryIntoResolvedStack(
+  baseStack: ResolvedAuthorPreferenceStack,
+  input: {
+    crossBookOptIn: boolean;
+    personalProfile: PersonalAuthorMemoryProfile;
+    novelPolicy: NovelPersonalPreferencePolicy;
+    novelGenreName?: string | null;
+  },
+): ResolvedAuthorPreferenceStack {
+  if (!input.crossBookOptIn) {
+    return { ...baseStack, crossBookOptIn: false };
+  }
+
+  const mutedRuleIds = new Set(input.novelPolicy.mutedPersonalRuleIds);
+  const existingKeys = new Set(baseStack.effectiveRules.map((rule) => buildPersonalRuleDedupeKey(rule)));
+  const inheritedPersonalRules: ConfirmedAuthorPreferenceRule[] = [];
+
+  for (const personalRule of input.personalProfile.rules) {
+    if (!personalRule.active) continue;
+    if (mutedRuleIds.has(personalRule.id)) continue;
+    if (!doesPersonalRuleMatchGenre(personalRule.genreTags, input.novelGenreName)) continue;
+    const dedupeKey = buildPersonalRuleDedupeKey(personalRule);
+    if (existingKeys.has(dedupeKey)) continue;
+    existingKeys.add(dedupeKey);
+    inheritedPersonalRules.push({
+      id: personalRule.id,
+      novelId: "",
+      dimension: personalRule.dimension,
+      title: personalRule.title,
+      ruleStatement: personalRule.ruleStatement,
+      scope: "author_long_term",
+      characterId: null,
+      sceneTag: null,
+      chapterOrder: null,
+      exceptions: [],
+      examples: [],
+      active: true,
+      crossBookAllowed: true,
+      confirmedAt: personalRule.createdAt,
+      revokedAt: null,
+      sourceOrigin: "personal_profile",
+      rationale: personalRule.rationale ?? null,
+      genreTags: [...personalRule.genreTags],
+    });
+  }
+
+  const mergedRules = [...baseStack.effectiveRules, ...inheritedPersonalRules];
+  mergedRules.sort((a, b) => SCOPE_PRIORITY[b.scope] - SCOPE_PRIORITY[a.scope]);
+
+  const personalWritingIdentity = !input.novelPolicy.muteWritingIdentity && input.personalProfile.writingIdentity.trim()
+    ? input.personalProfile.writingIdentity.trim()
+    : null;
+  const mutedRedLines = new Set(
+    input.novelPolicy.mutedRedLines.map((line) => line.trim().toLocaleLowerCase("zh-Hans-CN")),
+  );
+  const personalRedLines = input.personalProfile.personalRedLines.filter(
+    (line) => !mutedRedLines.has(line.trim().toLocaleLowerCase("zh-Hans-CN")),
+  );
+
+  return {
+    ...baseStack,
+    crossBookOptIn: true,
+    effectiveRules: mergedRules,
+    ...(personalWritingIdentity ? { personalWritingIdentity } : {}),
+    ...(personalRedLines.length > 0 ? { personalRedLines } : {}),
+  };
 }
 
 function matchesException(
@@ -372,15 +474,41 @@ export function resolveEffectiveAuthorPreferencesFromRows(
 export async function resolveEffectiveAuthorPreferences(
   query: EffectiveAuthorPreferenceQuery,
 ): Promise<ResolvedAuthorPreferenceStack> {
-  const crossBookOptIn = query.crossBookOptIn === true;
-  const rows = await prisma.creativeDecision.findMany({
-    where: crossBookOptIn
-      ? { category: AUTHOR_PREFERENCE_DECISION_CATEGORY }
-      : { novelId: query.novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
-    orderBy: { createdAt: "desc" },
-  });
+  const [personalProfile, novelPolicy] = await Promise.all([
+    getPersonalAuthorMemoryProfile(),
+    getNovelPersonalPreferencePolicy(query.novelId),
+  ]);
+  const crossBookOptIn = resolveEffectiveCrossBookInheritance(query.crossBookOptIn, novelPolicy, personalProfile);
 
-  return resolveEffectiveAuthorPreferencesFromRows(rows, query);
+  const [rows, novelGenreRow] = await Promise.all([
+    prisma.creativeDecision.findMany({
+      where: crossBookOptIn
+        ? { category: AUTHOR_PREFERENCE_DECISION_CATEGORY }
+        : { novelId: query.novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
+      orderBy: { createdAt: "desc" },
+    }),
+    crossBookOptIn && query.novelGenreName === undefined
+      ? prisma.novel.findUnique({
+        where: { id: query.novelId },
+        select: { genre: { select: { name: true } } },
+      })
+      : Promise.resolve(null),
+  ]);
+
+  const baseStack = resolveEffectiveAuthorPreferencesFromRows(rows, {
+    ...query,
+    crossBookOptIn,
+  });
+  const novelGenreName = query.novelGenreName !== undefined
+    ? query.novelGenreName
+    : (novelGenreRow?.genre?.name ?? null);
+
+  return mergePersonalMemoryIntoResolvedStack(baseStack, {
+    crossBookOptIn,
+    personalProfile,
+    novelPolicy,
+    novelGenreName,
+  });
 }
 
 /**

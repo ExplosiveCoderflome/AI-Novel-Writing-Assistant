@@ -1,9 +1,14 @@
 import {
   AUTHOR_PREFERENCE_SCOPES,
+  type AuthorPreferenceDimension,
   type AuthorPreferenceException,
   type AuthorPreferenceScope,
   type ConfirmedAuthorPreferenceRule,
   type ManagedAuthorPreferences,
+  type ManagedNovelPersonalMemorySummary,
+  type NovelPersonalInheritMode,
+  type PersonalAuthorPreferenceRule,
+  type PersonalAuthorPreferenceSource,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
@@ -15,6 +20,13 @@ import {
 } from "./AuthorPersonalizationService";
 import { normalizeAuthorPreferenceException } from "./authorPreferenceTargets";
 import { listChapterSceneTitles } from "./chapterSceneTags";
+import {
+  buildManagedNovelPersonalMemorySummary,
+  createPersonalAuthorPreferenceRule,
+  getNovelPersonalPreferencePolicy,
+  getPersonalAuthorMemoryProfile,
+  saveNovelPersonalPreferencePolicy,
+} from "./personalAuthorMemoryStore";
 
 const MANAGEMENT_SCOPE_ORDER: readonly AuthorPreferenceScope[] = [
   "book",
@@ -38,7 +50,7 @@ export async function listManagedAuthorPreferences(
   novelId: string,
   options?: { chapterOrder?: number },
 ): Promise<ManagedAuthorPreferences> {
-  const [rows, characters, chapter] = await Promise.all([
+  const [rows, characters, chapter, novel, personalProfile, novelPolicy] = await Promise.all([
     prisma.creativeDecision.findMany({
       where: { novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
       orderBy: { createdAt: "desc" },
@@ -54,6 +66,12 @@ export async function listManagedAuthorPreferences(
         select: { sceneCards: true, targetWordCount: true },
       })
       : Promise.resolve(null),
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { genre: { select: { name: true } } },
+    }),
+    getPersonalAuthorMemoryProfile(),
+    getNovelPersonalPreferencePolicy(novelId),
   ]);
 
   const rules: ConfirmedAuthorPreferenceRule[] = [];
@@ -70,6 +88,11 @@ export async function listManagedAuthorPreferences(
       .filter((group) => group.rules.length > 0),
     characters,
     sceneTagOptions: listChapterSceneTitles(chapter?.sceneCards, chapter?.targetWordCount),
+    personalMemory: buildManagedNovelPersonalMemorySummary({
+      profile: personalProfile,
+      policy: novelPolicy,
+      novelGenreName: novel?.genre?.name ?? null,
+    }),
   };
 }
 
@@ -139,5 +162,164 @@ export function removeAuthorPreferenceException(
   return mutateActiveRule(novelId, ruleId, (rule) => {
     assertExceptionIndex(rule, index);
     return { exceptions: rule.exceptions.filter((_item, itemIndex) => itemIndex !== index) };
+  });
+}
+
+/**
+ * Promotes an active book preference rule into the author's novel-independent Personal Writing Memory.
+ * Private manuscript excerpts (`examples`) are explicitly excluded so prose never leaks across books.
+ */
+export async function promoteAuthorPreferenceToPersonalMemory(
+  novelId: string,
+  ruleId: string,
+  options?: { genreTags?: string[]; rationale?: string | null },
+): Promise<{
+  personalRule: PersonalAuthorPreferenceRule;
+  created: boolean;
+  personalMemory: ManagedNovelPersonalMemorySummary;
+}> {
+  const [row, novel, currentPolicy] = await Promise.all([
+    prisma.creativeDecision.findUnique({ where: { id: ruleId } }),
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { title: true, genre: { select: { name: true } } },
+    }),
+    getNovelPersonalPreferencePolicy(novelId),
+  ]);
+  if (!row || row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY || row.novelId !== novelId) {
+    throw ruleNotFound();
+  }
+  const parsed = parseRule(row.id, row.content);
+  if (!parsed?.active || (parsed.novelId && parsed.novelId !== novelId)) {
+    throw ruleNotFound();
+  }
+
+  const { rule: personalRule, created, profile } = await createPersonalAuthorPreferenceRule({
+    dimension: parsed.dimension,
+    title: parsed.title,
+    ruleStatement: parsed.ruleStatement,
+    rationale: options?.rationale ?? parsed.rationale ?? null,
+    genreTags: options?.genreTags ?? [],
+    active: true,
+    source: "promoted_from_novel",
+    sourceNovelId: novelId,
+    sourceNovelTitle: novel?.title ?? null,
+  });
+
+  return {
+    personalRule,
+    created,
+    personalMemory: buildManagedNovelPersonalMemorySummary({
+      profile,
+      policy: currentPolicy,
+      novelGenreName: novel?.genre?.name ?? null,
+    }),
+  };
+}
+
+/**
+ * Saves a preference confirmed inside a book directly to the author's novel-independent
+ * Personal Writing Memory (stripping private excerpts) and enables inheritance on this book
+ * if it was still on default-off so the author sees immediate effect without altering other books.
+ */
+export async function saveConfirmedPreferenceToPersonalMemory(
+  novelId: string,
+  input: {
+    dimension: AuthorPreferenceDimension;
+    title: string;
+    ruleStatement: string;
+    rationale?: string | null;
+    genreTags?: string[];
+    source?: PersonalAuthorPreferenceSource;
+  },
+): Promise<{
+  rule: ConfirmedAuthorPreferenceRule;
+  personalRule: PersonalAuthorPreferenceRule;
+  created: boolean;
+  personalMemory: ManagedNovelPersonalMemorySummary;
+}> {
+  const [novel, currentPolicy] = await Promise.all([
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { title: true, genre: { select: { name: true } } },
+    }),
+    getNovelPersonalPreferencePolicy(novelId),
+  ]);
+
+  const { rule: personalRule, created, profile } = await createPersonalAuthorPreferenceRule({
+    dimension: input.dimension,
+    title: input.title,
+    ruleStatement: input.ruleStatement,
+    rationale: input.rationale ?? null,
+    genreTags: input.genreTags ?? [],
+    active: true,
+    source: input.source ?? "candidate_confirmed",
+    sourceNovelId: novelId,
+    sourceNovelTitle: novel?.title ?? null,
+  });
+
+  let effectivePolicy = currentPolicy;
+  if (currentPolicy.inheritMode === "default" && !profile.defaultInheritForNovels) {
+    effectivePolicy = await saveNovelPersonalPreferencePolicy(novelId, { inheritMode: "enabled" });
+  } else if (currentPolicy.mutedPersonalRuleIds.includes(personalRule.id)) {
+    effectivePolicy = await saveNovelPersonalPreferencePolicy(novelId, {
+      mutedPersonalRuleIds: currentPolicy.mutedPersonalRuleIds.filter((id) => id !== personalRule.id),
+    });
+  }
+
+  const rule: ConfirmedAuthorPreferenceRule = {
+    id: personalRule.id,
+    novelId: "",
+    dimension: personalRule.dimension,
+    title: personalRule.title,
+    ruleStatement: personalRule.ruleStatement,
+    scope: "author_long_term",
+    characterId: null,
+    sceneTag: null,
+    chapterOrder: null,
+    exceptions: [],
+    examples: [],
+    active: personalRule.active,
+    crossBookAllowed: true,
+    confirmedAt: personalRule.createdAt,
+    revokedAt: null,
+    sourceOrigin: "personal_profile",
+    rationale: personalRule.rationale ?? null,
+    genreTags: [...personalRule.genreTags],
+  };
+
+  return {
+    rule,
+    personalRule,
+    created,
+    personalMemory: buildManagedNovelPersonalMemorySummary({
+      profile,
+      policy: effectivePolicy,
+      novelGenreName: novel?.genre?.name ?? null,
+    }),
+  };
+}
+
+export async function updateNovelPersonalMemoryPolicy(
+  novelId: string,
+  patch: {
+    inheritMode?: NovelPersonalInheritMode;
+    mutedPersonalRuleIds?: string[];
+    muteWritingIdentity?: boolean;
+    mutedRedLines?: string[];
+  },
+): Promise<ManagedNovelPersonalMemorySummary> {
+  const [policy, profile, novel] = await Promise.all([
+    saveNovelPersonalPreferencePolicy(novelId, patch),
+    getPersonalAuthorMemoryProfile(),
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { genre: { select: { name: true } } },
+    }),
+  ]);
+  return buildManagedNovelPersonalMemorySummary({
+    profile,
+    policy,
+    novelGenreName: novel?.genre?.name ?? null,
   });
 }

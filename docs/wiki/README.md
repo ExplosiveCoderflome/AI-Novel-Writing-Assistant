@@ -45,6 +45,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [人工正文保存与时间线版本边界](./workflows/manual-chapter-timeline.md)
 - [小说 AI 用量与调用日志边界](./workflows/novel-ai-usage.md)
 - [读者体验合同](./workflows/reader-experience-contract.md)
+- [个人创作记忆与跨书偏好继承边界](./workflows/personal-author-writing-memory.md)
 - [Payoff Ledger 来源与同步合同](./workflows/payoff-ledger-contract.md)
 - [页面卷章细纲与写作合同同步](./workflows/page-chapter-writing-contract.md)
 - [角色资源账本工作流](./workflows/character-resource-ledger.md)

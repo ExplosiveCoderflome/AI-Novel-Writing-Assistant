@@ -8,6 +8,7 @@ export default {
   models: "模型与厂商",
   modelRoutes: "模型路由管理",
   director: "自动导演",
+  authorMemory: "个人创作记忆",
   knowledge: "知识库与写法",
   maintenance: "桌面与维护",
   appearance: "外观与语言",

@@ -27,6 +27,7 @@ export default {
       "settings-models": "模型与厂商",
       "model-routes": "模型路由管理",
       "settings-director": "自动导演设置",
+      "settings-author-memory": "个人创作记忆",
       "settings-knowledge": "知识库与写法",
       "settings-maintenance": "桌面与维护",
       "settings": "系统设置",

@@ -976,6 +976,8 @@ export default {
   "authorPreferenceExceptionTargetRequired": "例外至少需要指定一个角色、场景或章节。",
   "authorPreferenceExceptionNotFound": "找不到这条例外，请刷新后重试。",
   "authorPreferenceNotFound": "找不到这条偏好，可能已经撤销。",
+  "personalAuthorPreferenceNotFound": "找不到这条个人长期偏好，可能已被删除。",
+  "personalAuthorPreferenceLimitReached": "个人长期偏好最多保存 {{max}} 条，请先整理或删除不再使用的偏好。",
   "storyBranchForkChapterEmpty": "第 {{chapterOrder}} 章尚无可用正文，无法以此作为剧情分支推演起点。",
   "storyBranchNotFound": "未找到指定的实验分支。",
   "storyBranchNovelMismatch": "分支推演会话与当前作品不匹配，拒绝跨书预览或合入。",

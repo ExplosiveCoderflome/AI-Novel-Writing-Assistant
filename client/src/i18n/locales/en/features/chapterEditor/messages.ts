@@ -267,6 +267,7 @@ export default {
     "enabledSummary": "Enabled preference “{{title}}” starting with the next chapter.",
     "enabledSceneSummary": "Preference “{{title}}” is on. It applies only to the scene “{{target}}”.",
     "enabledCharacterSummary": "Preference “{{title}}” is on. It applies only to chapters featuring “{{target}}”.",
+    "enabledPersonalSummary": "Saved “{{title}}” to Personal Writing Memory (manuscript excerpts stripped) and enabled it for this book.",
     "examplesLabel": "Your edits, before and after",
     "exampleChapter": "Chapter {{order}}",
     "beforeExample": "Before: {{text}}",
@@ -276,7 +277,8 @@ export default {
       "once": "Next chapter only",
       "scene": "A specific scene",
       "character": "A specific character",
-      "book": "The whole book"
+      "book": "The whole book",
+      "author_long_term": "Cross-book long-term (Personal Memory)"
     },
     "sceneTagLabel": "Scene name",
     "sceneTagPlaceholder": "Enter a chapter scene name",
@@ -290,6 +292,7 @@ export default {
       "characterId": "Choose a character first."
     },
     "confirmedScopedToast": "Preference enabled. It applies only where you specified.",
+    "confirmedPersonalToast": "Saved to Personal Writing Memory (excerpts stripped) and enabled for this book.",
     "revokeAction": "Revoke",
     "closeNotice": "Dismiss notice",
     "confirmedToast": "Book preference enabled. It will apply from the next chapter onward.",

@@ -976,6 +976,8 @@ export default {
   "authorPreferenceExceptionTargetRequired": "An exception needs at least one character, scene, or chapter.",
   "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
   "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
+  "personalAuthorPreferenceNotFound": "This personal preference was not found. It may have been deleted.",
+  "personalAuthorPreferenceLimitReached": "You can save up to {{max}} personal long-term preferences. Remove unused entries before adding more.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",
   "storyBranchNovelMismatch": "The branching session does not belong to this book. Cross-book preview or merge was refused.",

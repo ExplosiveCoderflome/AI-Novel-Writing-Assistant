@@ -1,17 +1,18 @@
 import { createContext, memo, Suspense, useContext, type ReactNode } from "react";
-import { BookOpenCheck, Bot, Database, MonitorCog, Palette, Route, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { BookOpenCheck, Bot, Database, MonitorCog, Palette, Route, SlidersHorizontal, Sparkles, type LucideIcon } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import AppRouteFallback from "@/components/layout/AppRouteFallback";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n";
 
-type SettingsNavigationKey = "overview" | "models" | "modelRoutes" | "director" | "knowledge" | "maintenance" | "appearance";
+type SettingsNavigationKey = "overview" | "models" | "modelRoutes" | "director" | "authorMemory" | "knowledge" | "maintenance" | "appearance";
 
 const items: Array<{ to: string; label: SettingsNavigationKey; icon: LucideIcon; end?: boolean }> = [
   { to: "/settings", label: "overview", icon: SlidersHorizontal, end: true },
   { to: "/settings/models", label: "models", icon: Bot },
   { to: "/settings/model-routes", label: "modelRoutes", icon: Route },
   { to: "/settings/director", label: "director", icon: BookOpenCheck },
+  { to: "/settings/author-memory", label: "authorMemory", icon: Sparkles },
   { to: "/settings/knowledge", label: "knowledge", icon: Database },
   { to: "/settings/maintenance", label: "maintenance", icon: MonitorCog },
   { to: "/settings/appearance", label: "appearance", icon: Palette },

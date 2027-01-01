@@ -9,7 +9,12 @@ import {
   proposeNovelAuthorPreferences,
   revokeNovelAuthorPreference,
 } from "@/api/novel";
-import { getManagedNovelAuthorPreferences } from "@/api/novel/authorPreferences";
+import { deletePersonalAuthorPreference } from "@/api/authorMemory";
+import {
+  confirmNovelPersonalAuthorPreference,
+  getManagedNovelAuthorPreferences,
+} from "@/api/novel/authorPreferences";
+import { queryKeys } from "@/api/queryKeys";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, presentErrorMessage } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
@@ -167,6 +172,18 @@ export function useManualEditPreferenceProposal({
       if (!target.ok) {
         throw new Error(uiI18n.t(`preferenceProposal.missingTarget.${target.missing}`, { ns: "chapterEditor" }));
       }
+      if (target.scope === "author_long_term") {
+        const response = await confirmNovelPersonalAuthorPreference(novelId, {
+          dimension: candidate.dimension,
+          title: candidate.title,
+          ruleStatement: candidate.ruleStatement,
+          source: "candidate_confirmed",
+        });
+        if (!response.success || !response.data) {
+          throw new Error(response.error || uiI18n.t("preferenceProposal.confirmError", { ns: "chapterEditor" }));
+        }
+        return { rule: response.data.rule, candidate };
+      }
       const response = await confirmNovelAuthorPreference(novelId, {
         dimension: candidate.dimension,
         title: candidate.title,
@@ -190,10 +207,17 @@ export function useManualEditPreferenceProposal({
       }
       setCandidates((prev) => prev.filter((item) => buildCandidateSignature(item) !== signature));
       setRecentlyConfirmed((prev) => [rule, ...prev.filter((item) => item.id !== rule.id)].slice(0, 3));
-      await queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] });
-      const toastKey = rule.scope === "scene" || rule.scope === "character"
-        ? "preferenceProposal.confirmedScopedToast"
-        : "preferenceProposal.confirmedToast";
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] }),
+        ...(rule.scope === "author_long_term"
+          ? [queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory })]
+          : []),
+      ]);
+      const toastKey = rule.scope === "author_long_term"
+        ? "preferenceProposal.confirmedPersonalToast"
+        : rule.scope === "scene" || rule.scope === "character"
+          ? "preferenceProposal.confirmedScopedToast"
+          : "preferenceProposal.confirmedToast";
       toast.success(uiI18n.t(toastKey, { ns: "chapterEditor" }));
     },
     onError: (error) => {
@@ -203,15 +227,22 @@ export function useManualEditPreferenceProposal({
 
   const revokeMutation = useMutation({
     mutationFn: async (ruleId: string) => {
-      const response = await revokeNovelAuthorPreference(novelId, ruleId);
+      const targetRule = recentlyConfirmed.find((item) => item.id === ruleId);
+      const isPersonalRule = targetRule?.sourceOrigin === "personal_profile";
+      const response = isPersonalRule
+        ? await deletePersonalAuthorPreference(ruleId)
+        : await revokeNovelAuthorPreference(novelId, ruleId);
       if (!response.success) {
         throw new Error(response.error || uiI18n.t("preferenceProposal.revokeError", { ns: "chapterEditor" }));
       }
-      return ruleId;
+      return { ruleId, isPersonalRule };
     },
-    onSuccess: async (ruleId) => {
+    onSuccess: async ({ ruleId, isPersonalRule }) => {
       setRecentlyConfirmed((prev) => prev.filter((item) => item.id !== ruleId));
-      await queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] }),
+        ...(isPersonalRule ? [queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory })] : []),
+      ]);
       toast.success(uiI18n.t("preferenceProposal.revokedToast", { ns: "chapterEditor" }));
     },
     onError: (error) => {

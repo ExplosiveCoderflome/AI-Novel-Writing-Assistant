@@ -6,7 +6,9 @@ export {
   revokeAuthorPreference,
   resolveEffectiveAuthorPreferences,
   resolveEffectiveAuthorPreferencesFromRows,
+  mergePersonalMemoryIntoResolvedStack,
   formatAuthorPreferenceRuleForPrompt,
+  formatResolvedAuthorPreferencesForPrompt,
   exportAuthorPreferences,
 } from "./AuthorPersonalizationService";
 export {
@@ -15,6 +17,30 @@ export {
   createAuthorPreferenceException,
   updateAuthorPreferenceException,
   removeAuthorPreferenceException,
+  promoteAuthorPreferenceToPersonalMemory,
+  saveConfirmedPreferenceToPersonalMemory,
+  updateNovelPersonalMemoryPolicy,
 } from "./authorPreferenceManagement";
+export {
+  PERSONAL_AUTHOR_MEMORY_SETTING_KEY,
+  NOVEL_PERSONAL_POLICY_KEY_PREFIX,
+  novelPersonalPolicyKey,
+  normalizeGenreTags,
+  normalizeRedLines,
+  doesPersonalRuleMatchGenre,
+  resolveEffectiveCrossBookInheritance,
+  getPersonalAuthorMemoryProfile,
+  updatePersonalAuthorMemoryOverview,
+  createPersonalAuthorPreferenceRule,
+  updatePersonalAuthorPreferenceRule,
+  deletePersonalAuthorPreferenceRule,
+  formatPersonalAuthorMemoryAsMarkdown,
+  exportPersonalAuthorMemory,
+  importPersonalAuthorMemory,
+  getNovelPersonalPreferencePolicy,
+  saveNovelPersonalPreferencePolicy,
+  deleteNovelPersonalPreferencePolicy,
+  buildManagedNovelPersonalMemorySummary,
+} from "./personalAuthorMemoryStore";
 export { deriveChapterSceneTags } from "./chapterSceneTags";
 export { resolveSecondDraftAuthorPreferenceLines } from "./secondDraftAuthorPreferences";

@@ -92,6 +92,7 @@ import { registerCustomProviderRoutes } from "./settings/customProviderRoutes";
 import { registerLLMSelectionRoutes } from "./settings/llmSelectionRoutes";
 import { registerModelProxyRoutes } from "./settings/modelProxyRoutes";
 import {registerChapterBudgetSettingsRoutes} from "./settings/chapterBudgetRoutes";
+import { registerAuthorMemoryRoutes } from "./settings/authorMemoryRoutes";
 
 const router = Router();
 const MAX_PROVIDER_CONCURRENCY_LIMIT = 100;
@@ -403,6 +404,7 @@ registerInvocationHistoryRoutes(router);
 registerLLMSelectionRoutes(router);
 registerModelProxyRoutes(router);
 registerChapterBudgetSettingsRoutes(router);
+registerAuthorMemoryRoutes(router);
 
 router.get("/style-engine-runtime", async (_req, res, next) => {
   try {

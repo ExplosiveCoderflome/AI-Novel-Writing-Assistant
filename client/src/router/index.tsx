@@ -38,6 +38,7 @@ const SettingsOverviewPage = lazy(() => import("@/pages/settings/views/SettingsO
 const ModelsSettingsPage = lazy(() => import("@/pages/settings/views/ModelsSettingsPage"));
 const ModelRoutesSettingsPage = lazy(() => import("@/pages/settings/views/ModelRoutesSettingsPage"));
 const DirectorSettingsPage = lazy(() => import("@/pages/settings/views/DirectorSettingsPage"));
+const AuthorMemorySettingsPage = lazy(() => import("@/pages/settings/views/AuthorMemorySettingsPage"));
 const KnowledgeSettingsPage = lazy(() => import("@/pages/settings/views/KnowledgeSettingsPage"));
 const MaintenanceSettingsPage = lazy(() => import("@/pages/settings/views/MaintenanceSettingsPage"));
 const AppearanceSettingsPage = lazy(() => import("@/pages/settings/views/AppearanceSettingsPage"));
@@ -146,6 +147,7 @@ const routes: RouteObject[] = [
           { path: "model-routes", element: <ModelRoutesSettingsPage /> },
           { path: "models", element: <ModelsSettingsPage /> },
           { path: "director", element: <DirectorSettingsPage /> },
+          { path: "author-memory", element: <AuthorMemorySettingsPage /> },
           { path: "knowledge", element: <KnowledgeSettingsPage /> },
           { path: "maintenance", element: <MaintenanceSettingsPage /> },
           { path: "appearance", element: <AppearanceSettingsPage /> },
