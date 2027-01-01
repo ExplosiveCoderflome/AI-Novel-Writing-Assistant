@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+const DEFAULT_XAGENT_ROOT: &str = r"C:\Users\lilin\xagent";
 const DEFAULT_EXPERTS_DIR: &str = r"C:\Users\lilin\xagent\experts";
 
 const COGNITIVE_RUNNER_PY: &str = r#"
@@ -70,6 +71,15 @@ out = {
 }
 sys.stdout.write(json.dumps(out, ensure_ascii=False))
 "#;
+
+pub fn resolve_xagent_root() -> PathBuf {
+    env::var("GA_XAGENT_ROOT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_XAGENT_ROOT))
+}
 
 pub fn resolve_experts_dir() -> PathBuf {
     env::var("GA_XAGENT_EXPERTS_DIR")
@@ -146,6 +156,81 @@ pub fn list_cognitive_experts(dir: &Path) -> Vec<Value> {
     out
 }
 
+fn run_python_script_with_timeout(
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+    timeout: Duration,
+    label: &str,
+) -> Result<(String, String, bool, u64), (u16, String)> {
+    let py = env::var("GA_PYTHON_BIN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "python".into());
+    let mut cmd = Command::new(py);
+    crate::no_window(&mut cmd);
+    const KEEP: &[&str] = &[
+        "PATH",
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "PROGRAMFILES",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+    ];
+    let safe_env: Vec<(String, String)> = KEEP
+        .iter()
+        .filter_map(|k| env::var(k).ok().map(|v| ((*k).to_string(), v)))
+        .collect();
+    cmd.args(args)
+        .env_clear()
+        .envs(safe_env)
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let t0 = Instant::now();
+    let mut child = cmd.spawn().map_err(|e| (500, format!("spawn python failed: {e}")))?;
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(bytes);
+        }
+    }
+
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                let mut so = String::new();
+                let mut se = String::new();
+                if let Some(mut r) = child.stdout.take() {
+                    let _ = r.read_to_string(&mut so);
+                }
+                if let Some(mut r) = child.stderr.take() {
+                    let _ = r.read_to_string(&mut se);
+                }
+                return Ok((so, se, st.success(), t0.elapsed().as_millis() as u64));
+            }
+            Ok(None) => {
+                if t0.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err((504, format!("{label} timed out after {}s", timeout.as_secs())));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err((500, format!("wait failed: {e}")));
+            }
+        }
+    }
+}
+
 pub fn run_cognitive_expert(
     dir: &Path,
     expert_id_raw: &str,
@@ -163,71 +248,18 @@ pub fn run_cognitive_expert(
         return Err((403, "expert directory escaped root boundary".into()));
     }
 
-    let py = env::var("GA_PYTHON_BIN")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "python".into());
-    let mut cmd = Command::new(py);
-    crate::no_window(&mut cmd);
-    const KEEP: &[&str] = &[
-        "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "PROGRAMFILES",
-    ];
-    let safe_env: Vec<(String, String)> = KEEP
-        .iter()
-        .filter_map(|k| env::var(k).ok().map(|v| ((*k).to_string(), v)))
-        .collect();
-    cmd.args(["-I", "-X", "utf8", "-c", COGNITIVE_RUNNER_PY])
-        .env_clear()
-        .envs(safe_env)
-        .env("PYTHONUTF8", "1")
-        .env("PYTHONIOENCODING", "utf-8")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let t0 = Instant::now();
-    let mut child = cmd.spawn().map_err(|e| (500, format!("spawn python failed: {e}")))?;
     let payload = json!({
         "expert_dir": exp_canon.display().to_string(),
         "text": text,
         "mode": if mode.trim().is_empty() { "auto" } else { mode.trim() },
     })
     .to_string();
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(payload.as_bytes());
-    }
-
-    let deadline = Duration::from_secs(5);
-    let (stdout, stderr, success) = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => {
-                let mut so = String::new();
-                let mut se = String::new();
-                if let Some(mut r) = child.stdout.take() {
-                    let _ = r.read_to_string(&mut so);
-                }
-                if let Some(mut r) = child.stderr.take() {
-                    let _ = r.read_to_string(&mut se);
-                }
-                break (so, se, st.success());
-            }
-            Ok(None) => {
-                if t0.elapsed() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err((504, "cognitive expert timed out after 5s".into()));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                return Err((500, format!("wait failed: {e}")));
-            }
-        }
-    };
-    let latency_ms = t0.elapsed().as_millis() as u64;
+    let (stdout, stderr, success, latency_ms) = run_python_script_with_timeout(
+        &["-I", "-X", "utf8", "-c", COGNITIVE_RUNNER_PY],
+        Some(payload.as_bytes()),
+        Duration::from_secs(5),
+        "cognitive expert",
+    )?;
     if !success {
         return Err((
             500,
@@ -243,6 +275,153 @@ pub fn run_cognitive_expert(
         return Err((422, format!("cognitive expert invariant failure: {parsed}")));
     }
     Ok(parsed)
+}
+
+/// Allowlisted wrapper around `xagent/scripts/book_experts_mcp.py --cli xagent_gateway`.
+/// Restricts `export_ca` writes strictly under `safe_export_root/<module>`.
+pub fn call_xagent_gateway(
+    xagent_root: &Path,
+    action_raw: &str,
+    payload: &Value,
+    safe_export_root: &Path,
+) -> Result<Value, (u16, String)> {
+    const ALLOWED_ACTIONS: &[&str] = &["route", "diagnose", "review", "playbook", "vs_kb", "export_ca"];
+    let action = action_raw.trim().to_ascii_lowercase();
+    if !ALLOWED_ACTIONS.contains(&action.as_str()) {
+        return Err((400, format!("disallowed gateway action: {action}")));
+    }
+
+    let mut args_obj = serde_json::Map::new();
+    args_obj.insert("action".into(), json!(action));
+
+    let module_opt = payload
+        .get("module")
+        .or_else(|| payload.get("expert_id"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let validated_module = if let Some(m) = module_opt {
+        Some(validate_expert_id(m).map_err(|e| (400, e))?)
+    } else if action != "route" {
+        return Err((400, format!("module is required for gateway action '{action}'")));
+    } else {
+        None
+    };
+    if let Some(ref m) = validated_module {
+        args_obj.insert("module".into(), json!(m));
+    }
+
+    for key in &["query", "text", "artifact_type"] {
+        if let Some(s) = payload.get(*key).and_then(|v| v.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                args_obj.insert((*key).to_string(), json!(trimmed));
+            }
+        }
+    }
+    if let Some(k) = payload.get("top_k").and_then(|v| v.as_u64()) {
+        args_obj.insert("top_k".into(), json!(k.clamp(1, 20)));
+    }
+    if action == "export_ca" {
+        let m = validated_module.as_deref().unwrap_or("default");
+        let export_dir = safe_export_root.join(m);
+        fs::create_dir_all(&export_dir)
+            .map_err(|e| (500, format!("failed to prepare export dir: {e}")))?;
+        let base_canon = fs::canonicalize(safe_export_root).map_err(|e| (500, e.to_string()))?;
+        let dir_canon = fs::canonicalize(&export_dir).map_err(|e| (500, e.to_string()))?;
+        if !dir_canon.starts_with(&base_canon) {
+            return Err((403, "export directory escaped safe root".into()));
+        }
+        args_obj.insert("output_dir".into(), json!(dir_canon.display().to_string()));
+    }
+
+    let script = xagent_root.join("scripts").join("book_experts_mcp.py");
+    if !script.is_file() {
+        return Err((404, format!("xagent gateway script not found: {}", script.display())));
+    }
+    let script_str = script.display().to_string();
+    let json_arg = Value::Object(args_obj).to_string();
+    let (stdout, stderr, success, latency_ms) = run_python_script_with_timeout(
+        &["-X", "utf8", &script_str, "--cli", "xagent_gateway", &json_arg],
+        None,
+        Duration::from_secs(15),
+        "xagent gateway",
+    )?;
+    if !success {
+        return Err((
+            500,
+            format!("xagent gateway failed: {}", stderr.trim().chars().take(240).collect::<String>()),
+        ));
+    }
+    let mut parsed: Value = serde_json::from_str(stdout.trim())
+        .map_err(|e| (500, format!("invalid JSON from xagent gateway: {e}")))?;
+    parsed["read_only"] = json!(action != "export_ca");
+    parsed["latency_ms"] = json!(latency_ms);
+    Ok(parsed)
+}
+
+/// Strictly dry-run Z-Library book quality & timeliness preview (never downloads).
+pub fn preview_zlibrary_acquire(
+    xagent_root: &Path,
+    query_raw: &str,
+    domain_profile_raw: &str,
+    max_books_raw: u32,
+    min_quality_score_raw: u32,
+) -> Result<Value, (u16, String)> {
+    let query = query_raw.trim();
+    if query.len() < 2 || query.len() > 200 {
+        return Err((400, "query must be 2..=200 characters".into()));
+    }
+    const ALLOWED_PROFILES: &[&str] = &["auto", "fast_tech", "evergreen", "balanced"];
+    let profile = if domain_profile_raw.trim().is_empty() {
+        "auto".to_string()
+    } else {
+        domain_profile_raw.trim().to_ascii_lowercase()
+    };
+    if !ALLOWED_PROFILES.contains(&profile.as_str()) {
+        return Err((400, format!("invalid domain_profile: {profile}")));
+    }
+    let max_books = max_books_raw.clamp(1, 5).to_string();
+    let min_score = min_quality_score_raw.clamp(0, 100).to_string();
+
+    let script = xagent_root.join("scripts").join("zlibrary_bridge.py");
+    if !script.is_file() {
+        return Err((404, format!("zlibrary bridge script not found: {}", script.display())));
+    }
+    let script_str = script.display().to_string();
+    let (stdout, stderr, success, latency_ms) = run_python_script_with_timeout(
+        &[
+            "-X",
+            "utf8",
+            &script_str,
+            "--auto-acquire",
+            "--dry-run",
+            "--query",
+            query,
+            "--domain-profile",
+            &profile,
+            "--max-books",
+            &max_books,
+            "--min-quality-score",
+            &min_score,
+        ],
+        None,
+        Duration::from_secs(25),
+        "zlibrary preview",
+    )?;
+    if let Ok(mut parsed) = serde_json::from_str::<Value>(stdout.trim()) {
+        parsed["dry_run"] = json!(true);
+        parsed["cdp_available"] = json!(success);
+        parsed["latency_ms"] = json!(latency_ms);
+        return Ok(parsed);
+    }
+    if !success {
+        return Err((
+            503,
+            format!("zlibrary preview unavailable: {}", stderr.trim().chars().take(240).collect::<String>()),
+        ));
+    }
+    Err((500, "invalid JSON from zlibrary preview".into()))
 }
 
 #[cfg(test)]
@@ -277,5 +456,39 @@ mod tests {
         assert!((br - 14.4).abs() < 0.01);
         assert_eq!(res["analysis"]["slo_burn_rate"]["alert_severity"], "page_critical_2pct_1h");
         assert!(!res["out_of_scope_boundaries"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_disallowed_gateway_actions_and_bad_module() {
+        let root = resolve_xagent_root();
+        let exp = std::env::temp_dir().join("ga_test_exports");
+        assert!(matches!(call_xagent_gateway(&root, "delete_all", &json!({}), &exp), Err((400, _))));
+        assert!(matches!(call_xagent_gateway(&root, "diagnose", &json!({}), &exp), Err((400, _))));
+        assert!(matches!(call_xagent_gateway(&root, "diagnose", &json!({"module": "../etc"}), &exp), Err((400, _))));
+    }
+
+    #[test]
+    fn rejects_invalid_zlibrary_preview_args() {
+        let root = resolve_xagent_root();
+        assert!(matches!(preview_zlibrary_acquire(&root, "a", "auto", 2, 50), Err((400, _))));
+        assert!(matches!(preview_zlibrary_acquire(&root, "AWS FinOps", "bogus", 2, 50), Err((400, _))));
+    }
+
+    #[test]
+    fn calls_xagent_gateway_route_when_present() {
+        let root = resolve_xagent_root();
+        if !root.join("scripts").join("book_experts_mcp.py").is_file() {
+            return;
+        }
+        let exp = std::env::temp_dir().join("ga_test_exports");
+        let res = call_xagent_gateway(
+            &root,
+            "route",
+            &json!({"query": "AWS Multi-AZ FinOps"}),
+            &exp,
+        )
+        .unwrap();
+        assert_eq!(res["selected_module"], "aws_cloud_architecture");
+        assert_eq!(res["read_only"], true);
     }
 }

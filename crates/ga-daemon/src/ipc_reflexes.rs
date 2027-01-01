@@ -1,6 +1,9 @@
 //! Authenticated HTTP routes for GeneralAgent v2.0.0 Compiled Reflexes (`/reflexes*`).
 
-use crate::cognitive_bridge::{list_cognitive_experts, resolve_experts_dir, run_cognitive_expert};
+use crate::cognitive_bridge::{
+    call_xagent_gateway, list_cognitive_experts, preview_zlibrary_acquire, resolve_experts_dir,
+    resolve_xagent_root, run_cognitive_expert,
+};
 use crate::ipc::{write_json, ControlState};
 use crate::reflex_compiler::{compile_recipe_to_reflex, heal_reflex, record_shadow_result, rollback_reflex};
 use crate::reflex_runtime::{
@@ -38,6 +41,26 @@ pub fn try_handle_reflexes(
             let text = val.get("text").or_else(|| val.get("scenario")).and_then(|v| v.as_str()).unwrap_or("");
             let mode = val.get("mode").and_then(|v| v.as_str()).unwrap_or("auto");
             match run_cognitive_expert(&resolve_experts_dir(), expert_id, text, mode) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/experts/gateway") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let action = val.get("action").and_then(|v| v.as_str()).unwrap_or("");
+            let export_root = state.data_dir.join("expert_exports");
+            match call_xagent_gateway(&resolve_xagent_root(), action, &val, &export_root) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
+        ("POST", "/experts/books/preview") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let query = val.get("query").and_then(|v| v.as_str()).unwrap_or("");
+            let domain_profile = val.get("domain_profile").and_then(|v| v.as_str()).unwrap_or("auto");
+            let max_books = val.get("max_books").and_then(|v| v.as_u64()).unwrap_or(2) as u32;
+            let min_score = val.get("min_quality_score").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
+            match preview_zlibrary_acquire(&resolve_xagent_root(), query, domain_profile, max_books, min_score) {
                 Ok(out) => Some(write_json(stream, 200, out)),
                 Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
             }
