@@ -259,6 +259,8 @@ export default {
   "proseWriteARevisionRequestOrChooseIssueTags": "写一句修改要求，或结合上方 AI 标识回车改写",
   "proseRevisionRequestOrWritingIssueFeedback": "自定义修改或 AI 标识意见",
   "proseSaveAsAnExampleToAvoid": "记为反例",
+  "alsoAddToAntiAiRules": "同时加入全局反 AI 规则",
+  "alsoSaveToPersonalMemory": "同时记入我的记忆",
   "preferenceProposal": {
     "heading": "识别到你的写作偏好",
     "exceptionHint": "例外参考：{{hint}}",

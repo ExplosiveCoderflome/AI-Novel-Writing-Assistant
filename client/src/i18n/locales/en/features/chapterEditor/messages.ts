@@ -259,6 +259,8 @@ export default {
   "proseWriteARevisionRequestOrChooseIssueTags": "Write a revision request or choose issue tags, then press Enter to rewrite",
   "proseRevisionRequestOrWritingIssueFeedback": "Revision request or writing issue feedback",
   "proseSaveAsAnExampleToAvoid": "Save as an example to avoid",
+  "alsoAddToAntiAiRules": "Also add to global Natural Writing Rules",
+  "alsoSaveToPersonalMemory": "Also save to My Memory",
   "preferenceProposal": {
     "heading": "Detected a writing preference",
     "exceptionHint": "Exception note: {{hint}}",

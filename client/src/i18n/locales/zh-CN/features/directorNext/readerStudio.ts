@@ -424,6 +424,13 @@ export default {
     personalRuleGenreUnmatched: "题材未匹配（本书不生效）",
     personalRuleMutedForBook: "本书已屏蔽",
     personalRationaleLine: "偏好原因：{{rationale}}",
+    addToAntiAiRulesAction: "加入全局反 AI 规则",
+    addedToAntiAiRulesLabel: "已加入反 AI 规则",
+    saveToMyMemoryAction: "存入我的记忆",
+    savedToMyMemoryLabel: "已存入我的记忆",
+    antiAiRuleAdded: "已加入全局反 AI 规则，将在后续创作与检测中生效。",
+    antiAiRuleUpdated: "已启用相同的全局反 AI 规则。",
+    antiAiRuleFailed: "加入反 AI 规则失败，请稍后重试。",
     dimensions: {
       language: "语言表达",
       emotion: "情感处理",

@@ -4,6 +4,7 @@ import {
   NOVEL_PERSONAL_INHERIT_MODES,
   PERSONAL_AUTHOR_PREFERENCE_SOURCES,
   PERSONAL_GENRE_TAGS_MAX,
+  PERSONAL_MEMORY_KINDS,
   PERSONAL_RED_LINES_MAX,
   PERSONAL_RULES_MAX,
   type AuthorPreferenceDimension,
@@ -15,6 +16,7 @@ import {
   type PersonalAuthorMemoryProfile,
   type PersonalAuthorPreferenceRule,
   type PersonalAuthorPreferenceSource,
+  type PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
@@ -24,6 +26,7 @@ export const PERSONAL_AUTHOR_MEMORY_SETTING_KEY = "author.personalPreferenceArch
 export const NOVEL_PERSONAL_POLICY_KEY_PREFIX = "author.novelPreferencePolicy.v1:";
 
 const VALID_DIMENSIONS = new Set<string>(AUTHOR_PREFERENCE_DIMENSIONS);
+const VALID_MEMORY_KINDS = new Set<string>(PERSONAL_MEMORY_KINDS);
 const VALID_SOURCES = new Set<string>(PERSONAL_AUTHOR_PREFERENCE_SOURCES);
 const VALID_INHERIT_MODES = new Set<string>(NOVEL_PERSONAL_INHERIT_MODES);
 const UNIVERSAL_GENRE_TAGS = new Set(["通用", "全部", "所有题材", "all", "any", "general"]);
@@ -166,9 +169,13 @@ function parsePersonalRule(raw: unknown): PersonalAuthorPreferenceRule | null {
       ? item.source as PersonalAuthorPreferenceSource
       : "manual"
   );
+  const memoryKind = typeof item.memoryKind === "string" && VALID_MEMORY_KINDS.has(item.memoryKind)
+    ? item.memoryKind as PersonalMemoryKind
+    : undefined;
   return {
     id: item.id.trim(),
     dimension: item.dimension as AuthorPreferenceDimension,
+    ...(memoryKind ? { memoryKind } : {}),
     title: item.title.trim().slice(0, 120),
     ruleStatement: item.ruleStatement.trim().slice(0, 600),
     rationale: typeof item.rationale === "string" && item.rationale.trim()
@@ -286,6 +293,7 @@ export async function updatePersonalAuthorMemoryOverview(patch: {
 
 export async function createPersonalAuthorPreferenceRule(input: {
   dimension: AuthorPreferenceDimension;
+  memoryKind?: PersonalMemoryKind;
   title: string;
   ruleStatement: string;
   rationale?: string | null;
@@ -311,6 +319,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
       : normalizeGenreTags([...existing.genreTags, ...genreTags]);
     const updatedRule: PersonalAuthorPreferenceRule = {
       ...existing,
+      ...(input.memoryKind ? { memoryKind: input.memoryKind } : {}),
       active: input.active ?? true,
       rationale: rationale ?? existing.rationale ?? null,
       genreTags: mergedTags,
@@ -333,6 +342,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
   const rule: PersonalAuthorPreferenceRule = {
     id: `pap-${randomUUID().replace(/-/g, "").slice(0, 12)}`,
     dimension: input.dimension,
+    ...(input.memoryKind ? { memoryKind: input.memoryKind } : {}),
     title,
     ruleStatement,
     rationale,
@@ -355,6 +365,7 @@ export async function updatePersonalAuthorPreferenceRule(
   ruleId: string,
   patch: {
     dimension?: AuthorPreferenceDimension;
+    memoryKind?: PersonalMemoryKind;
     title?: string;
     ruleStatement?: string;
     rationale?: string | null;
@@ -372,6 +383,7 @@ export async function updatePersonalAuthorPreferenceRule(
   const updatedRule: PersonalAuthorPreferenceRule = {
     ...existing,
     ...(patch.dimension !== undefined ? { dimension: patch.dimension } : {}),
+    ...(patch.memoryKind !== undefined ? { memoryKind: patch.memoryKind } : {}),
     ...(patch.title !== undefined ? { title: patch.title.trim().slice(0, 120) } : {}),
     ...(patch.ruleStatement !== undefined ? { ruleStatement: patch.ruleStatement.trim().slice(0, 600) } : {}),
     ...(patch.rationale !== undefined ? { rationale: patch.rationale?.trim() ? patch.rationale.trim().slice(0, 400) : null } : {}),
@@ -458,6 +470,7 @@ export async function exportPersonalAuthorMemory(): Promise<{
       personalRedLines: [...profile.personalRedLines],
       rules: profile.rules.map((rule) => ({
         dimension: rule.dimension,
+        ...(rule.memoryKind ? { memoryKind: rule.memoryKind } : {}),
         title: rule.title,
         ruleStatement: rule.ruleStatement,
         rationale: rule.rationale ?? null,
@@ -501,6 +514,7 @@ export async function importPersonalAuthorMemory(input: {
     importedRules.push({
       id: `pap-${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       dimension: rawRule.dimension,
+      ...(rawRule.memoryKind ? { memoryKind: rawRule.memoryKind } : {}),
       title: rawRule.title.trim().slice(0, 120),
       ruleStatement: rawRule.ruleStatement.trim().slice(0, 600),
       rationale: rawRule.rationale?.trim() ? rawRule.rationale.trim().slice(0, 400) : null,

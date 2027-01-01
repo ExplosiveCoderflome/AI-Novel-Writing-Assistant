@@ -8,7 +8,7 @@ import { mountEnvironment } from "./support/strictComponentHarness.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
 
-test("Personal Writing Memory is a top-level asset & navbar entry using calm WorkspaceColumns layout without admin KPI bloat", () => {
+test("Personal Writing Memory is a top-level asset & navbar slide-over drawer with zero overlap against Style Engine or Anti-AI Rules", () => {
   const routerSrc = fs.readFileSync(path.join(clientRoot, "src/router/index.tsx"), "utf8");
   const sidebarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Sidebar.tsx"), "utf8");
   const navbarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Navbar.tsx"), "utf8");
@@ -16,21 +16,25 @@ test("Personal Writing Memory is a top-level asset & navbar entry using calm Wor
   const overviewSrc = fs.readFileSync(path.join(clientRoot, "src/pages/settings/views/SettingsOverviewPage.tsx"), "utf8");
   const mobileSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/mobile/mobileSiteNavigation.ts"), "utf8");
   const pageSrc = fs.readFileSync(path.join(clientRoot, "src/pages/authorMemory/AuthorMemoryPage.tsx"), "utf8");
+  const streamSrc = fs.readFileSync(path.join(clientRoot, "src/pages/authorMemory/AuthorMemoryStream.tsx"), "utf8");
 
   assert.match(routerSrc, /path:\s*"author-memory"/);
   assert.match(routerSrc, /AuthorMemoryPage/);
   assert.match(sidebarSrc, /title:\s*"assets",\s*items:\s*\[\s*\{\s*to:\s*"\/author-memory"/);
-  assert.match(navbarSrc, /to="\/author-memory"/);
+  assert.match(navbarSrc, /AuthorMemoryDrawer/);
   assert.doesNotMatch(shellSrc, /author-memory/);
   assert.doesNotMatch(overviewSrc, /author-memory/);
   assert.match(mobileSrc, /key:\s*"author-memory"/);
 
-  // Editorial Personal Agent layout: full-width WorkspaceColumns + live preview, zero mx-auto max-w narrowing, zero KPI tiles or native <select>
+  // Calm Personal Agent layout: WorkspaceColumns + live preview, clear division links to Style Engine & Anti-AI Rules, zero KPI tiles or native <select>
   assert.match(pageSrc, /WorkspaceColumns/);
   assert.match(pageSrc, /AuthorMemoryLivePreview/);
+  assert.match(streamSrc, /\/style-engine/);
+  assert.match(streamSrc, /\/anti-ai-rules/);
   assert.doesNotMatch(pageSrc, /AssetLibraryStatusGrid/);
   assert.doesNotMatch(pageSrc, /mx-auto\s+w-full\s+max-w-/);
   assert.doesNotMatch(pageSrc, /<select[\s>]/);
+  assert.doesNotMatch(streamSrc, /<select[\s>]/);
 });
 
 test("AuthorMemoryPage renders personal profile, toggles global inheritance, and updates rules", async (t) => {
@@ -122,11 +126,12 @@ test("AuthorMemoryPage renders personal profile, toggles global inheritance, and
     });
     await flush();
 
-    assert.match(container.textContent, /个人创作记忆/);
+    assert.match(container.textContent, /我的创作记忆/);
     assert.match(container.textContent, /AI 眼中的你/);
-    assert.match(container.textContent, /用具体动作传达情绪/);
-    assert.match(container.textContent, /来自《旧雨录》/);
-    assert.match(container.textContent, /不写强行降智的误会/);
+    assert.match(container.textContent, /优先使用动作细节替代心理直白剖析/);
+    assert.match(container.textContent, /记于《旧雨录》/);
+    assert.match(container.textContent, /写法引擎/);
+    assert.match(container.textContent, /反 AI 规则/);
 
     const toggleSwitch = container.querySelector('[role="switch"]');
     assert.ok(toggleSwitch, "inline default inheritance switch must render");
@@ -293,6 +298,90 @@ test("AuthorPreferenceSection renders inherited personal memory without Router, 
     const policyPut = requests.find((req) => req.method === "PUT" && req.url === "/novels/novel-ui-1/v1/preferences/personal-policy");
     assert.ok(policyPut, "muting an inherited rule must PUT personal-policy");
     assert.deepEqual(policyPut.body.mutedPersonalRuleIds, ["pap-uni"]);
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
+    container.remove();
+  }
+});
+
+test("BookFeedbackRulesDrawer promotes editor-marked AI traces to global Anti-AI Rules and excerpt-free My Memory", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BookFeedbackRulesDrawer } from './pages/directorNext/workspace/editing/BookFeedbackRulesDrawer';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const posts = [];
+  const origPost = components.apiClient.post;
+  components.apiClient.post = async (url, body) => {
+    posts.push({ url, body });
+    return { data: { success: true, data: { created: true } } };
+  };
+  t.after(() => {
+    components.apiClient.post = origPost;
+  });
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.BookFeedbackRulesDrawer, {
+            novelId: "novel-fb-1",
+            summary: {
+              profileId: "sp-1",
+              profileName: "《雨夜》作者写法纠偏",
+              isBookOwned: true,
+              contrastPairs: [
+                {
+                  aiPattern: "他深吸一口气，眼神中闪过一丝复杂的情绪（甲书私密原句）",
+                  preferred: "用具体手部动作和沉默停顿表现犹豫",
+                  note: "AI 味太重 · 避免直白心理总结",
+                },
+              ],
+            },
+            removingPattern: null,
+            onRemove: () => {},
+          }),
+        ),
+      );
+    });
+    await flush();
+
+    const antiAiBtn = Array.from(container.querySelectorAll("button"))
+      .find((btn) => btn.textContent?.includes("加入全局反 AI 规则"));
+    assert.ok(antiAiBtn, "Add to Anti-AI Rules button must render");
+    await act(async () => { antiAiBtn.click(); });
+    await flush();
+
+    const antiAiPost = posts.find((item) => item.url === "/anti-ai-rules/from-feedback");
+    assert.ok(antiAiPost, "clicking button must POST /anti-ai-rules/from-feedback");
+    assert.equal(antiAiPost.body.globalBaselineEnabled, true);
+
+    const memoryBtn = Array.from(container.querySelectorAll("button"))
+      .find((btn) => btn.textContent?.includes("存入我的记忆"));
+    assert.ok(memoryBtn, "Save to My Memory button must render");
+    await act(async () => { memoryBtn.click(); });
+    await flush();
+
+    const memoryPost = posts.find((item) => item.url === "/author-memory/rules");
+    assert.ok(memoryPost, "clicking Save to My Memory must POST /author-memory/rules");
+    assert.equal(memoryPost.body.memoryKind, "craft");
+    assert.ok(!JSON.stringify(memoryPost.body).includes("甲书私密原句"), "private manuscript excerpt must be stripped before entering My Memory");
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();

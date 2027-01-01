@@ -105,6 +105,24 @@ export const PERSONAL_AUTHOR_PREFERENCE_SOURCES = [
 
 export type PersonalAuthorPreferenceSource = typeof PERSONAL_AUTHOR_PREFERENCE_SOURCES[number];
 
+export const PERSONAL_MEMORY_KINDS = [
+  "collaboration",
+  "taste",
+  "craft",
+] as const;
+
+export type PersonalMemoryKind = typeof PERSONAL_MEMORY_KINDS[number];
+
+export function inferPersonalMemoryKind(
+  rule: Pick<PersonalAuthorPreferenceRule, "dimension" | "memoryKind">,
+): PersonalMemoryKind {
+  if (rule.memoryKind) return rule.memoryKind;
+  if (rule.dimension === "language" || rule.dimension === "emotion" || rule.dimension === "dialogue") {
+    return "craft";
+  }
+  return "taste";
+}
+
 export const NOVEL_PERSONAL_INHERIT_MODES = [
   "default",
   "enabled",
@@ -120,6 +138,7 @@ export const PERSONAL_RULES_MAX = 100;
 export interface PersonalAuthorPreferenceRule {
   id: string;
   dimension: AuthorPreferenceDimension;
+  memoryKind?: PersonalMemoryKind;
   title: string;
   ruleStatement: string;
   rationale?: string | null;
@@ -182,6 +201,7 @@ export const personalAuthorMemoryOverviewUpdateSchema = z.object({
 
 export const personalAuthorPreferenceRuleCreateSchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  memoryKind: z.enum(PERSONAL_MEMORY_KINDS).optional(),
   title: z.string().trim().min(1).max(120),
   ruleStatement: z.string().trim().min(1).max(600),
   rationale: z.string().trim().max(400).nullable().optional(),
@@ -194,6 +214,7 @@ export const personalAuthorPreferenceRuleCreateSchema = z.object({
 
 export const personalAuthorPreferenceRuleUpdateSchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS).optional(),
+  memoryKind: z.enum(PERSONAL_MEMORY_KINDS).optional(),
   title: z.string().trim().min(1).max(120).optional(),
   ruleStatement: z.string().trim().min(1).max(600).optional(),
   rationale: z.string().trim().max(400).nullable().optional(),
@@ -202,6 +223,7 @@ export const personalAuthorPreferenceRuleUpdateSchema = z.object({
 }).refine(
   (value) => (
     value.dimension !== undefined
+    || value.memoryKind !== undefined
     || value.title !== undefined
     || value.ruleStatement !== undefined
     || value.rationale !== undefined
@@ -213,6 +235,7 @@ export const personalAuthorPreferenceRuleUpdateSchema = z.object({
 
 export const personalAuthorMemoryExportRuleSchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  memoryKind: z.enum(PERSONAL_MEMORY_KINDS).optional(),
   title: z.string().trim().min(1).max(120),
   ruleStatement: z.string().trim().min(1).max(600),
   rationale: z.string().trim().max(400).nullable().optional(),

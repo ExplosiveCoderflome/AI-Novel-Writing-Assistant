@@ -1,7 +1,8 @@
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useRef, useState } from "react";
 import { SlidersHorizontal, Sparkles } from "lucide-react";
 import LLMSelector from "@/components/common/LLMSelector";
+import { AuthorMemoryDrawer } from "@/pages/authorMemory/AuthorMemoryDrawer";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import AppVersionBadge from "@/components/layout/AppVersionBadge";
 import GlobalNavigationMenu from "./navigation/GlobalNavigationMenu";
@@ -38,6 +39,7 @@ export default function Navbar(props: NavbarProps) {
   const showWorkspaceToggle = Boolean(workspaceNavMode && onWorkspaceNavModeChange);
   const useMobileAutoDirectorShell = shouldUseAutoDirectorMobileFullWidthContent(location.pathname);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false);
   const brandClickTimesRef = useRef<number[]>([]);
   const handleBrandClick = () => {
     const now = Date.now();
@@ -85,18 +87,18 @@ export default function Navbar(props: NavbarProps) {
         {!demoSession ? (
           <>
             <Button
-              asChild
+              type="button"
               size="sm"
-              variant={location.pathname === "/author-memory" ? "secondary" : "outline"}
+              variant={memoryDrawerOpen || location.pathname === "/author-memory" ? "secondary" : "outline"}
               title={t("authorMemoryHint")}
               aria-label={t("authorMemory")}
               className="gap-1.5 whitespace-nowrap"
+              onClick={() => setMemoryDrawerOpen(true)}
             >
-              <Link to="/author-memory">
-                <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-                <span className="hidden xl:inline">{t("authorMemory")}</span>
-              </Link>
+              <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span className="hidden xl:inline">{t("authorMemory")}</span>
             </Button>
+            <AuthorMemoryDrawer open={memoryDrawerOpen} onOpenChange={setMemoryDrawerOpen} />
             <Button
               type="button"
               size="sm"

@@ -8,7 +8,10 @@
 
 ## 决策
 
-- **独立于单部作品与具体模型的作者记忆档案**：使用 `AppSetting` 键 `author.personalPreferenceArchive.v1` 持久化 `PersonalAuthorMemoryProfile`（含全局默认继承开关 `defaultInheritForNovels`、个人创作底色 `writingIdentity`、个人长期雷区 `personalRedLines` 和结构化长期偏好规则 `rules`），不依赖单本 `Novel` 外键，删除任何小说或切换模型均不丢失。
+- **与写法引擎、反 AI 规则清晰分工，拒绝重复配置**：
+  - **写法引擎**（`/style-engine`）负责可切换的文风与笔法皮肤（句式、语域、节奏、范文提取）。
+  - **反 AI 规则**（`/anti-ai-rules`）负责全局 AI 腔拦截与自动改写护栏；在章节编辑与正文阅读中标记 AI 痕迹时，支持直接勾选或一键升级加入全局 `AntiAiRule`（`POST /api/anti-ai-rules/from-feedback`）。
+  - **我的创作记忆**（顶部右上角滑出抽屉 + `/author-memory`）只聚焦属于作者本人的 `合作习惯 / 故事品味 / 表达偏好`（`memoryKind`），支持随时随手记一条、一键忘掉，并支持从章节编辑的「不喜欢的语言 / 反例」中剥离私密原文后一键沉淀进来。
 - **单书覆盖策略同样零破坏迁移**：使用 `AppSetting` 键 `author.novelPreferencePolicy.v1:<novelId>` 保存每本书的继承策略（`default | enabled | disabled`）以及单书屏蔽清单（`mutedPersonalRuleIds`、`muteWritingIdentity`、`mutedRedLines`），无需改动数据库 Schema，SQLite 与 PostgreSQL 行为完全一致。
 - **显式授权、严格隔离、永不越权**：
   - 全局默认继承 `defaultInheritForNovels` 初始为 `false`，确保既有作品与历史测试不被静默影响；作者可在左侧「资产 → 个人创作记忆」或顶部栏快捷入口（`/author-memory`）一键开启全局默认继承，或在任意作品的「作者偏好」页单独开关或屏蔽具体条目。
@@ -44,8 +47,12 @@
 - `server/src/services/novel/personalization/AuthorPersonalizationService.ts`
 - `server/src/services/novel/personalization/authorPreferenceManagement.ts`
 - `server/src/routes/authorMemory.ts`
+- `server/src/routes/styleEngine.ts`（`POST /api/anti-ai-rules/from-feedback`）
 - `server/src/modules/novel/production/http/novelV1PreferenceRoutes.ts`
+- `client/src/pages/authorMemory/AuthorMemoryDrawer.tsx`
+- `client/src/pages/authorMemory/AuthorMemoryStream.tsx`
 - `client/src/pages/authorMemory/AuthorMemoryPage.tsx`
+- `client/src/pages/directorNext/workspace/editing/BookFeedbackRulesDrawer.tsx`
 - `client/src/pages/directorNext/workspace/studio/AuthorPersonalMemoryPanel.tsx`
 - `client/src/pages/directorNext/workspace/studio/AuthorPreferenceSection.tsx`
 

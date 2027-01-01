@@ -1,8 +1,16 @@
 import {humanStyleIssueLabel, humanStyleIssueHint} from "@/lib/prosePresentation";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useState } from "react";
 import { HUMAN_STYLE_ISSUE_TAGS, type HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { Button } from "@/components/ui/button";
+
+export interface QuickHumanFeedbackPayload {
+  issueTags: HumanStyleIssueTag[];
+  feedbackNote?: string;
+  mode: "rewrite" | "record";
+  alsoAddAntiAiRule?: boolean;
+  alsoSavePersonalMemory?: boolean;
+}
 
 export function QuickHumanFeedbackBar({
   disabled = false,
@@ -11,21 +19,33 @@ export function QuickHumanFeedbackBar({
 }: {
   disabled?: boolean;
   onInstruction?: (instruction: string) => void;
-  onFeedback?: (input: { issueTags: HumanStyleIssueTag[]; feedbackNote?: string; mode: "rewrite" | "record" }) => void;
+  onFeedback?: (input: QuickHumanFeedbackPayload) => void;
 }) {
   useUiTranslation("chapterEditor");
   const [tags, setTags] = useState<HumanStyleIssueTag[]>([]);
   const [note, setNote] = useState("");
+  const [alsoAddAntiAiRule, setAlsoAddAntiAiRule] = useState(false);
+  const [alsoSavePersonalMemory, setAlsoSavePersonalMemory] = useState(false);
   const trimmedNote = note.trim();
   const hasSignal = tags.length > 0 || trimmedNote.length > 0;
 
+  function buildPayload(mode: "rewrite" | "record"): QuickHumanFeedbackPayload {
+    return {
+      issueTags: tags,
+      feedbackNote: trimmedNote || undefined,
+      mode,
+      ...(alsoAddAntiAiRule ? { alsoAddAntiAiRule: true } : {}),
+      ...(alsoSavePersonalMemory ? { alsoSavePersonalMemory: true } : {}),
+    };
+  }
+
   function handleRewrite() {
     if (!hasSignal) return;
-    if (tags.length === 0 && trimmedNote && onInstruction) {
+    if (tags.length === 0 && trimmedNote && !alsoAddAntiAiRule && !alsoSavePersonalMemory && onInstruction) {
       onInstruction(trimmedNote);
       return;
     }
-    onFeedback?.({ issueTags: tags, feedbackNote: trimmedNote || undefined, mode: "rewrite" });
+    onFeedback?.(buildPayload("rewrite"));
   }
 
   return (
@@ -76,11 +96,35 @@ export function QuickHumanFeedbackBar({
             size="sm"
             variant="outline"
             disabled={disabled || !hasSignal}
-            onClick={() => onFeedback({ issueTags: tags, feedbackNote: trimmedNote || undefined, mode: "record" })}
+            onClick={() => onFeedback(buildPayload("record"))}
           >{uiI18n.t("proseSaveAsAnExampleToAvoid", {ns: "chapterEditor"})}</Button>
         ) : null}
         <Button size="sm" disabled={disabled || !hasSignal} onClick={handleRewrite}>{uiI18n.t("aiRevision", {ns: "chapterEditor"})}</Button>
       </div>
+      {onFeedback && hasSignal ? (
+        <div className="flex flex-wrap items-center gap-3 px-1 text-[11px] text-muted-foreground">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground">
+            <input
+              type="checkbox"
+              checked={alsoAddAntiAiRule}
+              disabled={disabled}
+              onChange={(event) => setAlsoAddAntiAiRule(event.target.checked)}
+              className="h-3.5 w-3.5 accent-primary"
+            />
+            <span>{uiI18n.t("alsoAddToAntiAiRules", { ns: "chapterEditor" })}</span>
+          </label>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground">
+            <input
+              type="checkbox"
+              checked={alsoSavePersonalMemory}
+              disabled={disabled}
+              onChange={(event) => setAlsoSavePersonalMemory(event.target.checked)}
+              className="h-3.5 w-3.5 accent-primary"
+            />
+            <span>{uiI18n.t("alsoSaveToPersonalMemory", { ns: "chapterEditor" })}</span>
+          </label>
+        </div>
+      ) : null}
     </div>
   );
 }

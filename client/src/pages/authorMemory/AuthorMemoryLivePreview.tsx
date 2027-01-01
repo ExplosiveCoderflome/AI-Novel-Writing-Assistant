@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
-import { ShieldAlert, Sparkles } from "lucide-react";
-import type { PersonalAuthorMemoryProfile } from "@ai-novel/shared/types/novel/authorPersonalization";
+import { Sparkles } from "lucide-react";
+import {
+  PERSONAL_MEMORY_KINDS,
+  inferPersonalMemoryKind,
+  type PersonalAuthorMemoryProfile,
+} from "@ai-novel/shared/types/novel/authorPersonalization";
 import { useTranslation } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 interface AuthorMemoryLivePreviewProps {
   profile: PersonalAuthorMemoryProfile;
-  writingIdentityDraft: string;
 }
 
 function matchesPreviewGenre(genreTags: ReadonlyArray<string>, selectedGenre: string | null): boolean {
@@ -19,11 +22,8 @@ function matchesPreviewGenre(genreTags: ReadonlyArray<string>, selectedGenre: st
   });
 }
 
-export function AuthorMemoryLivePreview({
-  profile,
-  writingIdentityDraft,
-}: AuthorMemoryLivePreviewProps) {
-  const { t } = useTranslation(["settingsPages", "directorNext"]);
+export function AuthorMemoryLivePreview({ profile }: AuthorMemoryLivePreviewProps) {
+  const { t } = useTranslation("settingsPages");
   const [previewGenre, setPreviewGenre] = useState<string | null>(null);
 
   const activeRules = useMemo(
@@ -51,13 +51,20 @@ export function AuthorMemoryLivePreview({
     [activeRules, effectivePreviewGenre],
   );
 
-  const identityText = writingIdentityDraft.trim();
-  const hasAnything = Boolean(identityText) || profile.personalRedLines.length > 0 || activeRules.length > 0;
+  const grouped = useMemo(
+    () => PERSONAL_MEMORY_KINDS
+      .map((kind) => ({
+        kind,
+        items: visibleRules.filter((rule) => inferPersonalMemoryKind(rule) === kind),
+      }))
+      .filter((group) => group.items.length > 0),
+    [visibleRules],
+  );
 
   return (
     <aside
       aria-label={t("authorMemory.previewHeading")}
-      className="min-w-0 rounded-xl bg-muted/35 p-5 sm:p-6 xl:sticky xl:top-6"
+      className="min-w-0 rounded-xl bg-muted/30 p-5 sm:p-6 xl:sticky xl:top-6"
       data-testid="author-memory-live-preview"
     >
       <div className="space-y-5">
@@ -99,7 +106,7 @@ export function AuthorMemoryLivePreview({
                 className={cn(
                   "rounded-full px-2.5 py-1 text-xs transition-colors",
                   effectivePreviewGenre === null
-                    ? "bg-foreground text-background font-medium"
+                    ? "bg-foreground font-medium text-background"
                     : "bg-background/70 text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -113,7 +120,7 @@ export function AuthorMemoryLivePreview({
                   className={cn(
                     "rounded-full px-2.5 py-1 text-xs transition-colors",
                     effectivePreviewGenre === tag
-                      ? "bg-foreground text-background font-medium"
+                      ? "bg-foreground font-medium text-background"
                       : "bg-background/70 text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -124,65 +131,28 @@ export function AuthorMemoryLivePreview({
           </div>
         ) : null}
 
-        {!hasAnything ? (
-          <div className="space-y-2 rounded-lg bg-background/65 px-4 py-5">
-            <p className="text-sm font-medium text-foreground">
-              {t("authorMemory.previewEmptyTitle")}
-            </p>
-            <p className="text-xs leading-6 text-muted-foreground">
-              {t("authorMemory.previewEmptyBody")}
-            </p>
+        {grouped.length === 0 ? (
+          <div className="space-y-1.5 rounded-lg bg-background/65 px-4 py-5">
+            <p className="text-sm font-medium text-foreground">{t("authorMemory.previewEmptyTitle")}</p>
+            <p className="text-xs leading-6 text-muted-foreground">{t("authorMemory.previewEmptyBody")}</p>
           </div>
         ) : (
-          <div className="space-y-5 rounded-lg bg-background/75 p-4">
-            {identityText ? (
-              <div className="space-y-1.5">
+          <div className="space-y-4 rounded-lg bg-background/75 p-4">
+            {grouped.map((group, index) => (
+              <div key={group.kind} className={cn("space-y-2", index > 0 && "border-t border-border/50 pt-3.5")}>
                 <h3 className="text-xs font-medium text-muted-foreground">
-                  {t("authorMemory.previewIdentityBlock")}
-                </h3>
-                <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
-                  {identityText}
-                </p>
-              </div>
-            ) : null}
-
-            {profile.personalRedLines.length > 0 ? (
-              <div className={cn("space-y-2", identityText && "border-t border-border/50 pt-4")}>
-                <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{t("authorMemory.previewRedLinesBlock")}</span>
+                  {t(`authorMemory.kinds.${group.kind}`)}（{group.items.length}）
                 </h3>
                 <ul className="space-y-1.5 text-xs leading-5 text-foreground/90">
-                  {profile.personalRedLines.map((line) => (
-                    <li key={line} className="flex items-start gap-2">
-                      <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted-foreground/70" aria-hidden="true" />
-                      <span className="min-w-0 break-words">{line}</span>
+                  {group.items.map((rule) => (
+                    <li key={rule.id} className="flex items-start gap-2">
+                      <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-primary/70" aria-hidden="true" />
+                      <span className="min-w-0 break-words">{rule.ruleStatement}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-            ) : null}
-
-            {visibleRules.length > 0 ? (
-              <div className={cn("space-y-2.5", (identityText || profile.personalRedLines.length > 0) && "border-t border-border/50 pt-4")}>
-                <h3 className="text-xs font-medium text-muted-foreground">
-                  {t("authorMemory.previewRulesBlock", { count: visibleRules.length })}
-                </h3>
-                <ul className="space-y-2.5">
-                  {visibleRules.map((rule) => (
-                    <li key={rule.id} className="space-y-0.5 text-xs leading-5">
-                      <div className="flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-muted-foreground">
-                          [{t(`readerStudio.preferences.dimensions.${rule.dimension}`, { ns: "directorNext" })}]
-                        </span>
-                        <span className="font-medium text-foreground">{rule.title}</span>
-                      </div>
-                      <p className="text-muted-foreground">{rule.ruleStatement}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            ))}
           </div>
         )}
 

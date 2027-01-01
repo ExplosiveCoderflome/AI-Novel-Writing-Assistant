@@ -68,6 +68,8 @@ import {
 } from "./useChapterEditorLayout";
 import { ChapterEditorTopBar, ChapterQualityNoticeCard } from "./ChapterEditorTopBar";
 import { ChapterEditorFocusBanner } from "./ChapterEditorFocusBanner";
+import type { QuickHumanFeedbackPayload } from "./assistant/QuickHumanFeedbackBar";
+import { promoteMarkedProseFeedback } from "./feedback/promoteFeedback";
 import { useAuthorFeedback } from "./feedback/useAuthorFeedback";
 import {
   AuthorPreferenceCandidateBanner,
@@ -964,24 +966,26 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setRevisionInstruction(`${uiI18n.t("focusedReviewApplyPrefix", { ns: "chapterEditor" })}${issue.fixSuggestion}`);
   };
 
-  const handleQuickHumanFeedback = (input: {
-    issueTags: HumanStyleIssueTag[];
-    feedbackNote?: string;
-    mode: "rewrite" | "record";
-  }) => {
+  const handleQuickHumanFeedback = (input: QuickHumanFeedbackPayload) => {
     const target = getSelectionTarget();
     if (!target) {
       toast.error(uiI18n.t("proseSelectAManuscriptPassageBeforeAddingFeedback", { ns: "directorNext" }));
       return;
     }
+    const maybePromote = () => {
+      if (input.alsoAddAntiAiRule || input.alsoSavePersonalMemory) {
+        void promoteMarkedProseFeedback({ queryClient, novelId, excerpt: target.text, issueTags: input.issueTags, feedbackNote: input.feedbackNote, alsoAddAntiAiRule: input.alsoAddAntiAiRule, alsoSavePersonalMemory: input.alsoSavePersonalMemory });
+      }
+    };
     if (input.mode === "record") {
       recordFeedbackMutation.mutate({
         excerpt: target.text,
         issueTags: input.issueTags,
         feedbackNote: input.feedbackNote,
-      });
+      }, { onSuccess: maybePromote });
       return;
     }
+    maybePromote();
     const note = input.feedbackNote?.trim() ?? "";
     runRevision("freeform", "selection", {
       instruction: buildHumanFeedbackInstruction(input.issueTags, note),
@@ -1219,6 +1223,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         ) : effectiveLayout !== "immersive" ? (
         <div className="order-2 min-h-0 overflow-hidden xl:order-none">
             <ChapterEditorDirectorPanel
+              novelId={novelId}
               workspace={workspace}
               workspaceStatus={workspaceStatus}
               selectedDiagnosticCard={assistantDiagnosticCard}

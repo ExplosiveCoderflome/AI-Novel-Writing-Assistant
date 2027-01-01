@@ -424,6 +424,13 @@ export default {
     personalRuleGenreUnmatched: "Genre unmatched (inactive here)",
     personalRuleMutedForBook: "Muted for this book",
     personalRationaleLine: "Why: {{rationale}}",
+    addToAntiAiRulesAction: "Add to Anti-AI Rules",
+    addedToAntiAiRulesLabel: "Added to Anti-AI Rules",
+    saveToMyMemoryAction: "Save to My Memory",
+    savedToMyMemoryLabel: "Saved to My Memory",
+    antiAiRuleAdded: "Added to global Natural Writing Rules for future drafting and checks.",
+    antiAiRuleUpdated: "Enabled the matching global Natural Writing Rule.",
+    antiAiRuleFailed: "Could not add this pattern to Natural Writing Rules. Please try again.",
     dimensions: {
       language: "Language",
       emotion: "Emotion",

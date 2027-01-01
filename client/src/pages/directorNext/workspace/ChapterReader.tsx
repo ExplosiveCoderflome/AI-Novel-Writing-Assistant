@@ -29,6 +29,7 @@ import { ChapterModeSwitch } from "./editing/ChapterModeSwitch";
 import { useDraftWordCount } from "@/pages/novels/components/chapterEditor/largeDocument";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
+import { promoteMarkedProseFeedback } from "@/pages/novels/components/chapterEditor/feedback/promoteFeedback";
 import { ChapterVersionsDialog } from "./history/ChapterVersionsDialog";
 import { WorkspaceSurface } from "./WorkspaceSurface";
 import { resolveWorkspaceChapterProvenance } from "./chapterProvenance";
@@ -557,22 +558,34 @@ export function ChapterReader({
   });
 
   const recordFeedbackMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (options?: { alsoAddAntiAiRule?: boolean; alsoSavePersonalMemory?: boolean }) => {
       if (!selectedRange) {
         throw createUiMessageError({key:"directorNext:proseSelectAManuscriptPassageBeforeAddingFeedback",fallback:"请先选中正文片段再标记。"});
       }
-      return recordNovelHumanStyleFeedback(novelId, edition.id, {
+      const response = await recordNovelHumanStyleFeedback(novelId, edition.id, {
         excerpt: selectedRange.text,
         issueTags,
         feedbackNote: feedbackNote.trim() || undefined,
       });
+      return { response, excerpt: selectedRange.text, tags: [...issueTags], note: feedbackNote.trim() || undefined, options };
     },
-    onSuccess: async (response) => {
+    onSuccess: async ({ response, excerpt, tags, note, options }) => {
       const count = response.data?.contrastPairs.length ?? 0;
       clearSelectionFeedback();
       clearLocateState();
       setSavedNotice(createUiFeedback("directorNext:proseExampleSavedInTotalFutureWritingAndRevisions", "已记入本书写法反例库（当前共 {{count}} 条），后续创作与修文会自动避开这类写法。", {count}));
       await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
+      if (options?.alsoAddAntiAiRule || options?.alsoSavePersonalMemory) {
+        void promoteMarkedProseFeedback({
+          queryClient,
+          novelId,
+          excerpt,
+          issueTags: tags,
+          feedbackNote: note,
+          alsoAddAntiAiRule: options.alsoAddAntiAiRule,
+          alsoSavePersonalMemory: options.alsoSavePersonalMemory,
+        });
+      }
     },
     onError: (error) => {
       setSelectionError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheExampleCouldNotBeSavedTryAgain", "记录反例失败，请稍后重试。"));
@@ -1098,6 +1111,7 @@ export function ChapterReader({
 
       {!isPreview && showRulesDrawer && feedbackQuery.data?.data ? (
         <BookFeedbackRulesDrawer
+          novelId={novelId}
           summary={feedbackQuery.data.data}
           removingPattern={removeFeedbackMutation.isPending ? (removeFeedbackMutation.variables ?? null) : null}
           onRemove={(aiPattern) => removeFeedbackMutation.mutate(aiPattern)}
@@ -1251,7 +1265,7 @@ export function ChapterReader({
                 clearSelectionFeedback();
               }}
               onRequestRewrite={() => selectionRewriteMutation.mutate()}
-              onRecordOnly={() => recordFeedbackMutation.mutate()}
+              onRecordOnly={(options) => recordFeedbackMutation.mutate(options)}
               onSelectCandidate={setActiveCandidateId}
               onApplyCandidate={(candidate, saveContrastPair) => applyCandidateMutation.mutate({ candidate, saveContrastPair })}
               onDismissCandidates={() => {

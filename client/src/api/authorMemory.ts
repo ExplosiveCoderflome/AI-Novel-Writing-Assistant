@@ -6,6 +6,7 @@ import type {
   PersonalAuthorMemoryProfile,
   PersonalAuthorPreferenceRule,
   PersonalAuthorPreferenceSource,
+  PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { apiClient } from "./client";
 
@@ -23,12 +24,15 @@ export async function updatePersonalAuthorMemoryProfile(payload: {
 
 export async function createPersonalAuthorPreference(payload: {
   dimension: AuthorPreferenceDimension;
+  memoryKind?: PersonalMemoryKind;
   title: string;
   ruleStatement: string;
   rationale?: string | null;
   genreTags?: string[];
   active?: boolean;
   source?: PersonalAuthorPreferenceSource;
+  sourceNovelId?: string | null;
+  sourceNovelTitle?: string | null;
 }) {
   return (
     await apiClient.post<ApiResponse<{
@@ -43,6 +47,7 @@ export async function updatePersonalAuthorPreference(
   ruleId: string,
   payload: {
     dimension?: AuthorPreferenceDimension;
+    memoryKind?: PersonalMemoryKind;
     title?: string;
     ruleStatement?: string;
     rationale?: string | null;

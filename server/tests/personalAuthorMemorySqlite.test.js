@@ -6,6 +6,7 @@ const { z } = require("zod");
 const { prisma } = require("../dist/db/prisma.js");
 const { errorHandler } = require("../dist/middleware/errorHandler.js");
 const authorMemoryRouter = require("../dist/routes/authorMemory.js").default;
+const styleEngineRouter = require("../dist/routes/styleEngine.js").default;
 const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
 const {
   PERSONAL_AUTHOR_MEMORY_SETTING_KEY,
@@ -42,6 +43,7 @@ function createTestApp() {
   const app = express();
   app.use(express.json());
   app.use("/api/author-memory", authorMemoryRouter);
+  app.use("/api", styleEngineRouter);
 
   const novelRouter = express.Router();
   registerNovelV1StudioRoutes({
@@ -341,6 +343,40 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     assert.deepEqual(replaceJson.data.profile.personalRedLines, ["不写水字数对话"]);
     assert.equal(replaceJson.data.profile.rules.length, 1);
     assert.equal(replaceJson.data.profile.rules[0].title, "短句优先");
+
+    // 9. Promoting an author-marked AI-trace passage from chapter editing to global Anti-AI Rules (with dedupe)
+    const antiAiRes1 = await fetch(`${baseUrl}/api/anti-ai-rules/from-feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        aiPattern: "他深吸一口气，眼神中闪过一丝难以言喻的复杂情绪。",
+        preferred: "他把烟掐灭，没再抬头。",
+        note: "AI 味太重 · 避免心理总结套话",
+        globalBaselineEnabled: true,
+      }),
+    });
+    assert.equal(antiAiRes1.status, 201);
+    const antiAiJson1 = await antiAiRes1.json();
+    assert.equal(antiAiJson1.data.created, true);
+    assert.equal(antiAiJson1.data.rule.type, "forbidden");
+    assert.equal(antiAiJson1.data.rule.globalBaselineEnabled, true);
+    assert.ok(antiAiJson1.data.rule.detectPatterns.length === 1);
+
+    // Repeating the same marked AI trace deduplicates cleanly instead of failing with unique constraint error
+    const antiAiRes2 = await fetch(`${baseUrl}/api/anti-ai-rules/from-feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        aiPattern: "他深吸一口气，眼神中闪过一丝难以言喻的复杂情绪。",
+        preferred: "用动作替代总结",
+      }),
+    });
+    assert.equal(antiAiRes2.status, 200);
+    const antiAiJson2 = await antiAiRes2.json();
+    assert.equal(antiAiJson2.data.created, false);
+    assert.equal(antiAiJson2.data.rule.id, antiAiJson1.data.rule.id);
+
+    await prisma.antiAiRule.deleteMany({ where: { id: antiAiJson1.data.rule.id } });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await cleanupPersonalMemoryAndNovels(allNovels, allGenres);
