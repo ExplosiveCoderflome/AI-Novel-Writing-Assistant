@@ -8,13 +8,14 @@ import { mountEnvironment } from "./support/strictComponentHarness.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
 
-test("Personal Writing Memory is a top-level asset & navbar entry, not nested under Settings", () => {
+test("Personal Writing Memory is a top-level asset & navbar entry following the AssetLibrary + WorkspaceColumns design system", () => {
   const routerSrc = fs.readFileSync(path.join(clientRoot, "src/router/index.tsx"), "utf8");
   const sidebarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Sidebar.tsx"), "utf8");
   const navbarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Navbar.tsx"), "utf8");
   const shellSrc = fs.readFileSync(path.join(clientRoot, "src/pages/settings/components/SettingsShell.tsx"), "utf8");
   const overviewSrc = fs.readFileSync(path.join(clientRoot, "src/pages/settings/views/SettingsOverviewPage.tsx"), "utf8");
   const mobileSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/mobile/mobileSiteNavigation.ts"), "utf8");
+  const pageSrc = fs.readFileSync(path.join(clientRoot, "src/pages/authorMemory/AuthorMemoryPage.tsx"), "utf8");
 
   assert.match(routerSrc, /path:\s*"author-memory"/);
   assert.match(routerSrc, /AuthorMemoryPage/);
@@ -23,6 +24,15 @@ test("Personal Writing Memory is a top-level asset & navbar entry, not nested un
   assert.doesNotMatch(shellSrc, /author-memory/);
   assert.doesNotMatch(overviewSrc, /author-memory/);
   assert.match(mobileSrc, /key:\s*"author-memory"/);
+
+  // Design system compliance: full-width fluid AssetLibrary + WorkspaceColumns, zero mx-auto max-w narrowing or native <select>
+  assert.match(pageSrc, /AssetLibraryHeader/);
+  assert.match(pageSrc, /AssetLibraryStatusGrid/);
+  assert.match(pageSrc, /AssetLibraryRecommendation/);
+  assert.match(pageSrc, /AssetLibrarySection/);
+  assert.match(pageSrc, /WorkspaceColumns/);
+  assert.doesNotMatch(pageSrc, /mx-auto\s+w-full\s+max-w-/);
+  assert.doesNotMatch(pageSrc, /<select[\s>]/);
 });
 
 test("AuthorMemoryPage renders personal profile, toggles global inheritance, and updates rules", async (t) => {

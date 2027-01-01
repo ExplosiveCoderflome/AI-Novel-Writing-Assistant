@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useTranslation } from "@/i18n";
 
-const FIELD_CLASS = "h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground";
+const FIELD_CLASS = "h-8 rounded-md border border-input bg-background px-2.5 text-base text-foreground sm:text-xs";
 const ACTION_CLASS = "h-7 gap-1 px-2 text-xs text-muted-foreground";
 
 export function parseTagInput(raw: string): string[] {
@@ -184,7 +184,7 @@ export function AuthorMemoryRuleRow({
             value={ruleStatement}
             aria-label={t("authorMemory.ruleLabel")}
             onChange={(event) => setRuleStatement(event.target.value)}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-base text-foreground sm:text-xs"
           />
           <div className="grid gap-2 sm:grid-cols-2">
             <input
