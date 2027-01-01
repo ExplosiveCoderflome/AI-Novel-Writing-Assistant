@@ -262,3 +262,72 @@ test("paused work can go idle and an in-flight model request holds the sandbox",
   assert.equal(activeChecks.find(([name]) => name === "generationJob")[1].where.pendingManualRecovery, false);
   assert.deepEqual(activeChecks.find(([name]) => name === "directorNextRunControl")[1].where.status.in, ["queued", "running"]);
 });
+
+test("prisma.config.ts dependency closure stays independent of @ai-novel/shared and errorHandler", () => {
+  const fs = require("node:fs");
+  const { execFileSync } = require("node:child_process");
+  const serverRoot = path.resolve(__dirname, "..");
+  const entry = path.join(serverRoot, "prisma.config.ts");
+  const visited = new Set();
+  const queue = [entry];
+  const importPattern = /(?:import|export)\s+(?:type\s+)?(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']/g;
+
+  while (queue.length > 0) {
+    const file = queue.shift();
+    if (visited.has(file)) continue;
+    visited.add(file);
+    const source = fs.readFileSync(file, "utf8");
+    for (const match of source.matchAll(importPattern)) {
+      const specifier = match[1];
+      assert.doesNotMatch(
+        specifier,
+        /^@ai-novel\/shared(?:\/|$)/,
+        `${path.relative(serverRoot, file)} must not depend on @ai-novel/shared before prisma:generate`,
+      );
+      assert.doesNotMatch(
+        specifier,
+        /middleware\/errorHandler|deployment\/demo\/config|runtime\/appPaths|config\/diagnostics/,
+        `${path.relative(serverRoot, file)} must not pull errorHandler, demo/config, appPaths, or diagnostics into prisma.config.ts`,
+      );
+      if (specifier.startsWith(".")) {
+        const base = path.resolve(path.dirname(file), specifier);
+        const candidates = [base, `${base}.ts`, path.join(base, "index.ts")];
+        const resolved = candidates.find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
+        assert.ok(resolved, `Unable to resolve relative import ${specifier} from ${path.relative(serverRoot, file)}`);
+        queue.push(resolved);
+      }
+    }
+  }
+
+  assert.ok(visited.has(path.join(serverRoot, "src", "config", "database.ts")));
+  assert.ok(visited.has(path.join(serverRoot, "src", "platform", "deployment", "demo", "env.ts")));
+
+  // Runtime check in a fresh process where @ai-novel/shared cannot be resolved at all (simulating fresh checkout before build).
+  const probeScript = [
+    "const Module = require('node:module');",
+    "const orig = Module._resolveFilename;",
+    "Module._resolveFilename = function(req, ...rest) {",
+    "  if (req === '@ai-novel/shared' || req.startsWith('@ai-novel/shared/')) throw new Error('blocked @ai-novel/shared: ' + req);",
+    "  return orig.call(this, req, ...rest);",
+    "};",
+    "const { resolveDatabaseRuntimeConfig } = require('./dist/config/database');",
+    "const pg = resolveDatabaseRuntimeConfig();",
+    "if (pg.provider !== 'postgresql' || !pg.prismaSchemaPath.endsWith('schema.prisma')) throw new Error('bad pg config: ' + JSON.stringify(pg));",
+    "delete process.env.DATABASE_URL; delete process.env.AI_NOVEL_DATABASE_MODE;",
+    "const sqlite = resolveDatabaseRuntimeConfig();",
+    "if (sqlite.provider !== 'sqlite' || !sqlite.prismaSchemaPath.endsWith('schema.sqlite.prisma')) throw new Error('bad sqlite config: ' + JSON.stringify(sqlite));",
+    "console.log('ok');",
+  ].join("\n");
+
+  const output = execFileSync(process.execPath, ["-e", probeScript], {
+    cwd: serverRoot,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      AI_NOVEL_DATABASE_MODE: "postgresql",
+      DATABASE_URL: "postgresql://pgaccept:ci@127.0.0.1:45432/ai_novel_test",
+      AI_NOVEL_DEPLOYMENT: "",
+    },
+  });
+  assert.equal(output.trim(), "ok");
+});

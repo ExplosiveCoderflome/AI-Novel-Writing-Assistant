@@ -97,6 +97,10 @@ PR 验证不注入任何签名密钥。electron-builder 默认在 PR 中连本�
 
 缺少 PG proof、缺少 checks 证明、失败状态、错误 head／run／attempt／version／os／arch／hash、缺更新文件、路径逃逸或符号链接，都必须拒绝上传。`workflow_dispatch` 不得进入上传。`publish-artifacts.cjs --dry-run` 可验证计划但不上传。非发布 pack verify 在摘要／双架构／所需包名失败时同样 fail-closed，且不得开启上传开关。
 
+### Prisma 预检配置依赖边界
+
+`pg-live-gate` 与新工作区 `prisma:generate` 会在构建 `@ai-novel/shared` 之前直接加载 `server/prisma.config.ts`。因此 `server/prisma.config.ts` → `server/src/config/database.ts` 及其直接/间接本地依赖必须保持纯 Node 运行时边界（仅依赖 Node 内置模块和环境变量），**严禁**引入 `@ai-novel/shared`、`server/src/middleware/errorHandler.ts`、`server/src/platform/deployment/demo/config.ts`、`server/src/runtime/appPaths.ts` 或 `server/src/config/diagnostics.ts`。演示沙盒的纯环境变量判定独立放在 `server/src/platform/deployment/demo/env.ts`，由 `database.ts`、`appPaths.ts`、`diagnostics.ts` 直接引用，避免全新环境因缺少 `shared/dist` 报错或与错误处理模块形成循环依赖；该边界由 `server/tests/demoSandbox.test.js` 持续守卫。
+
 ### Windows Prisma 子进程
 
 Windows 的 `.cmd` 批处理入口不能通过 `spawnSync(..., { shell: false })` 直接运行；典型证据是 `EINVAL` 且 status/signal 均为 null，此时 Prisma 尚未执行。官方 PostgreSQL 部署脚本从 server 工作区解析 `prisma/build/index.js`，用 `process.execPath` 和参数数组启动，避免 shell 解释路径空格与元字符，并保留超时、signal、stdout/stderr 和启动错误诊断。
