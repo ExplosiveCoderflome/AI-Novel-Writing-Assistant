@@ -14,6 +14,7 @@ function fixture(violations, patch = {}) {
       character: { findMany: async () => [] },
       chapter: { findUnique: async () => null },
     } },
+    '../../platform/llm/execution/WritingModelScope': require('../../dist/platform/llm/execution/WritingModelScope'),
     '../../prompting/core/promptRunner': { runStructuredPrompt: async request => {
       requests.push(request);
       return { output: { strategy: 'patch_first', summary: '修一处', requiresFullRewrite: false,
