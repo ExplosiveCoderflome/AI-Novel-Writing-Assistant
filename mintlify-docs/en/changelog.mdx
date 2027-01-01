@@ -12,6 +12,20 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2027-01-01" description="v0.9.15">
+
+- Added a per-book prose prompt mode toggle between Strict Guardrails and Free Creation (light constraints), removing default commercial tropes and micro-punctuation restrictions while preserving established facts, character boundaries, and author red lines.
+- Improved cross-chapter one-way timeline, location, and prop continuity with anti-filler discipline, and added automatic pre-prose stage snapshots before chapter batch runs for safe rollback.
+- Upgraded the public online demo into a keyless editable sandbox preloaded with a complete sample novel, and raised Market Radar default stream idle timeout to 8 minutes (15 minutes max per request).
+- Fixed Director V2 legacy execution-contract pause loops, structured-output truncation retry and routing guidance, undersized chapter budget recommendations, independent candidate review retry budgets, and zeroed step token telemetry.
+- Fixed payoff ledger window directives, required vs. deferrable obligation mutual exclusion, forbidden reveal handling, terminal paid-off guards, cached revision diagnosis on the review route, and request-scoped writing model inheritance across tasks.
+- Fixed built-in Kimi 404 protocol mismatches with active Kimi K3 defaults and specific diagnostics, plus fixes for short-story export prose, read-only exports, bookshelf counts, malformed JSON errors, duplicate offline toasts, title/search limits, and comic export path safety.
+- Thanks to @changanchang for merged PRs #769 (request-scoped writing model inheritance) and #771 (CLI/MCP and visual workbench roadmap), plus PR #770 (absorbed via #772 for Market Radar timeout compatibility).
+- Thanks to @juhuakaipingagier for detailed reproductions and root-cause analyses driving 22 core fixes across #742–#747, #749–#751, #753–#755, #757–#758, and #760–#767.
+- Thanks to @hanki526 for reporting the built-in Kimi 404 connectivity issue (#774) and sharing default chapter length discoverability feedback (#773).
+
+</Update>
+
 <Update label="2026-12-30" description="v0.9.13">
 
 - Added independent AI reader cold-reading with engagement/fatigue curves, persistent second-draft revision with AI safe chapter rewriting, author preference learning, a unified read/edit/revise prose workspace, and a context-aware AI Writing Assistant forming an end-to-end revision and re-read loop.
