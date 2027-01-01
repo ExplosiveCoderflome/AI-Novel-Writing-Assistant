@@ -200,18 +200,34 @@ export default {
       "unknown": "未知"
     }
   },
+  "adjustInSettings": "去设置调整",
   "routeSetupMode": {
-    "unifiedTab": "统一单模型（推荐）",
+    "unifiedTab": "统一单模型",
+    "dualTab": "快慢双模型（省钱提速）",
+    "tasksTab": "按任务分配（5 项）",
     "advancedTab": "按任务精细分配（{{count, number}} 项）",
-    "unifiedTitle": "统一使用一个默认模型",
-    "unifiedDescription": "适合大多数创作者：所有新建任务（大纲、正文、审核、精修等）默认使用下方选定的模型；已启动的自动导演会保持原有模型快照不受影响。",
+    "unifiedTitle": "统一使用一个主力模型",
+    "unifiedDescription": "适合大多数作者：全站策划、写作、审校、摘要与对话统一使用同一个模型，并自动保留各任务最佳温度；已启动的自动导演保持原有模型快照。",
+    "dualTitle": "主力创作 + 轻量辅助（双模型搭配）",
+    "dualDescription": "把最吃推理与文笔的核心创作交给强模型，把高频摘要、事实提取与日常对话交给更快更便宜的轻量模型，兼顾成稿质量与成本。",
+    "dualPrimaryTitle": "主力创作模型",
+    "dualPrimaryHint": "用于：策划与规划、正文写作、审校与修文、重大冲突复核",
+    "dualLightweightTitle": "轻量辅助模型",
+    "dualLightweightHint": "用于：章节摘要、事实与设定提取、快速初检、日常对话",
+    "dualApplyButton": "保存双模型方案",
     "currentSummarySingle": "当前所有任务统一使用：{{provider}} / {{model}}",
-    "currentSummaryMixed": "当前已为不同任务配置了 {{count, number}} 组模型；保留各自配置可直接切换到“按任务精细分配”。",
+    "currentSummaryDual": "当前为快慢双模型：主力 {{primary}} · 轻量 {{lightweight}}",
+    "currentSummaryMixed": "当前已为不同任务配置了 {{count, number}} 组模型；可在“按任务分配”中查看或调整。",
     "providerLabel": "模型厂商",
-    "modelLabel": "默认模型",
-    "applyToAllButton": "应用到全部新建任务",
-    "applyingButton": "正在应用…",
-    "expandAdvancedButton": "按任务精细分配",
-    "preserveNotice": "切换视图模式不会删除或覆盖任何已保存的任务路由。"
+    "modelLabel": "模型",
+    "applyToAllButton": "应用到全部任务",
+    "applyingButton": "正在保存…",
+    "expandAdvancedButton": "按任务分配",
+    "preserveNotice": "切换模式仅改变视图，不会覆盖已保存的路由，点击保存后生效。",
+    "splitSubtasks": "细分 ({{count}})",
+    "collapseSubtasks": "收起细分",
+    "divergedBadge": "已单独拆分",
+    "advancedAllTasksSummary": "展开全部 {{count}} 项底层路由参数与批量切换工具（高级）",
+    "advancedAllTasksHint": "需要单独微调温度、输出上限、请求协议、思考强度或拆开审校子项时，可在此展开调整。"
   }
 } as const;

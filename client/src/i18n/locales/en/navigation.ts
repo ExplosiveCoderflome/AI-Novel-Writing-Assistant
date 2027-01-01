@@ -4,7 +4,7 @@ export default {
   globalMenu: "Menu",
   projectNavigation: "Project",
   writingNavigation: "Workspace",
-  modelSettings: "Models",
+  modelSettings: "Settings",
   authorMemory: "My memory",
   authorMemoryHint: "Open your Personal Writing Memory drawer (collaboration habits, story taste, and craft notes)",
   topModelScopeHint: "Active model for new creation tasks; running directors keep their locked snapshot model.",

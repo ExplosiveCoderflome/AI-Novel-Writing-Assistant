@@ -4,7 +4,7 @@ export default {
   globalMenu: "全局菜单",
   projectNavigation: "项目导航",
   writingNavigation: "创作导航",
-  modelSettings: "模型设置",
+  modelSettings: "系统设置",
   authorMemory: "我的记忆",
   authorMemoryHint: "随时打开我的个人创作记忆抽屉（合作习惯、故事品味与表达偏好）",
   topModelScopeHint: "当前模型用于新建创作任务；已启动的自动导演会保持原有模型快照。",

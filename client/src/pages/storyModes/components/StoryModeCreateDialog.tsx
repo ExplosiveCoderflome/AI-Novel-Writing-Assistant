@@ -2,7 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Check, Layers3, RotateCcw, Sparkles } from "lucide-react";
 import type { StoryModeTreeDraft } from "@/api/storyMode";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import SelectControl from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -120,12 +120,7 @@ export default function StoryModeCreateDialog({
                 </p>
               </div>
 
-              <LLMSelector
-                compact={false}
-                showBadge={false}
-                showHelperText={false}
-                className="[&>div:first-child]:grid [&>div:first-child]:grid-cols-1 [&>div:first-child>*]:!w-full"
-              />
+              <ActiveRouteModelPill taskType="planner" compact />
 
               {isCreatingChild ? (
                 <label className="space-y-2 text-sm">

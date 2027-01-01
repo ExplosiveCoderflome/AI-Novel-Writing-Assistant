@@ -1,9 +1,8 @@
 import { useLocation } from "react-router-dom";
 import { useRef, useState } from "react";
-import { SlidersHorizontal, Sparkles } from "lucide-react";
-import LLMSelector from "@/components/common/LLMSelector";
+import { Sparkles } from "lucide-react";
 import { AuthorMemoryDrawer } from "@/pages/authorMemory/AuthorMemoryDrawer";
-import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { NavbarModelSettingsTrigger } from "@/pages/settings/models";
 import AppVersionBadge from "@/components/layout/AppVersionBadge";
 import GlobalNavigationMenu from "./navigation/GlobalNavigationMenu";
 import BlgCelebration from "@/components/layout/BlgCelebration";
@@ -32,7 +31,6 @@ interface NavbarProps {
 export default function Navbar(props: NavbarProps) {
   const { t } = useTranslation("navigation");
   const { workspaceNavMode, onWorkspaceNavModeChange } = props;
-  const { openModelSettings } = useCreationSetup();
   const demoSession = useDemoSession();
   const location = useLocation();
   const isHome = location.pathname === "/";
@@ -99,29 +97,9 @@ export default function Navbar(props: NavbarProps) {
               <span className="hidden xl:inline">{t("authorMemory")}</span>
             </Button>
             <AuthorMemoryDrawer open={memoryDrawerOpen} onOpenChange={setMemoryDrawerOpen} />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              title={t("modelSettings")}
-              aria-label={t("modelSettings")}
-              className="gap-1.5 whitespace-nowrap"
-              onClick={openModelSettings}
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span className="hidden xl:inline">{t("modelSettings")}</span>
-            </Button>
-            <div
-              title={t("topModelScopeHint")}
+            <NavbarModelSettingsTrigger
               className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}
-            >
-              <LLMSelector
-                compact
-                showBadge={false}
-                showHelperText={false}
-                showCompactTemperature
-              />
-            </div>
+            />
           </>
         ) : null}
       </div>

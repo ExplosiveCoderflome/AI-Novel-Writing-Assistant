@@ -13,7 +13,7 @@ import {getDirectorChapterBudgetSettings} from "@/api/settings";
 import {getWorldList} from "@/api/world";
 import {importNovelWorldFromLibrary} from "@/api/novelWorldSlice";
 import type {CreatedNovelFoundation} from "@/api/novel/core";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -345,7 +345,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
             <h3 className="text-base font-semibold leading-6">{uiI18n.t("navigationGenerationOptions", {ns: "directorNext"})}</h3>
             <fieldset className="min-w-0">
               <legend className="mb-2 text-sm font-medium leading-5">{uiI18n.t("navigationWritingModel", {ns: "directorNext"})}</legend>
-              <LLMSelector compact showBadge={false} className="director-start-model" />
+              <ActiveRouteModelPill taskType="writer" className="director-start-model" />
             </fieldset>
             <div className="grid gap-2">
               <StartField label={uiI18n.t("navigationAiTokenLimitPerChapter", {ns: "directorNext"})} qualifier="Tokens">

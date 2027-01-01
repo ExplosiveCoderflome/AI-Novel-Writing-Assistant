@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createGenreTree, generateGenreTree, type GenreOption, type GenreTreeDraft } from "@/api/genre";
 import { queryKeys } from "@/api/queryKeys";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -108,7 +108,7 @@ export default function GenreCreateDialog({
               <div className="text-sm font-semibold text-foreground">{uiI18n.t("aiGenerate", {ns: "genres"})}</div>
               <div className="text-xs leading-5 text-muted-foreground">{uiI18n.t("aiGenerateHint", {ns: "genres"})}</div>
             </div>
-            <LLMSelector />
+            <ActiveRouteModelPill taskType="planner" compact />
             <textarea
               rows={4}
               className="min-h-[120px] w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"

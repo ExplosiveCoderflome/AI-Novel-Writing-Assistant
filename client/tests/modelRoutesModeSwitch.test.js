@@ -164,19 +164,28 @@ test("P0-1 regression: ModelRoutesPage switches cleanly between unified single-m
       h(MemoryRouter, null, h(QueryClientProvider, { client: cache }, h(c.ModelRoutesPage))),
     ));
     await flush();
-    // Starts in advanced mode so all 11 task routes and presets are immediately accessible
-    assert.ok(document.body.textContent.includes("11 项"), `expected 11 tasks loaded, got: ${document.body.textContent.slice(0, 300)}`);
-    assert.ok(document.body.textContent.includes("大纲策划"), "should render task routes initially");
+    // When all effective routes use the same model, ModelRoutesPage starts cleanly in unified single-model mode
+    assert.ok(document.body.textContent.includes("统一使用一个主力模型"), `expected unified single-model default, got: ${document.body.textContent.slice(0, 300)}`);
 
-    // Switch to unified single-model mode and back to advanced mode (previously threw React hook order error)
-    await clickButton("统一单模型（推荐）");
-    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should render unified view cleanly");
+    // Switch to dual-model (fast + strong) mode
+    await clickButton("快慢双模型（省钱提速）");
+    assert.ok(document.body.textContent.includes("主力创作模型"), "should render dual-model primary slot");
+    assert.ok(document.body.textContent.includes("轻量辅助模型"), "should render dual-model lightweight slot");
 
-    await clickButton("按任务精细分配（11 项）");
-    assert.ok(document.body.textContent.includes("大纲策划"), "should re-enter advanced view cleanly");
+    // Switch to 5-group functional task view (non-anthropomorphic task names)
+    await clickButton("按任务分配（5 项）");
+    for (const groupName of ["策划与规划", "正文写作", "审校与修文", "摘要与整理", "日常对话"]) {
+      assert.ok(document.body.textContent.includes(groupName), `expected functional task group ${groupName}`);
+    }
 
-    await clickButton("统一单模型（推荐）");
-    assert.ok(document.body.textContent.includes("统一使用一个默认模型"), "should toggle back to unified view cleanly");
+    // Expand collapsible 11-route advanced details and switch back to unified mode cleanly (no React hook error)
+    const advancedDetails = document.querySelector('[data-testid="advanced-all-routes-details"]');
+    assert.ok(advancedDetails, "expected collapsible 11-route advanced details");
+    await flush(() => { advancedDetails.open = true; });
+    assert.ok(document.body.textContent.includes("11 项"), "advanced details should expose all 11 routes");
+
+    await clickButton("统一单模型");
+    assert.ok(document.body.textContent.includes("统一使用一个主力模型"), "should toggle back to unified view cleanly");
   } finally {
     await act(() => root.unmount());
     cache.clear();

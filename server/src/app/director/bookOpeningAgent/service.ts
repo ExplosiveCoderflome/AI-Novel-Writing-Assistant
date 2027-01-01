@@ -216,7 +216,7 @@ export class BookOpeningAgentService {
   async sendMessage(sessionId: string, input: SendBookOpeningMessageInput): Promise<{ turnId: string }> {
     const scopeKey = bookOpeningScopeKey(sessionId);
     const sessionStore = new AssistantSessionStore(this.db);
-    const selection = await getLLMSelectionSettings();
+    const selection = await getLLMSelectionSettings(this.db, { taskType: "planner" });
     const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
     const model = input.model ?? selection?.model;
     if (!provider || !model) {

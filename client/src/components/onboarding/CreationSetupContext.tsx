@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { getQuickSetupStatus } from "@/api/onboarding";
 import { queryKeys } from "@/api/queryKeys";
-import { ModelSettingsDialog } from "@/pages/settings/models";
+import { useSettingsModal } from "@/pages/settings/settingsModalState";
 import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
 import { toast } from "@/components/ui/toast";
@@ -90,8 +90,8 @@ export function CreationSetupProvider({ children }: { children: ReactNode }) {
 
 function RegularCreationSetupProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
+  const { open: settingsModalOpen, openSettings, closeSettings } = useSettingsModal();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [forceConfiguration, setForceConfiguration] = useState(false);
   const [automaticPromptChecked, setAutomaticPromptChecked] = useState(false);
   const statusQuery = useQuery({
@@ -105,27 +105,27 @@ function RegularCreationSetupProvider({ children }: { children: ReactNode }) {
   const openModelSettings = useCallback(() => {
     setDialogOpen(false);
     setForceConfiguration(false);
-    setModelSettingsOpen(true);
-  }, []);
+    openSettings({ tab: "providers" });
+  }, [openSettings]);
 
   const openQuickSetup = useCallback(() => {
-    setModelSettingsOpen(false);
+    closeSettings();
     setForceConfiguration(readyForCreation);
     setDialogOpen(true);
-  }, [readyForCreation]);
+  }, [closeSettings, readyForCreation]);
 
   const requireCreationSetup = useCallback(() => {
     if (readyForCreation) {
       return true;
     }
-    setModelSettingsOpen(false);
+    closeSettings();
     setForceConfiguration(false);
     setDialogOpen(true);
     return false;
-  }, [readyForCreation]);
+  }, [closeSettings, readyForCreation]);
 
   useEffect(() => {
-    if (automaticPromptChecked || !statusQuery.isSuccess || modelSettingsOpen) {
+    if (automaticPromptChecked || !statusQuery.isSuccess || settingsModalOpen) {
       return;
     }
     setAutomaticPromptChecked(true);
@@ -137,24 +137,24 @@ function RegularCreationSetupProvider({ children }: { children: ReactNode }) {
       statusResolved: statusQuery.isSuccess,
       readyForCreation,
       dismissed: window.localStorage.getItem(DISMISSED_STORAGE_KEY) === "true",
-      modelSettingsOpen,
+      modelSettingsOpen: settingsModalOpen,
     })) {
       setForceConfiguration(false);
       setDialogOpen(true);
     }
-  }, [automaticPromptChecked, modelSettingsOpen, readyForCreation, statusQuery.isSuccess]);
+  }, [automaticPromptChecked, settingsModalOpen, readyForCreation, statusQuery.isSuccess]);
 
   useEffect(() => {
     if (shouldOpenSetupPromptForRoute({
       statusResolved: statusQuery.isSuccess,
       readyForCreation,
       pathname: location.pathname,
-      modelSettingsOpen,
+      modelSettingsOpen: settingsModalOpen,
     })) {
       setForceConfiguration(false);
       setDialogOpen(true);
     }
-  }, [location.pathname, modelSettingsOpen, readyForCreation, statusQuery.isSuccess]);
+  }, [location.pathname, settingsModalOpen, readyForCreation, statusQuery.isSuccess]);
 
   const handleOpenChange = (open: boolean) => {
     setDialogOpen(open);
@@ -185,7 +185,6 @@ function RegularCreationSetupProvider({ children }: { children: ReactNode }) {
   return (
     <CreationSetupContext.Provider value={value}>
       {children}
-      <ModelSettingsDialog open={modelSettingsOpen} onOpenChange={setModelSettingsOpen} />
       {dialogOpen && <QuickSetupDialog
         open={dialogOpen}
         onOpenChange={handleOpenChange}

@@ -402,28 +402,28 @@ export default {
   "routesChatConnectionPassed": "Chat connection passed{{latency}}",
   "routesChatConnectionFailed": "Chat connection failed · {{error}}",
   "routesMs": " · {{latency}}ms",
-  "routesStoryPlanning": "Story planning",
-  "routesUnderstandTheWritingGoalAndPlanHowThis": "Understand the writing goal and plan how this part of the story should progress.",
-  "routesManuscriptWriting": "Manuscript writing",
-  "routesGenerateCompleteChapterProse": "Generate complete chapter prose.",
-  "routesGeneralReview": "General review",
-  "routesReviewPlotPacingAndStyleToFindQuality": "Review plot, pacing, and style to find quality issues in the draft.",
-  "routesBasicQuickReview": "Basic quick review",
-  "routesRunALightweightCheckAfterWritingToAssess": "Run a lightweight check after writing to assess whether the chapter can progress.",
-  "routesCriticalReview": "Critical review",
-  "routesCheckIssuesAffectingContinuityAcrossTheNovelIncluding": "Check issues affecting continuity across the novel, including high-risk reviews and rechecks.",
+  "routesStoryPlanning": "Planning",
+  "routesUnderstandTheWritingGoalAndPlanHowThis": "Book opening, worldbuilding, characters, volume/chapter outlines, and AI book edits.",
+  "routesManuscriptWriting": "Prose writing",
+  "routesGenerateCompleteChapterProse": "Chapter prose generation, pre-launch trial scenes, and scene drafting.",
+  "routesGeneralReview": "Quality review",
+  "routesReviewPlotPacingAndStyleToFindQuality": "Check plot, pacing, style, and routine chapter quality issues.",
+  "routesBasicQuickReview": "Quick check",
+  "routesRunALightweightCheckAfterWritingToAssess": "Lightweight post-draft check to verify whether a chapter can move forward.",
+  "routesCriticalReview": "Critical continuity review",
+  "routesCheckIssuesAffectingContinuityAcrossTheNovelIncluding": "High-risk cross-chapter continuity checks and escalation reviews.",
   "routesChapterRepair": "Chapter repair",
-  "routesReviseTheManuscriptUsingReviewFindingsSoThe": "Revise the manuscript using review findings so the chapter can progress.",
-  "routesRangeReplanning": "Range replanning",
-  "routesReplanTheGoalsAndContinuityOfAffectedChapters": "Replan the goals and continuity of affected chapters when local repairs cannot resolve the issues.",
-  "routesStateResolution": "State resolution",
-  "routesAssessChapterStateProposalsToReduceManualConfirmation": "Assess chapter state proposals to reduce manual confirmation in the auto-director.",
-  "routesStorySummary": "Story summary",
-  "routesTurnLongChaptersIntoRecapsSummariesAndKey": "Turn long chapters into recaps, summaries, and key developments.",
-  "routesFactExtraction": "Fact extraction",
-  "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "Organize settings, timelines, and key facts to reduce contradictions.",
-  "routesWritingCompanion": "Writing companion",
-  "routesHandleEverydayConversationsAndPresentResultsThatAre": "Handle everyday conversations and present results that are useful for writing.",
+  "routesReviseTheManuscriptUsingReviewFindingsSoThe": "Targeted paragraph repair and chapter polishing based on review findings.",
+  "routesRangeReplanning": "Arc replanning",
+  "routesReplanTheGoalsAndContinuityOfAffectedChapters": "Replan affected chapter arcs when local repair cannot converge (follows Planning by default).",
+  "routesStateResolution": "State sync (legacy)",
+  "routesAssessChapterStateProposalsToReduceManualConfirmation": "Legacy auto-director state proposal evaluation (follows Summary & Extraction by default).",
+  "routesStorySummary": "Chapter summary",
+  "routesTurnLongChaptersIntoRecapsSummariesAndKey": "Condense long chapters into recaps and key plot developments.",
+  "routesFactExtraction": "Fact & lore extraction",
+  "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "Extract character states, timelines, and foreshadowing ledgers to reduce contradictions.",
+  "routesWritingCompanion": "General chat",
+  "routesHandleEverydayConversationsAndPresentResultsThatAre": "Everyday Q&A and quick conversational assistance in Creative Hub and chat.",
   "modelNetworkProxy": "Model network proxy",
   "routeRemoteModelRequestsThroughALocalProxyEmptyUsesThe": "Route remote model requests through a local proxy. Leave empty to use the default network; local and LAN addresses connect directly.",
   "proxyAddress": "Proxy address",
@@ -565,6 +565,28 @@ export default {
   "tabs": {
     "taskRoutes": "Task model assignment",
     "resilience": "Fallback & resilience"
+  },
+  "functionalRouteGroups": {
+    "planning": {
+      "title": "Planning",
+      "description": "Book opening, worldbuilding, characters, outlines, and AI book edits"
+    },
+    "writing": {
+      "title": "Prose writing",
+      "description": "Chapter prose generation, pre-launch trial scenes, and scene drafting"
+    },
+    "review_repair": {
+      "title": "Review & repair",
+      "description": "Quality review, continuity checks, targeted repair, and polishing"
+    },
+    "summary_extraction": {
+      "title": "Summary & extraction",
+      "description": "Chapter recaps, character states, timelines, and foreshadowing extraction"
+    },
+    "chat": {
+      "title": "General chat",
+      "description": "Everyday Q&A and quick assistance in Creative Hub and chat"
+    }
   },
   "routeGroups": {
     "core": {

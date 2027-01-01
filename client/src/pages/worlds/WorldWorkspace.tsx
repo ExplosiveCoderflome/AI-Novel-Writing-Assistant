@@ -7,7 +7,7 @@ import { ArrowLeft, Globe2, Trash2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import {
   type WorldStructurePayload,
   answerWorldDeepeningQuestions,
@@ -340,13 +340,8 @@ function WorldWorkspaceContent({ id }: { id: string }) {
             {world?.version ? <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="worlds" messageKey="versionV2" values={{version: (world.version)}} /></div> : null}
           </div>
         </div>
-        <div className="flex flex-wrap items-start justify-end gap-2">
-          <details className="group rounded-2xl bg-muted/25 px-4 py-2">
-            <summary className="cursor-pointer list-none text-sm font-medium marker:hidden">{uiI18n.t("writingModel", {ns: "worlds"})}</summary>
-            <div className="mt-3 w-[420px] max-w-[70vw]">
-              <LLMSelector />
-            </div>
-          </details>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ActiveRouteModelPill taskType="planner" compact />
           <Button
             type="button"
             variant="ghost"

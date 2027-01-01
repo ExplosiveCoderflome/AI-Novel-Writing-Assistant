@@ -163,6 +163,7 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
 
     const writingTarget = writingTargetOrDefault(body);
     const resolvedLLM = await resolveLLMClientOptions(writingTarget.provider, {
+      taskType: "chat",
       model: writingTarget.model,
       temperature: body.temperature ?? 0.7,
       maxTokens: body.maxTokens,

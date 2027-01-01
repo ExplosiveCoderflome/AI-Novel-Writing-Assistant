@@ -287,7 +287,7 @@ export async function startOpeningTrialScene(params: {
     throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 聊一轮后再试写场景。", 400, { uiMessage: { key: "serviceErrors:theProposalNeedsATitleOrAOneSentencePremiseDiscuss" } });
   }
 
-  const selection = await getLLMSelectionSettings();
+  const selection = await getLLMSelectionSettings(db, { taskType: "writer" });
   const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
   const model = input.model ?? selection?.model;
   if (!provider || !model) {

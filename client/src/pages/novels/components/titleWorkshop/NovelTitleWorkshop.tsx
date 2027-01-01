@@ -7,7 +7,7 @@ import { generateNovelTitles } from "@/api/novel";
 import { createTitleLibraryEntry } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
 import AiButton from "@/components/common/AiButton";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useLLMStore } from "@/store/llmStore";
@@ -103,7 +103,7 @@ export default function NovelTitleWorkshop({
           </Button>
         </div>
         <div className="space-y-3">
-          <LLMSelector />
+          <ActiveRouteModelPill taskType="planner" compact />
           <div className="flex justify-end">
             <AiButton type="button" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
               {generateMutation.isPending ? uiI18n.t("generatingStatus_51d362", {ns: "novelTitleWorkshop"}) : uiI18n.t("generateTitleIdeas", {ns: "novelTitleWorkshop"})}

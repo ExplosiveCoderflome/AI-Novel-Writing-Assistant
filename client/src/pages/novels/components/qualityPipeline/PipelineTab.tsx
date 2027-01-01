@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import StreamOutput from "@/components/common/StreamOutput";
 import CollapsibleSummary from "../CollapsibleSummary";
 import WorldInjectionHint from "../WorldInjectionHint";
@@ -281,7 +281,7 @@ export default function PipelineTab(props: PipelineTabProps) {
               <CardTitle>{uiI18n.t("modelAndConfiguration", {ns: "novelPipelineTab"})}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <LLMSelector />
+              <ActiveRouteModelPill taskType="writer" />
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("startChapter", {ns: "novelPipelineTab"})}</div>

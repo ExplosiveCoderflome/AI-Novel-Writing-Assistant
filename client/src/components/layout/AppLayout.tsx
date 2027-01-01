@@ -19,6 +19,7 @@ import {
   shouldUseAutoDirectorMobileFullWidthContent,
 } from "@/mobile/autoDirector";
 import { CreationSetupProvider } from "@/components/onboarding/CreationSetupContext";
+import { SettingsModalProvider } from "@/pages/settings/SettingsModalContext";
 import { useDemoSession } from "./demo/DemoRuntime";
 
 const MobileTerminal = lazy(() => import("@/mobile/terminal").then(module => ({ default: module.MobileTerminal })));
@@ -122,15 +123,20 @@ export default function AppLayout() {
   }, [isNovelWorkspace, location.pathname]);
 
   if (isMobileViewport) {
-    return <TaskRecoveryProvider>
-      <AutoDirectorPauseNotificationWatcher />
-      <Suspense fallback={<AppRouteFallback />}><MobileTerminal /></Suspense>
-      <TaskRecoveryDialog />
-    </TaskRecoveryProvider>;
+    return (
+      <SettingsModalProvider>
+        <TaskRecoveryProvider>
+          <AutoDirectorPauseNotificationWatcher />
+          <Suspense fallback={<AppRouteFallback />}><MobileTerminal /></Suspense>
+          <TaskRecoveryDialog />
+        </TaskRecoveryProvider>
+      </SettingsModalProvider>
+    );
   }
 
   if (isNovelPreview) {
     return (
+      <SettingsModalProvider>
       <CreationSetupProvider>
         <TaskRecoveryProvider>
           <div className={demoSession ? "h-full overflow-hidden bg-background text-foreground" : "h-[100dvh] overflow-hidden bg-background text-foreground"}>
@@ -143,10 +149,12 @@ export default function AppLayout() {
           </div>
         </TaskRecoveryProvider>
       </CreationSetupProvider>
+      </SettingsModalProvider>
     );
   }
 
   return (
+    <SettingsModalProvider>
     <CreationSetupProvider>
     <TaskRecoveryProvider>
       <div className={demoSession ? "flex h-full flex-col overflow-hidden bg-background" : "flex h-[100dvh] flex-col overflow-hidden bg-background"}>
@@ -193,5 +201,6 @@ export default function AppLayout() {
       </div>
     </TaskRecoveryProvider>
     </CreationSetupProvider>
+    </SettingsModalProvider>
   );
 }

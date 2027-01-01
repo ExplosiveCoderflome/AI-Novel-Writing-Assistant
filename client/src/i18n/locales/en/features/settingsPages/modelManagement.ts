@@ -204,18 +204,34 @@ export default {
       "unknown": "Unknown"
     }
   },
+  "adjustInSettings": "Change in Settings",
   "routeSetupMode": {
-    "unifiedTab": "Single model (Recommended)",
+    "unifiedTab": "Single model",
+    "dualTab": "Fast + Strong (Dual)",
+    "tasksTab": "By task (5 groups)",
     "advancedTab": "Per-task routing ({{count, number}} tasks)",
-    "unifiedTitle": "Use one model for all new tasks",
-    "unifiedDescription": "Recommended for most authors: new planning, writing, review, and repair tasks will use the selected model below. Running directors keep their locked snapshot model.",
+    "unifiedTitle": "Use one model for everything",
+    "unifiedDescription": "Best for simplicity: planning, prose writing, review, summaries, and chat all use the model below while keeping each task's optimal temperature. Running directors keep their locked snapshot.",
+    "dualTitle": "Strong primary + fast lightweight (Dual model)",
+    "dualDescription": "Assign your strongest model to planning, writing, and review, and a faster, lower-cost model to summaries, fact extraction, quick checks, and chat.",
+    "dualPrimaryTitle": "Primary writing & planning model",
+    "dualPrimaryHint": "Used for: Planning, Prose writing, Review & repair, Critical continuity review",
+    "dualLightweightTitle": "Lightweight helper model",
+    "dualLightweightHint": "Used for: Chapter summary, Fact & lore extraction, Quick check, General chat",
+    "dualApplyButton": "Save dual-model setup",
     "currentSummarySingle": "All tasks currently use: {{provider}} / {{model}}",
-    "currentSummaryMixed": "Tasks currently use {{count, number}} distinct models. Switch to Per-task routing to inspect or adjust each task individually.",
+    "currentSummaryDual": "Dual model active: Primary {{primary}} · Lightweight {{lightweight}}",
+    "currentSummaryMixed": "Tasks currently use {{count, number}} distinct models. Open By task to inspect or adjust each group.",
     "providerLabel": "Provider",
-    "modelLabel": "Default model",
-    "applyToAllButton": "Apply to all new tasks",
-    "applyingButton": "Applying…",
-    "expandAdvancedButton": "Open per-task routing",
-    "preserveNotice": "Switching view modes never deletes or overwrites your saved per-task routes."
+    "modelLabel": "Model",
+    "applyToAllButton": "Apply to all tasks",
+    "applyingButton": "Saving…",
+    "expandAdvancedButton": "Configure by task",
+    "preserveNotice": "Switching modes only changes the view; nothing changes until you save.",
+    "splitSubtasks": "Sub-tasks ({{count}})",
+    "collapseSubtasks": "Hide sub-tasks",
+    "divergedBadge": "Split",
+    "advancedAllTasksSummary": "All {{count}} low-level route parameters & bulk tools (Advanced)",
+    "advancedAllTasksHint": "Expand when you want fine-grained control over temperature, output limits, protocol, reasoning effort, or individual sub-routes."
   }
 } as const;

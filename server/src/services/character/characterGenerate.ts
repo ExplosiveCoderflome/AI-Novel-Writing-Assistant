@@ -132,7 +132,7 @@ function buildConstraintsText(constraints: CharacterGenerateConstraints | null):
 }
 
 async function invokeJsonWithRetry(
-  provider: LLMProvider,
+  provider: LLMProvider | undefined,
   model: string | undefined,
   temperature: number,
   promptInput:

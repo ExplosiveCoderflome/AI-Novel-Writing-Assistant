@@ -52,12 +52,12 @@ interface ModelRouteRowProps {
 
 function StatusDot({ state }: { state: ConnectivityState }) {
   const colorClass = state === "healthy"
-    ? "bg-emerald-500"
+    ? "bg-success"
     : state === "failed"
-      ? "bg-red-500"
+      ? "bg-destructive"
       : state === "checking"
-        ? "bg-amber-400"
-        : "bg-slate-300";
+        ? "bg-warning"
+        : "bg-muted-foreground/35";
   return <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${colorClass}`} aria-hidden="true" />;
 }
 

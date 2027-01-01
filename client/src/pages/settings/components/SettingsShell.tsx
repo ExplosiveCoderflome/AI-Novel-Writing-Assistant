@@ -1,9 +1,14 @@
-import { createContext, memo, Suspense, useContext, type ReactNode } from "react";
+import { createContext, memo, Suspense, useContext, useEffect, type ReactNode } from "react";
 import { BookOpenCheck, Bot, Database, MonitorCog, Palette, Route, SlidersHorizontal, type LucideIcon } from "lucide-react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import AppRouteFallback from "@/components/layout/AppRouteFallback";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n";
+import {
+  InsideSettingsModalContext,
+  resolveSettingsTabFromPath,
+  useSettingsModal,
+} from "../settingsModalState";
 
 type SettingsNavigationKey = "overview" | "models" | "modelRoutes" | "director" | "knowledge" | "maintenance" | "appearance";
 
@@ -60,19 +65,47 @@ export function SettingsLayout() {
   );
 }
 
+/**
+ * Route compatibility bridge: any legacy link, diagnostic action, bookmark, or desktop menu
+ * navigating to `/settings` or `/settings/*` opens the unified SystemSettingsDialog on the
+ * matching tab and returns seamlessly to the previous route (or `/` on direct entry).
+ */
+export function SettingsRouteBridge() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { openSettings } = useSettingsModal();
+
+  useEffect(() => {
+    const tab = resolveSettingsTabFromPath(location.pathname);
+    openSettings({ tab });
+    const historyState = window.history.state as { idx?: number } | null;
+    if (historyState && typeof historyState.idx === "number" && historyState.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate("/", { replace: true });
+    }
+  }, [location.pathname, navigate, openSettings]);
+
+  return null;
+}
+
 export function SettingsShell(props: { title: string; description: string; children: ReactNode }) {
   const insideLayout = useContext(InsideSettingsLayoutContext);
+  const insideModal = useContext(InsideSettingsModalContext);
+
   const content = (
-    <>
+    <div className="space-y-5">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold text-foreground">{props.title}</h1>
+        <h1 className={cn("font-semibold text-foreground", insideModal ? "text-lg" : "text-2xl")}>
+          {props.title}
+        </h1>
         <p className="text-sm leading-6 text-muted-foreground">{props.description}</p>
       </header>
       {props.children}
-    </>
+    </div>
   );
 
-  if (insideLayout) {
+  if (insideModal || insideLayout) {
     return content;
   }
 
