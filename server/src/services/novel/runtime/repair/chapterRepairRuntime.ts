@@ -209,10 +209,16 @@ export async function prepareChapterRepairExecution(
 ): Promise<PreparedChapterRepairExecution> {
   const issues = normalizeRepairIssues(input.issues);
   const issueCodes = resolveIssueCodes(input.runtimePackage);
-  // Expression cleanup never grants a full-chapter rewrite permission.
+  const hasHardLengthOverrun = issueCodes.some((code) => code.trim().toUpperCase() === "LENGTH_OVER_HARD_MAX");
+  // Expression cleanup alone never grants a full-chapter rewrite permission,
+  // but an objective hard-length overrun (> hardMaxWordCount) cannot be compressed within
+  // light_repair's 4-patch budget and must route to whole-chapter compression (heavy_repair).
   const hasStyleIssues = Boolean(input.runtimePackage?.styleReview?.report?.violations.length);
-  const activeRepairMode = hasStyleIssues && input.options.repairMode === "heavy_repair"
-    ? "light_repair" : input.options.repairMode ?? "light_repair";
+  const activeRepairMode = hasHardLengthOverrun
+    ? "heavy_repair"
+    : hasStyleIssues && input.options.repairMode === "heavy_repair"
+      ? "light_repair"
+      : input.options.repairMode ?? "light_repair";
   const modeHint = getRepairModeHint(activeRepairMode, issueCodes);
 
   if (activeRepairMode !== "heavy_repair") {

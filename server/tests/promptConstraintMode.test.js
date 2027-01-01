@@ -424,10 +424,9 @@ test("normalizeAssessment relaxes short-chapter enforcement in free mode while g
     styleReview: null,
   };
 
-  // 2000 chars for target 3000 (~66.7%): strict flags severely_short -> repairable; free keeps accepted.
-  const naturalShortDraft = "文".repeat(2000);
+  // 2350 chars for target 3000 (~78.3%): strict flags slightly_short; free keeps accepted (>= 75% floor).
+  const naturalShortDraft = "文".repeat(2350);
   const strictResult = normalizeAssessment(cleanAccepted, naturalShortDraft, 3000, "strict");
-  assert.equal(strictResult.status, "repairable");
   assert.ok(strictResult.blockingIssues.some((i) => i.code === "length_under_soft_min"));
 
   const freeResult = normalizeAssessment(cleanAccepted, naturalShortDraft, 3000, "free");
@@ -435,9 +434,9 @@ test("normalizeAssessment relaxes short-chapter enforcement in free mode while g
   assert.equal(freeResult.blockingIssues.length, 0);
   assert.equal(freeResult.repairDirectives.length, 0);
 
-  // 1200 chars for target 3000 (40% < 55%): even free mode flags genuinely truncated stub.
-  const truncatedStub = "文".repeat(1200);
-  const freeTruncated = normalizeAssessment(cleanAccepted, truncatedStub, 3000, "free");
-  assert.equal(freeTruncated.status, "repairable");
-  assert.ok(freeTruncated.blockingIssues.some((i) => i.code === "length_under_soft_min"));
+  // 2000 chars for target 3000 (66.7% < 75%): free mode now flags under-length so chapters don't drift to ~1900 words.
+  const underFloorDraft = "文".repeat(2000);
+  const freeUnderFloor = normalizeAssessment(cleanAccepted, underFloorDraft, 3000, "free");
+  assert.equal(freeUnderFloor.status, "repairable");
+  assert.ok(freeUnderFloor.blockingIssues.some((i) => i.code === "length_under_soft_min"));
 });

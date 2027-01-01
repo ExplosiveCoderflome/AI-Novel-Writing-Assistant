@@ -322,9 +322,9 @@ function resolveObjectiveLengthState(
       return { kind: "slightly_over", actualWordCount, budget };
     }
     if (promptConstraintMode === "free") {
-      // Free mode accepts natural length variation down to 55% of target without forcing padding;
-      // only genuinely truncated/stub chapters below 55% trigger severely_short recovery.
-      const freeShortFloor = Math.min(budget.softMinWordCount, Math.max(400, Math.floor(budget.targetWordCount * 0.55)));
+      // Free mode accepts natural length variation down to 75% of target without forcing padding;
+      // drafts below 75% trigger severely_short recovery so chapters stay balanced around target length.
+      const freeShortFloor = Math.min(budget.softMinWordCount, Math.max(400, Math.floor(budget.targetWordCount * 0.75)));
       if (actualWordCount < freeShortFloor) {
         return { kind: "severely_short", actualWordCount, budget };
       }

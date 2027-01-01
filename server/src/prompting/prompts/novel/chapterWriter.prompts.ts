@@ -228,7 +228,9 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     const relaxedPacing = isFreeMode || isCommercialPacingRelaxedProfile();
     const unifiedTiering = isFreeMode || isUnifiedTieredConstraintProfile();
 
-    const hasTarget = typeof input.targetWordCount === "number" && input.targetWordCount > 0;
+    const targetWordCount = typeof input.targetWordCount === "number" && input.targetWordCount > 0
+      ? input.targetWordCount
+      : null;
     const lengthBlock = mode === "continue" && input.continuationBudget
       ? [
           `本次只输出追加正文，目标约 ${input.continuationBudget.targetAdditionalCharacters} 字，可接受追加区间 ${input.continuationBudget.minAdditionalCharacters}-${input.continuationBudget.maxAdditionalCharacters} 字。`,
@@ -236,11 +238,11 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
           "只完成现有场景必要的动作、代价或收束，不扩展下一章任务，不重复兑现已有情节。",
           "接近追加上限时自然收束，禁止为了加强钩子反复新增事件或场景。",
         ].join("\n")
-      : hasTarget
+      : targetWordCount !== null
       ? isFreeMode
-        ? `本章篇幅参考约 ${input.targetWordCount} 字。以自然写完本场戏与人物互动为准，不必为凑字数硬加新冲突或重复回顾。`
+        ? `本章目标篇幅约 ${targetWordCount} 字（尽量落在 ${Math.round(targetWordCount * 0.8)}-${Math.round(targetWordCount * 1.15)} 字之间）。以自然写完本场戏与人物互动为准，避免明显偏短，也不要让配角单场争执压过主线篇幅。`
         : [
-            `本章目标长度：约 ${input.targetWordCount} 字。`,
+            `本章目标长度：约 ${targetWordCount} 字。`,
             typeof input.minWordCount === "number" && typeof input.maxWordCount === "number"
               ? `可接受区间：${input.minWordCount}-${input.maxWordCount} 字。`
               : "",

@@ -305,17 +305,17 @@ export class ChapterWritingGraph {
       writeContext.promptConstraintMode ?? input.contextPackage.promptConstraintMode,
     );
     const currentLength = countChapterCharacters(input.content);
-    // In free mode, avoid force-extending naturally completed chapters with filler;
-    // only trigger bounded length recovery for genuinely truncated drafts below 55% of target.
+    // In free mode, avoid force-extending naturally completed chapters with filler,
+    // while preventing severe under-length chapters (< 75% of target) and extending into ~90% of target.
     const effectiveLengthGoal = promptConstraintMode === "free"
       ? (() => {
           const freeMinWordCount = Math.min(
             lengthGoal.minWordCount,
-            Math.max(400, Math.floor(lengthGoal.targetWordCount * 0.55)),
+            Math.max(400, Math.floor(lengthGoal.targetWordCount * 0.75)),
           );
           const freeTargetWordCount = Math.max(
             freeMinWordCount,
-            Math.floor(lengthGoal.targetWordCount * 0.75),
+            Math.floor(lengthGoal.targetWordCount * 0.9),
           );
           const freeMaxWordCount = Math.max(freeTargetWordCount, lengthGoal.targetWordCount);
           return {

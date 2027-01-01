@@ -151,6 +151,21 @@ export function evaluateChapterAcceptance(input: {
   };
 }
 
+function hasHardLengthOverrun(
+  runtimePackage: ChapterRuntimePackage,
+  assessment?: ChapterAcceptanceAssessmentResult["assessment"],
+): boolean {
+  const openMatch = (runtimePackage.audit?.openIssues ?? []).some(
+    (issue) => issue.code?.trim().toLowerCase() === "length_over_hard_max",
+  );
+  if (openMatch) {
+    return true;
+  }
+  return (assessment?.blockingIssues ?? []).some(
+    (issue) => issue.code?.trim().toLowerCase() === "length_over_hard_max",
+  );
+}
+
 /** Pure decision after evaluating the initial draft. */
 export function decideAfterOriginalAcceptance(input: {
   evaluation: ChapterEvaluationSummary;
@@ -222,6 +237,8 @@ export function decideAfterOriginalAcceptance(input: {
   }
 
   const adaptationOnly = hasOnlyAdaptationProperNounIssue(input.acceptanceAssessment);
+  const needsWholeChapterLengthCompression = !adaptationOnly
+    && hasHardLengthOverrun(evaluation.runtimePackage, input.acceptanceAssessment);
   return {
     kind: "attempt_repair",
     reasonCode: evaluation.styleLeakageIssues.length > 0
@@ -229,7 +246,11 @@ export function decideAfterOriginalAcceptance(input: {
       : adaptationOnly
         ? "adaptation_proper_noun_only"
         : "quality_repair",
-    effectiveRepairMode: adaptationOnly ? "light_repair" : policy.repairMode,
+    effectiveRepairMode: adaptationOnly
+      ? "light_repair"
+      : needsWholeChapterLengthCompression
+        ? "heavy_repair"
+        : policy.repairMode,
   };
 }
 
