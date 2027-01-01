@@ -90,15 +90,49 @@ pub fn create_gate_and_notify(
         return Ok((gate, false));
     }
 
+    let severity = payload
+        .get("severity")
+        .and_then(|v| v.as_str())
+        .unwrap_or("S2");
+    let mut custom_buttons: Option<Value> = None;
+    if let Some(opts_val) = payload.get("options") {
+        let parsed_opts: Vec<crate::decision_boundary::DecisionOption> =
+            serde_json::from_value(opts_val.clone())
+                .map_err(|e| format!("invalid decision options payload: {e}"))?;
+        crate::decision_boundary::validate_decision_options(&parsed_opts, severity)?;
+        let mut opt_row = Vec::new();
+        for opt in &parsed_opts {
+            opt_row.push(json!({
+                "text": format!("选{}: {}", opt.key, opt.label),
+                "callback_data": format!("gate:opt:{}:{}", gate.id, opt.key),
+            }));
+        }
+        let mut second_row = Vec::new();
+        if !severity.eq_ignore_ascii_case("S3") {
+            let first_key = &parsed_opts[0].key;
+            second_row.push(json!({
+                "text": format!("📌 选{first_key}并记住默认"),
+                "callback_data": format!("gate:opt_remember:{}:{}", gate.id, first_key),
+            }));
+        }
+        second_row.push(json!({
+            "text": "❌ 拒绝 / 保持暂停",
+            "callback_data": format!("gate:reject:{}", gate.id),
+        }));
+        custom_buttons = Some(json!([opt_row, second_row]));
+    }
+
     let card = format!(
         "【需要你确认】{title}\n原因：{rationale}\n影响：{impact}\n直接点下面按钮即可（也可直接回复“同意”或“拒绝 原因”）。"
     );
-    let buttons = json!([
-        [
-            {"text": "✅ 批准并恢复", "callback_data": format!("gate:approve:{}", gate.id)},
-            {"text": "❌ 拒绝 / 保持暂停", "callback_data": format!("gate:reject:{}", gate.id)}
-        ]
-    ]);
+    let buttons = custom_buttons.unwrap_or_else(|| {
+        json!([
+            [
+                {"text": "✅ 批准并恢复", "callback_data": format!("gate:approve:{}", gate.id)},
+                {"text": "❌ 拒绝 / 保持暂停", "callback_data": format!("gate:reject:{}", gate.id)}
+            ]
+        ])
+    });
     let notified = notify_owner_via_gateway(
         &state.autonomy_cfg.gateway_notify_url,
         &card,
@@ -117,20 +151,58 @@ pub fn decide_gate(
     note: &str,
 ) -> Result<(DecisionGate, Value), String> {
     let norm = decision.trim().to_ascii_lowercase();
-    let status = match norm.as_str() {
-        "approve" | "approved" => "approved",
-        "reject" | "rejected" => "rejected",
-        other => return Err(format!("invalid decision '{other}': use approved or rejected")),
+    let mut chosen_opt: Option<(String, bool)> = None;
+    let status = if let Some(key) = decision.trim().strip_prefix("opt_remember:") {
+        chosen_opt = Some((key.trim().to_ascii_uppercase(), true));
+        "approved"
+    } else if let Some(key) = decision.trim().strip_prefix("opt:") {
+        chosen_opt = Some((key.trim().to_ascii_uppercase(), false));
+        "approved"
+    } else {
+        match norm.as_str() {
+            "approve" | "approved" => "approved",
+            "reject" | "rejected" => "rejected",
+            other => return Err(format!("invalid decision '{other}': use approved, rejected, or opt:<key>")),
+        }
+    };
+    let effective_note = if let Some((ref k, _)) = chosen_opt {
+        format!("opt:{k} | {note}")
+    } else {
+        note.to_string()
     };
     let store =
         DurableStore::open(&state.data_dir.join("control.sqlite")).map_err(|e| e.to_string())?;
     let resolved = store
-        .resolve_decision_gate(gate_id, status, note)
+        .resolve_decision_gate(gate_id, status, &effective_note)
         .map_err(|e| e.to_string())?;
 
     let mut action_result = Value::Null;
     if status == "approved" {
-        action_result = crate::autonomy_evolve::execute_approved_gate_action(state, &resolved);
+        if let Some((ref k, force_rem)) = chosen_opt {
+            let payload: Value = serde_json::from_str(&resolved.payload_json).unwrap_or_else(|_| json!({}));
+            let facet = payload.get("facet").and_then(|v| v.as_str()).unwrap_or(&resolved.title);
+            let sev = payload.get("severity").and_then(|v| v.as_str()).unwrap_or("S2");
+            let def_key = payload.get("default_key").and_then(|v| v.as_str()).unwrap_or("B");
+            let label = payload
+                .get("options")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.iter().find(|o| o.get("key").and_then(|x| x.as_str()).map(|s| s.eq_ignore_ascii_case(k)).unwrap_or(false)))
+                .and_then(|o| o.get("label").and_then(|x| x.as_str()))
+                .unwrap_or(k);
+            let matched_default = k.eq_ignore_ascii_case(def_key);
+            let _ = crate::decision_feedback::record_decision_replay(
+                &state.data_dir, &resolved.id, &resolved.target_id, facet, 0.80, matched_default,
+                &format!("owner selected {k} ({label})"),
+            );
+            let solidified = crate::decision_feedback::maybe_solidify_preference(
+                state, &resolved.target_id, facet, k, label, sev, force_rem,
+            );
+            action_result = json!({"selected_option": k, "matched_default": matched_default, "solidified": solidified});
+        } else if resolved.category == "eval_case_proposal" {
+            action_result = crate::decision_feedback::apply_approved_eval_proposal(&state.repo_root, &resolved);
+        } else {
+            action_result = crate::autonomy_evolve::execute_approved_gate_action(state, &resolved);
+        }
         let _lg = state.ledger_lock.lock();
         if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
             let _ = rec.append(
@@ -140,15 +212,20 @@ pub fn decide_gate(
                 action_result.clone(),
             );
         }
-    } else if !note.trim().is_empty() {
-        if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
-            let _ = mem.add_lesson_card(
-                &resolved.category,
-                &format!("Rejected: {}", resolved.title),
-                note,
-                &resolved.id,
-                0.9,
-            );
+    } else {
+        let _ = crate::decision_feedback::record_decision_replay(
+            &state.data_dir, &resolved.id, &resolved.target_id, &resolved.title, 0.80, false, note,
+        );
+        if !note.trim().is_empty() {
+            if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+                let _ = mem.add_lesson_card(
+                    &resolved.category,
+                    &format!("Rejected: {}", resolved.title),
+                    note,
+                    &resolved.id,
+                    0.9,
+                );
+            }
         }
     }
 

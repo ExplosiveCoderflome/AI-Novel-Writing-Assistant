@@ -1,6 +1,13 @@
 package telegram
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/generalagent/ga-gateway/internal/envelope"
+)
 
 func TestParseDoArgsSupportsHermesAgyAndLocal(t *testing.T) {
 	w, p := parseDoArgs("hermes 写一个 hello.txt")
@@ -29,5 +36,38 @@ func TestSendDocumentToOwnerBlocksThirdParty(t *testing.T) {
 	cli := NewClient(Config{BotToken: "tok", OwnerChatID: 12345})
 	if err := cli.SendDocumentToOwner(99999, "nonexistent.txt", "cap"); err != ErrThirdPartySendBlocked {
 		t.Fatalf("expected ErrThirdPartySendBlocked, got %v", err)
+	}
+}
+
+func TestMissionMarkBadCallbackRoutesToDaemon(t *testing.T) {
+	gotPath := ""
+	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_, _ = w.Write([]byte(`{"marked_bad":true}`))
+	}))
+	defer mockDaemon.Close()
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTG.Close()
+
+	cli := NewClient(Config{
+		BotToken:    "tok",
+		OwnerChatID: 42,
+		APIBaseURL:  mockTG.URL,
+		DaemonAddr:  mockDaemon.URL,
+		DataDir:     t.TempDir(),
+	})
+	cb := &CallbackQuery{
+		ID:      "cb-bad",
+		From:    User{ID: 42},
+		Message: &Message{MessageID: 9, Chat: Chat{ID: 42}, Text: "Task done"},
+		Data:    "msn:mark_bad:msn-abc1",
+	}
+	if _, _, err := cli.handleMissionCallback(cb, envelope.Envelope{}); err != nil {
+		t.Fatalf("mark_bad callback failed: %v", err)
+	}
+	if !strings.HasSuffix(gotPath, "/missions/msn-abc1/mark_bad") {
+		t.Fatalf("unexpected daemon path: %q", gotPath)
 	}
 }
