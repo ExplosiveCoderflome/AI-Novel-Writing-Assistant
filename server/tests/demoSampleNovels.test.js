@@ -32,9 +32,17 @@ test("seedDemoSampleNovels seeds bilingual 0-key sample works without falsely gr
 
   const zh = await prisma.novel.findUniqueOrThrow({
     where: { id: "demo-sample-novel-zh" },
-    include: { characters: true, chapters: { orderBy: { order: "asc" } }, world: true, volumePlans: true },
+    include: {
+      characters: true,
+      chapters: { orderBy: { order: "asc" } },
+      world: true,
+      volumePlans: true,
+      bookContract: true,
+      payoffLedgerItems: true,
+    },
   });
   assert.equal(zh.writingLanguage, "zh-CN");
+  assert.equal(zh.creationExperience, "professional");
   assert.equal(zh.characters.length, 3);
   assert.equal(zh.chapters.length, 3);
   assert.ok(zh.chapters[0].content && zh.chapters[0].content.length > 200);
@@ -42,6 +50,10 @@ test("seedDemoSampleNovels seeds bilingual 0-key sample works without falsely gr
   assert.equal(zh.chapters[2].content, "");
   assert.ok(zh.world);
   assert.equal(zh.volumePlans.length, 1);
+  assert.ok(zh.bookContract);
+  assert.ok(zh.payoffLedgerItems.length >= 2);
+  const zhBindings = await prisma.styleBinding.findMany({ where: { targetType: "novel", targetId: "demo-sample-novel-zh" } });
+  assert.ok(zhBindings.length >= 1);
 
   const en = await prisma.novel.findUniqueOrThrow({
     where: { id: "demo-sample-novel-en" },

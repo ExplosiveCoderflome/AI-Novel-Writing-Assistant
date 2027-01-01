@@ -16,10 +16,10 @@ test('automatic chapter allowance is raised once and survives recreation',async 
  assert.equal(await f.budget.reserve(f.unit,'second',12000),true);
  const restarted=f.api.createKernelChapterBudget(f.db,f.context);
  const budget=await restarted.read(f.unit);
- assert.equal(budget.limit,226000);
- assert.equal(budget.automaticTopUpTokens,26000);
- assert.equal(await restarted.reserve(f.unit,'third',17000),false);
- assert.equal((await restarted.read(f.unit)).limit,226000);
+ assert.equal(budget.limit,274000);
+ assert.equal(budget.automaticTopUpTokens,74000);
+ assert.equal(await restarted.reserve(f.unit,'third',65000),false);
+ assert.equal((await restarted.read(f.unit)).limit,274000);
 });
 
 test('a configured 200K budget and historical defaults still require manual authorization',async t=>{

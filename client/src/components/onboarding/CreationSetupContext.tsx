@@ -12,7 +12,10 @@ import { useLocation } from "react-router-dom";
 import { getQuickSetupStatus } from "@/api/onboarding";
 import { queryKeys } from "@/api/queryKeys";
 import { ModelSettingsDialog } from "@/pages/settings/models";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
+import { toast } from "@/components/ui/toast";
+import { i18n as uiI18n } from "@/i18n";
 import QuickSetupDialog from "./QuickSetupDialog";
 import {
   shouldOpenAutomaticSetupPrompt,
@@ -44,7 +47,30 @@ export function useCreationSetup(): CreationSetupContextValue {
 }
 
 export function CreationSetupProvider({ children }: { children: ReactNode }) {
+  const demoSession = useDemoSession();
   const demoModel = useDemoModel();
+  if (demoSession && !demoModel) {
+    const notifyShowcaseOnly = () => {
+      toast.info(uiI18n.t("showcaseAiDisabledNotice", { ns: "demo" }), {
+        id: "demo-showcase:ai-disabled",
+        duration: 6000,
+        closeButton: true,
+      });
+    };
+    return (
+      <CreationSetupContext.Provider value={{
+        readyForCreation: false,
+        loading: false,
+        statusError: false,
+        openModelSettings: notifyShowcaseOnly,
+        openQuickSetup: notifyShowcaseOnly,
+        requireCreationSetup: () => {
+          notifyShowcaseOnly();
+          return false;
+        },
+      }}>{children}</CreationSetupContext.Provider>
+    );
+  }
   if (!demoModel) return <RegularCreationSetupProvider>{children}</RegularCreationSetupProvider>;
   const readyForCreation = demoModel.phase === "ready";
   return (

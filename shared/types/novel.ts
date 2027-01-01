@@ -12,6 +12,8 @@ import type { NovelSnapshotMeta } from "./novelSnapshot.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
 import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
 import type { VolumePlan } from "./novel/volumePlanningTypes.js";
+export const NOVEL_TITLE_MAX_LENGTH = 120;
+
 export * from "./novel/contextReader.js";
 export * from "./novel/storyReadScope.js";
 export * from "./novel/executionPlan.js";

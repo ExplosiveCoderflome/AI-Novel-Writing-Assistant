@@ -74,7 +74,11 @@ function runBudgetedCall<I, O, R>(
           asset,
           promptInput: input.promptInput,
           options: {
-            ...input.options, automaticMaxTokens, reasoningEnabled: false, structuredDiagnosticContext,
+            ...input.options,
+            automaticMaxTokens,
+            reasoningEnabled: false,
+            structuredDiagnosticContext,
+            disableAutomaticOutputBudgetRetry: true,
           },
         });
       } catch (error) {

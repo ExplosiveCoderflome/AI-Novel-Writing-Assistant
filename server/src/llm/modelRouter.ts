@@ -6,7 +6,7 @@ import type {
   ModelRouteStructuredResponseFormat,
   ModelRouteTaskType,
 } from "@ai-novel/shared/types/novel";
-import {demoModel, isDemoSandbox} from "../platform/deployment/demo/config";
+import {createDemoAiDisabledError, isDemoSandbox} from "../platform/deployment/demo/config";
 import { prisma } from "../db/prisma";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {
@@ -292,7 +292,7 @@ export function normalizeTaskType(taskType: string): ModelRouteTaskType | "defau
 /** Read the planner identity in the retry transaction. A failed read must not select a different provider. */
 export async function readPlannerModel(db: Pick<typeof prisma, "modelRouteConfig">) {
   const base = DEFAULT_ROUTES.planner;
-  if (isDemoSandbox()) return { ...demoModel(), temperature: base.temperature };
+  if (isDemoSandbox()) throw createDemoAiDisabledError();
   const row = await db.modelRouteConfig.findUnique({
     where: { taskType: "planner" },
     select: { provider: true, model: true, temperature: true },
@@ -314,8 +314,7 @@ export async function resolveModel(
 ): Promise<ResolvedModel> {
   const normalizedTaskType = normalizeTaskType(taskType);
   const base = DEFAULT_ROUTES[normalizedTaskType] ?? DEFAULT_ROUTES.default;
-  if (isDemoSandbox()) return applyOverrides({...base, ...demoModel(), requestProtocol: "openai_compatible",
-    routeKey: normalizedTaskType, routeDegraded: false}, {temperature: userOverride?.temperature, maxTokens: userOverride?.maxTokens});
+  if (isDemoSandbox()) throw createDemoAiDisabledError();
 
   try {
     const row = await prisma.modelRouteConfig.findUnique({
@@ -434,19 +433,18 @@ export async function listEffectiveModelRoutes(
   return MODEL_ROUTE_TASK_TYPES.map((taskType) => {
     const base = DEFAULT_ROUTES[taskType];
     if (isDemoSandbox()) {
-      const demo = demoModel();
       return {
         taskType,
-        source: "saved",
-        provider: demo.provider,
-        model: demo.model,
+        source: "default",
+        provider: "",
+        model: "",
         temperature: base.temperature,
         maxTokens: null,
-        requestProtocol: "openai_compatible",
+        requestProtocol: "auto",
         structuredResponseFormat: "auto",
         reasoningEffort: null,
-        available: true,
-        missingConfigReasons: [],
+        available: false,
+        missingConfigReasons: ["missing_provider", "missing_model"],
       };
     }
 

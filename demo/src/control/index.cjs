@@ -66,9 +66,8 @@ async function readPolicy(req) {
   catch { throw new GatewayError(400, "DEMO_INVALID_POLICY", "设置内容格式无效。"); }
 }
 
-function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler, hostedAdmin }) {
+function createGateway({ config, registry, manager }) {
   const limits = new RequestLimits(config);
-  const modelLimits = new RequestLimits(config);
   const adminFailures = new Map();
   let nextAdminSweep = 0;
   function checkAdminRate(network) {
@@ -104,19 +103,24 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
   }
   const liveSession = visitor => ready(visitor) || (visitor?.status === "provisioning" && visitor.expiresAt > Date.now() && pending.has(visitor.id));
   function status(visitor) {
-    const limits = { sessionTtlMs: config.sessionTtlMs, maxSandboxBytes: config.maxSandboxBytes,
-      maxVisitorRequests: config.maxVisitorRequests, maxVisitorTokens: config.maxVisitorTokens };
+    const limits = { sessionTtlMs: config.sessionTtlMs, maxSandboxBytes: config.maxSandboxBytes };
     const wipe = manager.wipeStatus?.() ?? null;
     const compliance = {
       reportUrl: config.reportUrl || null,
-      allowedProviderHosts: Array.isArray(config.allowedProviderHosts) ? config.allowedProviderHosts : [],
-      contentFilterEnabled: config.contentFilterEnabled !== false,
       nightlyWipeEnabled: wipe ? wipe.enabled : config.nightlyWipeEnabled !== false,
       nightlyWipeHourUtc8: wipe ? wipe.hourUtc8 : (config.nightlyWipeHourUtc8 ?? 4),
       nextWipeAt: wipe?.nextWipeAt ?? null,
     };
-    return { demo: true, hasSession: Boolean(liveSession(visitor)), limits, compliance,
-      ...(liveSession(visitor) ? { visitorId: visitor.id, expiresAt: new Date(visitor.expiresAt).toISOString() } : {}) };
+    return {
+      demo: true,
+      showcaseOnly: true,
+      aiEnabled: false,
+      exportEnabled: false,
+      hasSession: Boolean(liveSession(visitor)),
+      limits,
+      compliance,
+      ...(liveSession(visitor) ? { visitorId: visitor.id, expiresAt: new Date(visitor.expiresAt).toISOString() } : {}),
+    };
   }
   async function sessions(req, res, visitor) {
     if (liveSession(visitor)) { writeJson(req, res, 200, status(visitor)); return; }
@@ -156,7 +160,6 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     const pathname = pathOf(req);
     const resource = pathname.toLowerCase().replace(/\/$/, "");
     const read = req.method === "GET" || req.method === "HEAD";
-    if (pathname.startsWith("/internal/model/") && modelHandler) { await modelHandler(req, res); return; }
     if (resource === "/internal" || resource.startsWith("/internal/")) throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
     if (resource !== "/api" && !resource.startsWith("/api/")) { await serveStatic(config, req, res, pathname); return; }
     if (req.headers["sec-fetch-site"] === "cross-site" || ((!read || req.headers.origin) && !sameOrigin(req, config))) {
@@ -174,7 +177,6 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     }
     if (
       resource === "/api/demo/admin/policy"
-      || resource === "/api/demo/admin/hosted/reset-cooldown"
       || resource === "/api/demo/admin/wipe"
       || resource === "/api/demo/admin/sentry-test"
     ) {
@@ -200,14 +202,6 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         writeJson(req, res, 200, { wipeResult: result, wipe: manager.wipeStatus?.() ?? null });
         return;
       }
-      if (resource === "/api/demo/admin/hosted/reset-cooldown") {
-        if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
-        const body = await readPolicy(req).catch(() => ({}));
-        const providerId = typeof body?.providerId === "string" && body.providerId.trim() ? body.providerId.trim() : undefined;
-        hostedAdmin?.resetCooldown(providerId);
-        writeJson(req, res, 200, { hosted: hostedAdmin?.summary() ?? null });
-        return;
-      }
       if (!read && req.method !== "PUT") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
       let policy = registry.getPolicy();
       if (!read) {
@@ -217,7 +211,6 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       }
       writeJson(req, res, 200, {
         policy,
-        ...(hostedAdmin ? { hosted: hostedAdmin.summary() } : {}),
         ...(manager.wipeStatus ? { wipe: manager.wipeStatus() } : {}),
       });
       return;
@@ -230,8 +223,10 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     }
     if (resource === "/api/demo/sessions" && req.method === "POST") { await sessions(req, res, visitor); return; }
     if (!liveSession(visitor)) throw new GatewayError(401, "DEMO_SESSION_REQUIRED", "请先开始体验。");
-    const modelRequest = resource === "/api/demo/model" || resource.startsWith("/api/demo/model/");
-    (modelRequest ? modelLimits : limits).enter(visitor.id, res);
+    if (resource === "/api/demo/model" || resource.startsWith("/api/demo/model/")) {
+      throw new GatewayError(403, "DEMO_AI_DISABLED", "在线演示不提供 AI 生成，下载本地版填入自己的 API Key 即可完整使用。");
+    }
+    limits.enter(visitor.id, res);
     if (pending.has(visitor.id)) {
       await pending.get(visitor.id);
       visitor = registry.getVisitor(visitor.id);
@@ -244,14 +239,28 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       throw new GatewayError(409, "DEMO_SESSION_CHANGED", "体验空间已切换，请刷新后再继续。");
     }
     if (queryVisitors.length) upstreamUrl.searchParams.delete("demoVisitorId");
-    if (modelRequest) {
-      if (modelBrowserHandler && await modelBrowserHandler(req, res, visitor)) return;
-      throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
-    }
     if (resource === "/api/runtime/capabilities" && read) {
-      writeJson(req,res,200,{success:true,data:{demo:true,features:{rag:false,images:false,
-        externalChannels:false,providerSettings:false,visitorModelSettings:true,marketRadar:false,
-        manuscript:false,drama:false,comic:false}}});return;
+      writeJson(req, res, 200, {
+        success: true,
+        data: {
+          demo: true,
+          showcaseOnly: true,
+          features: {
+            aiGeneration: false,
+            exports: false,
+            rag: false,
+            images: false,
+            externalChannels: false,
+            providerSettings: false,
+            visitorModelSettings: false,
+            marketRadar: false,
+            manuscript: false,
+            drama: false,
+            comic: false,
+          },
+        },
+      });
+      return;
     }
     if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
         resource === "/api/access" || resource.startsWith("/api/access/"))
@@ -260,7 +269,6 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     if (res.destroyed || !ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_EXPIRED", "本次体验已到期。");
     if (pending.has(visitor.id)) await pending.get(visitor.id);
     if (registry.needsWorkspace(visitor.id)) {
-      config.modelAccess?.(visitor); // Resolve the current profile policy, including read-only access.
       await prepareWorkspace(visitor);
     }
     if (!read) await manager.assertStorage?.(visitor, Math.max(4096, body.length));
@@ -301,9 +309,9 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
   return server;
 }
 
-async function startGateway(config, { registry: supplied, manager, modelHandler, modelBrowserHandler, hostedAdmin } = {}) {
+async function startGateway(config, { registry: supplied, manager } = {}) {
   const registry = supplied ?? new Registry(config);
-  const server = createGateway({ config, registry, manager, modelHandler, modelBrowserHandler, hostedAdmin });
+  const server = createGateway({ config, registry, manager });
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);

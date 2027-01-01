@@ -1,5 +1,5 @@
 import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
-import {demoModel, isDemoSandbox} from "../../platform/deployment/demo/config";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { prisma } from "../../db/prisma";
 
 const LLM_SELECTION_SETTING_KEY = "llm.currentSelection";
@@ -70,7 +70,7 @@ function serializeSelection(input: LLMSelectionSettings): string {
 }
 
 export async function getLLMSelectionSettings(db: Pick<typeof prisma, "appSetting"> = prisma): Promise<LLMSelectionSettings | null> {
-  if (isDemoSandbox()) return {...demoModel(), temperature: 0.7};
+  if (isDemoSandbox()) return null;
   const record = await db.appSetting.findUnique({
     where: { key: LLM_SELECTION_SETTING_KEY },
   });

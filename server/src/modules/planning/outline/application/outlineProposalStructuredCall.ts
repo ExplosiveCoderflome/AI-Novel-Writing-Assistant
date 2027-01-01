@@ -48,7 +48,7 @@ export async function runOutlineProposalStructuredCall<I, O>(input: {
   const call = (overrides?: PromptExecutionOptions) => invoke({
     asset: input.asset,
     promptInput: input.promptInput,
-    options: { ...input.options, ...overrides },
+    options: { ...input.options, disableAutomaticOutputBudgetRetry: true, ...overrides },
   });
   return runWithInvocationChain(async () => {
     try {

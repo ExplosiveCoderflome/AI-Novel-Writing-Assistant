@@ -1,4 +1,19 @@
 import path from "node:path";
+import { AppError } from "../../../middleware/errorHandler";
+
+export const DEMO_AI_DISABLED_CODE = "DEMO_AI_DISABLED";
+export const DEMO_EXPORT_DISABLED_CODE = "DEMO_EXPORT_DISABLED";
+
+export function createDemoAiDisabledError(): AppError {
+  return new AppError(
+    "在线演示不提供 AI 生成，下载本地版填入自己的 API Key 即可完整使用。",
+    403,
+    {
+      code: DEMO_AI_DISABLED_CODE,
+      uiMessage: { key: "demo:gateway.DEMO_AI_DISABLED" },
+    },
+  );
+}
 
 export function isDemoSandbox(): boolean {
   return process.env.AI_NOVEL_DEPLOYMENT === "demo-sandbox";
@@ -29,47 +44,43 @@ export function demoDatabaseUrl(): string {
   return "file:" + path.resolve(file);
 }
 
-export function demoModel() {
-  if (isDemoReadOnly()) throw new Error("使用 AI 创作前，请在当前标签页配置模型 API Key。");
-  const model = process.env.AI_NOVEL_DEMO_MODEL?.trim();
-  if (!model) throw new Error("Demo model is missing.");
-  return {provider: "openai" as const, model};
+/** Demo showcase sandboxes never hold API keys or invoke any AI models. */
+export function demoModel(): never {
+  throw createDemoAiDisabledError();
 }
 
-/** The public profile describes the browser's chosen supplier. Physical requests always use the private proxy. */
-export function demoPublicModelProfile() {
-  const baseURL = new URL(process.env.AI_NOVEL_DEMO_PROFILE_BASE_URL ?? "");
-  const contextWindow = Number(process.env.AI_NOVEL_DEMO_CONTEXT_WINDOW);
-  if (baseURL.protocol !== "https:" || baseURL.username || baseURL.password || baseURL.search || baseURL.hash
-    || !Number.isSafeInteger(contextWindow) || contextWindow < 1) {
-    throw new Error("Demo requires a valid visitor model profile.");
-  }
-  return {...demoModel(), baseURL: baseURL.href.replace(/\/$/, ""), contextWindow};
+export function demoPublicModelProfile(): never {
+  throw createDemoAiDisabledError();
 }
 
-export function demoModelConnection() {
-  const selection = demoModel();
-  const key = process.env.OPENAI_API_KEY?.trim();
-  const baseURL = new URL(process.env.OPENAI_BASE_URL ?? "");
-  if (!key || baseURL.protocol !== "http:" || baseURL.hostname !== "127.0.0.1" ||
-    !baseURL.port || baseURL.username || baseURL.password || baseURL.search || baseURL.hash ||
-    baseURL.pathname.replace(/\/$/, "") !== "/internal/model/v1") {
-    throw new Error("Demo requires the private local model gateway.");
-  }
-  return {...selection, apiKey: key, baseURL: baseURL.href.replace(/\/$/, ""), authMode: "bearer" as const, requestProtocol: "openai_compatible" as const};
+export function demoModelConnection(): never {
+  throw createDemoAiDisabledError();
 }
 
 export function validateDemoEnvironment(): void {
   if (!isDemoSandbox()) return;
   if (!process.env.AI_NOVEL_ACCESS_TOKEN?.trim()) throw new Error("Demo requires an internal access token.");
   demoDatabaseUrl();
-  if (isDemoReadOnly()) return;
-  demoPublicModelProfile();
-  demoModelConnection();
 }
 
 export function runtimeCapabilities() {
-  const enabled = !isDemoSandbox();
-  return {demo: !enabled, features: {rag: enabled, images: enabled, externalChannels: enabled,
-    providerSettings: enabled, marketRadar: enabled, manuscript: enabled, drama: enabled, comic: enabled}};
+  const demo = isDemoSandbox();
+  const enabled = !demo;
+  return {
+    demo,
+    ...(demo ? { showcaseOnly: true } : {}),
+    features: {
+      aiGeneration: enabled,
+      exports: enabled,
+      rag: enabled,
+      images: enabled,
+      externalChannels: enabled,
+      providerSettings: enabled,
+      visitorModelSettings: false,
+      marketRadar: enabled,
+      manuscript: enabled,
+      drama: enabled,
+      comic: enabled,
+    },
+  };
 }

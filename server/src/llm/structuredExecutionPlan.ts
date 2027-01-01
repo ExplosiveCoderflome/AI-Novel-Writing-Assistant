@@ -77,6 +77,7 @@ export interface StructuredAttemptOptionSource {
   authMode?: ProviderAuthMode;
   temperature: number;
   maxTokens?: number;
+  automaticMaxTokens?: number;
   budgetTrace?: LlmOutputBudgetTrace;
   reasoningEnabled?: boolean;
   /** Explicit caller/fallback override only; never provider-default-derived reasoning effort. */
@@ -102,7 +103,10 @@ export function buildStructuredAttemptClientOptions(input: {
     reasoningEnabled: input.target.reasoningEnabled,
     reasoningEffort: input.target.reasoningEffort,
     maxTokens: input.target.maxTokens,
-    budgetOrigin: input.target.budgetTrace,
+    ...(input.target.automaticMaxTokens !== undefined ? { automaticMaxTokens: input.target.automaticMaxTokens } : {}),
+    budgetOrigin: input.target.automaticMaxTokens !== undefined && input.target.maxTokens === undefined
+      ? undefined
+      : input.target.budgetTrace,
     timeoutMs: input.timeoutMs,
     taskType: input.taskType ?? ("planner" as TaskType),
     ...(input.promptMeta !== undefined ? { promptMeta: input.promptMeta } : {}),

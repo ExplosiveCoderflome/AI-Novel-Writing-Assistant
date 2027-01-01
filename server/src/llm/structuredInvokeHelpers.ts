@@ -21,6 +21,7 @@ export interface StructuredAttemptTarget {
   reasoningEnabled?: boolean;
   reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
+  automaticMaxTokens?: number;
   budgetTrace?: ResolvedLLMClientOptions["budgetTrace"];
   profile: StructuredOutputProfile;
   requestProtocol: ResolvedLLMClientOptions["requestProtocol"];

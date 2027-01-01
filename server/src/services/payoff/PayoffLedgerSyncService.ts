@@ -3,6 +3,7 @@ import { resolveOutlinePayoffSource } from "./sources/outlinePayoffSources";
 import { assertOutlineReference } from "../../modules/planning/outline/constraints";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {payoffLedgerReadOnly} from "./readScope";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import type { AuditReport, OpenConflict, PayoffLedgerResponse } from "@ai-novel/shared/types/novel";
 import type { PayoffLedgerItem, PayoffLedgerStatus } from "@ai-novel/shared/types/payoffLedger";
 import { prisma } from "../../db/prisma";
@@ -505,7 +506,7 @@ export class PayoffLedgerSyncService {
   async getPayoffLedger(novelId: string, options: PayoffLedgerReadOptions = {}): Promise<PayoffLedgerResponse> {
     const outline = await this.readOutlinePlans(novelId);
     let rows = await this.loadLedgerRows(novelId);
-    if (!outline && rows.length === 0 && options.syncIfMissing !== false && !payoffLedgerReadOnly()) {
+    if (!outline && rows.length === 0 && options.syncIfMissing !== false && !payoffLedgerReadOnly() && !isDemoSandbox()) {
       try {
         const synced = await this.syncLedger(novelId, options);
         return synced;

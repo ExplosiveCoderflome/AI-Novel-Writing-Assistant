@@ -2,7 +2,11 @@ import {applyCacheRequestPolicy,getPromptCacheBoundary,resolveCacheCapability} f
 import { IterableReadableStream } from "@langchain/core/utils/stream";
 import { modelFetch } from "../services/settings/modelProxy";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
-import { resolveDefaultLlmRequestTimeoutMs } from "./invokeTimeout";
+import {
+  getActiveEnforcedSilentTimeoutMs,
+  resolveDefaultLlmRequestTimeoutMs,
+  shouldDisableDefaultTransportTimeouts,
+} from "./invokeTimeout";
 import { resolveProviderAuthHeaders } from "./authHeaders";
 import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
 import {
@@ -292,9 +296,15 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
     if (signal?.aborted) onAbort();
     try {
       controller.signal.throwIfAborted();
+      const activeSilentTimeoutMs = getActiveEnforcedSilentTimeoutMs();
+      const effectiveSilentTimeoutMs = activeSilentTimeoutMs !== null && effectiveTimeoutMs !== undefined
+        ? Math.min(activeSilentTimeoutMs, effectiveTimeoutMs)
+        : (activeSilentTimeoutMs ?? effectiveTimeoutMs ?? null);
+      const disableDefaultTimeouts = shouldDisableDefaultTransportTimeouts(effectiveSilentTimeoutMs);
       const response = await modelFetch(`${normalizeBaseURL(options.baseURL)}/messages`, {
         method: "POST",
         signal: controller.signal,
+        ...(disableDefaultTimeouts ? { disableDefaultTimeouts: true } : {}),
         headers: {
           "content-type": "application/json",
           ...resolveProviderAuthHeaders({

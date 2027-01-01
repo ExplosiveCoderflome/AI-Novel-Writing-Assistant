@@ -46,6 +46,8 @@ import {
 } from "../navigation/policy";
 import { StepHero } from "../../components/workspaceShell";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
+import { DemoAiUnavailableNotice } from "@/components/layout/demo/DemoAiUnavailableNotice";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 
 export default function NovelEditView(props: NovelEditViewProps) {
   useUiTranslation("novelEditView");
@@ -84,6 +86,7 @@ function DesktopNovelEditView(props: NovelEditViewProps) {
 
   const [isProjectToolsOpen, setIsProjectToolsOpen] = useState(false);
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false);
+  const demo = useDemoSession();
   const queryClient = useQueryClient();
 
   const resetChaptersMutation = useMutation({
@@ -223,7 +226,7 @@ function DesktopNovelEditView(props: NovelEditViewProps) {
                 {isSwitchingToSimpleMode ? <Loader2 className="animate-spin" /> : <Sparkles />}
                 {uiI18n.t("simpleMode", {ns: "novelEditView"})}</Button>
             ) : null}
-            {!hideTakeoverEntry ? (
+            {!demo && !hideTakeoverEntry ? (
               isTakeoverLoading ? (
                 <Button type="button" size="sm" disabled>
                   <Loader2 className="animate-spin" />
@@ -231,6 +234,7 @@ function DesktopNovelEditView(props: NovelEditViewProps) {
               ) : activeStepTakeoverEntry
             ) : null}
 
+            {!demo ? (
             <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline">{uiI18n.t("exportTab", {ns: "novelEditView"})}</Button>
@@ -299,6 +303,7 @@ function DesktopNovelEditView(props: NovelEditViewProps) {
                 </div>
               </DialogContent>
             </Dialog>
+            ) : null}
 
             <DirectorFactDebugDialog novelId={id} taskId={taskDrawer?.task?.id ?? null} />
 
@@ -387,6 +392,8 @@ function DesktopNovelEditView(props: NovelEditViewProps) {
           )}
         />
       ) : null}
+
+      {demo ? <DemoAiUnavailableNotice compact /> : null}
 
       <div className="space-y-4 pt-1">
         {takeover ? (

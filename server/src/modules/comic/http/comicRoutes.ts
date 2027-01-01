@@ -15,6 +15,7 @@ import { comicBatchOrchestrator } from "../../../services/comic/ComicBatchOrches
 import { comicFactService } from "../../../services/comic/ComicFactService";
 import { comicCharacterAssetService } from "../../../services/comic/ComicCharacterAssetService";
 import { comicSceneService } from "../../../services/comic/ComicSceneService";
+import { isSafeComicFilename, isSafeComicId } from "../../../services/comic/comicPathSafety";
 
 const comicProjectService = new ComicProjectService();
 const comicEpisodePlanService = new ComicEpisodePlanService();
@@ -32,13 +33,16 @@ router.use([
 
 // ─── Param schemas ─────────────────────────────────────────────────────────
 
-const assetIdParams = z.object({ assetId: z.string().trim().min(1) });
-const sceneIdParams = z.object({ sceneId: z.string().trim().min(1) });
+const assetIdParams = z.object({ assetId: z.string().trim().min(1).refine(isSafeComicId, "Invalid assetId") });
+const sceneIdParams = z.object({ sceneId: z.string().trim().min(1).refine(isSafeComicId, "Invalid sceneId") });
 const idParams = z.object({ id: z.string().trim().min(1) });
 const episodeIdParams = z.object({ episodeId: z.string().trim().min(1) });
-const panelIdParams = z.object({ panelId: z.string().trim().min(1) });
-const charIdParams = z.object({ charId: z.string().trim().min(1) });
-const charSheetVersionParams = z.object({ charId: z.string().trim().min(1), version: z.coerce.number().int().min(1) });
+const panelIdParams = z.object({ panelId: z.string().trim().min(1).refine(isSafeComicId, "Invalid panelId") });
+const charIdParams = z.object({ charId: z.string().trim().min(1).refine(isSafeComicId, "Invalid charId") });
+const charSheetVersionParams = z.object({
+  charId: z.string().trim().min(1).refine(isSafeComicId, "Invalid charId"),
+  version: z.coerce.number().int().min(1),
+});
 const factIdParams = z.object({ factId: z.string().trim().min(1) });
 
 // ─── Request body schemas ─────────────────────────────────────────────────
@@ -714,10 +718,10 @@ const exportEpisodeSchema = z.object({
   }).optional(),
 });
 
-const exportJobIdParams = z.object({ jobId: z.string().trim().min(1) });
+const exportJobIdParams = z.object({ jobId: z.string().trim().min(1).refine(isSafeComicId, "Invalid jobId") });
 const artifactParams = z.object({
-  jobId: z.string().trim().min(1),
-  filename: z.string().trim().min(1),
+  jobId: z.string().trim().min(1).refine(isSafeComicId, "Invalid jobId"),
+  filename: z.string().trim().min(1).refine(isSafeComicFilename, "Invalid filename"),
 });
 
 router.post(

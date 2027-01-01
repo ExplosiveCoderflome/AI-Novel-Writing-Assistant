@@ -3,6 +3,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
+import { NOVEL_TITLE_MAX_LENGTH } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -57,6 +58,7 @@ interface StoryModeOption {
 
 interface NovelBasicInfoFormProps {
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   genreOptions: GenreOption[];
   storyModeOptions: StoryModeOption[];
   worldOptions: WorldOption[];
@@ -86,6 +88,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   useUiTranslation("novelBasicInfoForm");
   const {
     basicForm,
+    initialTitle,
     genreOptions,
     storyModeOptions,
     worldOptions,
@@ -113,6 +116,10 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   const invalidLength = lengthCleared || !Number.isInteger(basicForm.defaultChapterLength)
     || basicForm.defaultChapterLength < 500 || basicForm.defaultChapterLength > 10000;
   const invalidPenName = basicForm.penName.trim().length > 40;
+  const isUnchangedLegacyTitle = typeof initialTitle === "string"
+    && basicForm.title.trim() === initialTitle.trim()
+    && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
+  const invalidTitle = !isUnchangedLegacyTitle && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
   const continuationSourceMissing = basicForm.writingMode === "continuation"
     && (
       (basicForm.continuationSourceType === "novel" && !basicForm.sourceNovelId)
@@ -602,7 +609,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
             if (isSubmitting) return;
             onSubmit();
           }}
-          disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
+          disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || invalidTitle || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
         >
           {isSubmitting ? uiI18n.t("submitting", {ns: "novelBasicInfoForm"}) : submitLabel}
         </Button>

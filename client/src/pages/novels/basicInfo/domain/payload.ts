@@ -1,3 +1,4 @@
+import { NOVEL_TITLE_MAX_LENGTH } from "@ai-novel/shared/types/novel";
 import { formatCommercialTagsInput, normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import type { NovelBasicFormState } from "./form.ts";
@@ -66,10 +67,13 @@ export function buildNovelCreatePayload(basicForm: NovelBasicFormState) {
   };
 }
 
-export function buildNovelUpdatePayload(basicForm: NovelBasicFormState) {
+export function buildNovelUpdatePayload(basicForm: NovelBasicFormState, initialTitle?: string) {
   const commercialTags = normalizeCommercialTags(basicForm.commercialTagsText);
+  const omitUnchangedLegacyTitle = typeof initialTitle === "string"
+    && basicForm.title.trim() === initialTitle.trim()
+    && basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH;
   return {
-    title: basicForm.title,
+    ...(omitUnchangedLegacyTitle ? {} : { title: basicForm.title }),
     penName: basicForm.penName.trim() || null,
     description: basicForm.description,
     targetAudience: basicForm.targetAudience.trim() || null,
