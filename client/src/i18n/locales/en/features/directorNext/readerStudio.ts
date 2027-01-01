@@ -414,7 +414,7 @@ export default {
     inheritModeEnabled: "Always inherit for this book",
     inheritModeDisabled: "Do not inherit for this book",
     managePersonalMemoryLink: "Manage Personal Memory →",
-    personalMemoryEmpty: "No Personal Writing Memory saved yet. Promote any book preference above or curate your archive in Settings.",
+    personalMemoryEmpty: "No Personal Writing Memory saved yet. Promote any book preference above or open Personal Writing Memory to curate your archive.",
     personalIdentityLabel: "Personal Writing Identity",
     personalRedLinesLabel: "Long-Term Red Lines",
     muteForBookAction: "Mute for book",

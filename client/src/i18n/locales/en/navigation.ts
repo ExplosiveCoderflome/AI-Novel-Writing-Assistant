@@ -5,6 +5,8 @@ export default {
   projectNavigation: "Project",
   writingNavigation: "Workspace",
   modelSettings: "Models",
+  authorMemory: "Writing memory",
+  authorMemoryHint: "Open your Personal Writing Memory (cross-book identity, red lines, and standing preferences)",
   topModelScopeHint: "Active model for new creation tasks; running directors keep their locked snapshot model.",
   creation: "Create",
   assets: "Library",

@@ -1,8 +1,4 @@
 export default {
-  overviewTitle: "Personal Writing Memory",
-  overviewDescription: "Keep your cross-book writing identity, long-term red lines, and storytelling preferences independent of any single novel or model.",
-  overviewSummaryOn: "{{quantity}} active preference(s) · Default inheritance on",
-  overviewSummaryOff: "{{quantity}} active preference(s) · Opt-in per book",
   pageTitle: "Personal Writing Memory",
   pageDescription: "Curate your standing writing habits, aesthetic identity, and creative red lines in one portable profile. Reusable across books and models, with zero private manuscript excerpts stored.",
   loading: "Loading personal writing memory…",

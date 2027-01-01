@@ -5,7 +5,7 @@ const express = require("express");
 const { z } = require("zod");
 const { prisma } = require("../dist/db/prisma.js");
 const { errorHandler } = require("../dist/middleware/errorHandler.js");
-const { registerAuthorMemoryRoutes } = require("../dist/routes/settings/authorMemoryRoutes.js");
+const authorMemoryRouter = require("../dist/routes/authorMemory.js").default;
 const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
 const {
   PERSONAL_AUTHOR_MEMORY_SETTING_KEY,
@@ -41,9 +41,7 @@ async function cleanupPersonalMemoryAndNovels(novelIds, genreIds = []) {
 function createTestApp() {
   const app = express();
   app.use(express.json());
-  const settingsRouter = express.Router();
-  registerAuthorMemoryRoutes(settingsRouter);
-  app.use("/api/settings", settingsRouter);
+  app.use("/api/author-memory", authorMemoryRouter);
 
   const novelRouter = express.Router();
   registerNovelV1StudioRoutes({
@@ -123,7 +121,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     await prisma.creativeDecision.deleteMany({ where: { novelId: novelA } });
     await prisma.novel.delete({ where: { id: novelA } });
 
-    const profileRes = await fetch(`${baseUrl}/api/settings/author-memory`);
+    const profileRes = await fetch(`${baseUrl}/api/author-memory`);
     assert.equal(profileRes.status, 200);
     const profileJson = await profileRes.json();
     assert.equal(profileJson.data.defaultInheritForNovels, false, "default inheritance starts OFF");
@@ -137,7 +135,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     assert.equal(bookBOff.effectiveRules.length, 0);
 
     // 3. Author enables global default inheritance, sets writing identity + red lines, and adds a genre-tagged rule ("悬疑")
-    const overviewRes = await fetch(`${baseUrl}/api/settings/author-memory/profile`, {
+    const overviewRes = await fetch(`${baseUrl}/api/author-memory/profile`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -148,7 +146,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     });
     assert.equal(overviewRes.status, 200);
 
-    const suspenseRuleRes = await fetch(`${baseUrl}/api/settings/author-memory/rules`, {
+    const suspenseRuleRes = await fetch(`${baseUrl}/api/author-memory/rules`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -238,7 +236,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
 
     // 7. Direct confirmation into Personal Memory from Book D when global default is OFF:
     //    enables inheritance ONLY for Book D, keeping untouched Book E strictly OFF
-    await fetch(`${baseUrl}/api/settings/author-memory/profile`, {
+    await fetch(`${baseUrl}/api/author-memory/profile`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ defaultInheritForNovels: false }),
@@ -265,7 +263,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     assert.equal(bookEStack.effectiveRules.length, 0);
 
     // 8. Export (sanitized JSON + Markdown) and Import (merge dedupe + replace)
-    const exportRes = await fetch(`${baseUrl}/api/settings/author-memory/export`);
+    const exportRes = await fetch(`${baseUrl}/api/author-memory/export`);
     assert.equal(exportRes.status, 200);
     const exportJson = await exportRes.json();
     assert.equal(exportJson.data.bundle.schemaVersion, 1);
@@ -276,7 +274,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     assert.ok(exportJson.data.markdown.includes("偏爱冷峻克制的叙事"));
 
     // Merge identical bundle -> 0 imported, 3 duplicates skipped
-    const mergeSameRes = await fetch(`${baseUrl}/api/settings/author-memory/import`, {
+    const mergeSameRes = await fetch(`${baseUrl}/api/author-memory/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "merge", bundle: exportJson.data.bundle }),
@@ -303,7 +301,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
         ],
       },
     };
-    const mergeNewRes = await fetch(`${baseUrl}/api/settings/author-memory/import`, {
+    const mergeNewRes = await fetch(`${baseUrl}/api/author-memory/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "merge", bundle: augmentedBundle }),
@@ -314,7 +312,7 @@ test("Personal Author Writing Memory: survives novel deletion, enforces opt-in, 
     assert.equal(mergeNewJson.data.profile.rules.length, 4);
 
     // Replace with clean minimal bundle -> replaces profile
-    const replaceRes = await fetch(`${baseUrl}/api/settings/author-memory/import`, {
+    const replaceRes = await fetch(`${baseUrl}/api/author-memory/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

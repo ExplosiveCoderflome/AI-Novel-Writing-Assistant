@@ -20,8 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { feedbackFromResponse, presentErrorMessage, presentUiFeedback, useTranslation } from "@/i18n";
-import { SettingsShell } from "../components/SettingsShell";
-import { AuthorMemoryRuleRow, parseTagInput } from "../components/AuthorMemoryRuleRow";
+import { AuthorMemoryRuleRow, parseTagInput } from "./AuthorMemoryRuleRow";
 
 function triggerTextDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -33,13 +32,13 @@ function triggerTextDownload(filename: string, content: string, mimeType: string
   URL.revokeObjectURL(url);
 }
 
-export default function AuthorMemorySettingsPage() {
+export default function AuthorMemoryPage() {
   const { t } = useTranslation(["settingsPages", "directorNext"]);
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const memoryQuery = useQuery({
-    queryKey: queryKeys.settings.authorMemory,
+    queryKey: queryKeys.authorMemory,
     queryFn: getPersonalAuthorMemory,
   });
 
@@ -70,7 +69,7 @@ export default function AuthorMemorySettingsPage() {
 
   const invalidateMemory = async () => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.authorMemory }),
       queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences"] }),
     ]);
   };
@@ -262,10 +261,11 @@ export default function AuthorMemorySettingsPage() {
   };
 
   return (
-    <SettingsShell
-      title={t("authorMemory.pageTitle")}
-      description={t("authorMemory.pageDescription")}
-    >
+    <div className="mx-auto w-full max-w-5xl space-y-6">
+      <header className="space-y-1">
+        <h1 className="text-2xl font-semibold text-foreground">{t("authorMemory.pageTitle")}</h1>
+        <p className="text-sm leading-6 text-muted-foreground">{t("authorMemory.pageDescription")}</p>
+      </header>
       {memoryQuery.isLoading ? (
         <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -698,6 +698,6 @@ export default function AuthorMemorySettingsPage() {
           </section>
         </div>
       )}
-    </SettingsShell>
+    </div>
   );
 }

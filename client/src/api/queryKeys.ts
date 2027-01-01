@@ -88,6 +88,7 @@ export const queryKeys = {
   genres: {
     all: ["genres"] as const,
   },
+  authorMemory: ["author-memory"] as const,
   drama: {
     projects: ["drama", "projects"] as const,
     project: (id: string) => ["drama", "project", id] as const,
@@ -175,7 +176,6 @@ export const queryKeys = {
     modelProxy: ["settings", "model-proxy"] as const,
     autoDirectorApprovalPreferences: ["settings", "auto-director-approval-preferences"] as const,
     pendingReviewAutoPromotion: ["settings", "pending-review-auto-promotion"] as const,
-    authorMemory: ["settings", "author-memory"] as const,
     quickSetup: ["settings", "quick-setup"] as const,
   },
   onboarding: {

@@ -24,9 +24,9 @@ function MemorySettingsLink({ label }: { label: string }) {
   const inRouter = useInRouterContext();
   const className = "text-xs font-medium text-primary hover:underline";
   if (inRouter) {
-    return <Link to="/settings/author-memory" className={className}>{label}</Link>;
+    return <Link to="/author-memory" className={className}>{label}</Link>;
   }
-  return <a href="/settings/author-memory" className={className}>{label}</a>;
+  return <a href="/author-memory" className={className}>{label}</a>;
 }
 
 export function AuthorPersonalMemoryPanel({

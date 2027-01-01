@@ -1,6 +1,6 @@
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useRef, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal, Sparkles } from "lucide-react";
 import LLMSelector from "@/components/common/LLMSelector";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import AppVersionBadge from "@/components/layout/AppVersionBadge";
@@ -84,6 +84,19 @@ export default function Navbar(props: NavbarProps) {
         <LanguageSelect compact />
         {!demoSession ? (
           <>
+            <Button
+              asChild
+              size="sm"
+              variant={location.pathname === "/author-memory" ? "secondary" : "outline"}
+              title={t("authorMemoryHint")}
+              aria-label={t("authorMemory")}
+              className="gap-1.5 whitespace-nowrap"
+            >
+              <Link to="/author-memory">
+                <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span className="hidden xl:inline">{t("authorMemory")}</span>
+              </Link>
+            </Button>
             <Button
               type="button"
               size="sm"

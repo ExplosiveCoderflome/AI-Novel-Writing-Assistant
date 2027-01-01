@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
-import { parseTagInput } from "@/pages/settings/components/AuthorMemoryRuleRow";
+import { parseTagInput } from "@/pages/authorMemory/AuthorMemoryRuleRow";
 import { AuthorPersonalMemoryPanel } from "./AuthorPersonalMemoryPanel";
 import { AuthorPreferenceRuleItem, type AuthorPreferenceRuleActions } from "./AuthorPreferenceRuleItem";
 
@@ -57,7 +57,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
   const invalidatePreferences = async (includeGlobal = false) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey }),
-      ...(includeGlobal ? [queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory })] : []),
+      ...(includeGlobal ? [queryClient.invalidateQueries({ queryKey: queryKeys.authorMemory })] : []),
     ]);
   };
 

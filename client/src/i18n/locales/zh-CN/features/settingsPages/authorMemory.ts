@@ -1,8 +1,4 @@
 export default {
-  overviewTitle: "个人创作记忆",
-  overviewDescription: "沉淀跨作品持续生效的个人写作底色、长期雷区与审美偏好，不随单部作品或切换模型丢失。",
-  overviewSummaryOn: "已启用 {{quantity}} 条长期偏好 · 默认继承已开启",
-  overviewSummaryOff: "已启用 {{quantity}} 条长期偏好 · 仅在单书开启时继承",
   pageTitle: "个人创作记忆",
   pageDescription: "把你的长期写作习惯、审美底色和雷区沉淀成独立档案。跨书复用、自由导出导入，且绝不包含任何作品的私密正文片段。",
   loading: "正在读取个人创作记忆…",

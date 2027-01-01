@@ -1,9 +1,8 @@
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BookOpenCheck, Bot, Database, MonitorCog, Route, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenCheck, Bot, Database, MonitorCog, Route } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getPersonalAuthorMemory } from "@/api/authorMemory";
 import {
   getAPIKeySettings,
   getModelRoutes,
@@ -32,7 +31,6 @@ export default function SettingsOverviewPage() {
   });
   const ragQuery = useQuery({ queryKey: queryKeys.settings.rag, queryFn: getRagSettings });
   const styleQuery = useQuery({ queryKey: queryKeys.settings.styleEngineRuntime, queryFn: getStyleEngineRuntimeSettings });
-  const authorMemoryQuery = useQuery({ queryKey: queryKeys.settings.authorMemory, queryFn: getPersonalAuthorMemory });
   const provider = useLLMStore((state) => state.provider);
   const model = useLLMStore((state) => state.model);
   const providers = providersQuery.data?.data ?? [];
@@ -51,8 +49,6 @@ export default function SettingsOverviewPage() {
   }), [connectivityQuery.data?.data, connectivityQuery.isLoading, connectivityQuery.isError, routesQuery.isError, routesQuery.isLoading, providerName, ragQuery.data?.data, routesQuery.data?.data, styleQuery.data?.data, styleQuery.isSuccess, uiI18n.resolvedLanguage]);
   const routeCount = routesQuery.data?.data?.routes.filter((route) => route.provider && route.model).length ?? 0;
   const rag = ragQuery.data?.data;
-  const authorMemory = authorMemoryQuery.data?.data;
-  const activePersonalRuleCount = authorMemory?.rules.filter((rule) => rule.active).length ?? 0;
   const entries = [
     {
       to: "/settings/models", icon: Bot, title: t("modelsAndProviders"), description: t("completion.modelsDescription"),
@@ -65,13 +61,6 @@ export default function SettingsOverviewPage() {
     {
       to: "/settings/director", icon: BookOpenCheck, title: t("aiDirector"), description: t("completion.directorDescription"),
       summary: t("completion.directorSummary"),
-    },
-    {
-      to: "/settings/author-memory", icon: Sparkles, title: t("authorMemory.overviewTitle"), description: t("authorMemory.overviewDescription"),
-      summary: t(
-        authorMemory?.defaultInheritForNovels ? "authorMemory.overviewSummaryOn" : "authorMemory.overviewSummaryOff",
-        { count: activePersonalRuleCount, quantity: formatNumber(activePersonalRuleCount) },
-      ),
     },
     {
       to: "/settings/knowledge", icon: Database, title: t("knowledgeAndStyles"), description: t("completion.knowledgeDescription"),

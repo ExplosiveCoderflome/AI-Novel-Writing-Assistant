@@ -8,7 +8,6 @@ export default {
   models: "Models and providers",
   modelRoutes: "Model routing",
   director: "AI Director",
-  authorMemory: "Writing memory",
   knowledge: "Knowledge and styles",
   maintenance: "Desktop and maintenance",
   appearance: "Appearance and language",

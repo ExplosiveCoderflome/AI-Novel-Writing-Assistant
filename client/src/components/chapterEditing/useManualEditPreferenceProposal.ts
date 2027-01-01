@@ -210,7 +210,7 @@ export function useManualEditPreferenceProposal({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] }),
         ...(rule.scope === "author_long_term"
-          ? [queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory })]
+          ? [queryClient.invalidateQueries({ queryKey: queryKeys.authorMemory })]
           : []),
       ]);
       const toastKey = rule.scope === "author_long_term"
@@ -241,7 +241,7 @@ export function useManualEditPreferenceProposal({
       setRecentlyConfirmed((prev) => prev.filter((item) => item.id !== ruleId));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] }),
-        ...(isPersonalRule ? [queryClient.invalidateQueries({ queryKey: queryKeys.settings.authorMemory })] : []),
+        ...(isPersonalRule ? [queryClient.invalidateQueries({ queryKey: queryKeys.authorMemory })] : []),
       ]);
       toast.success(uiI18n.t("preferenceProposal.revokedToast", { ns: "chapterEditor" }));
     },

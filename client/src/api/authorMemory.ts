@@ -10,7 +10,7 @@ import type {
 import { apiClient } from "./client";
 
 export async function getPersonalAuthorMemory() {
-  return (await apiClient.get<ApiResponse<PersonalAuthorMemoryProfile>>("/settings/author-memory")).data;
+  return (await apiClient.get<ApiResponse<PersonalAuthorMemoryProfile>>("/author-memory")).data;
 }
 
 export async function updatePersonalAuthorMemoryProfile(payload: {
@@ -18,7 +18,7 @@ export async function updatePersonalAuthorMemoryProfile(payload: {
   writingIdentity?: string;
   personalRedLines?: string[];
 }) {
-  return (await apiClient.put<ApiResponse<PersonalAuthorMemoryProfile>>("/settings/author-memory/profile", payload)).data;
+  return (await apiClient.put<ApiResponse<PersonalAuthorMemoryProfile>>("/author-memory/profile", payload)).data;
 }
 
 export async function createPersonalAuthorPreference(payload: {
@@ -35,7 +35,7 @@ export async function createPersonalAuthorPreference(payload: {
       rule: PersonalAuthorPreferenceRule;
       created: boolean;
       profile: PersonalAuthorMemoryProfile;
-    }>>("/settings/author-memory/rules", payload)
+    }>>("/author-memory/rules", payload)
   ).data;
 }
 
@@ -54,7 +54,7 @@ export async function updatePersonalAuthorPreference(
     await apiClient.patch<ApiResponse<{
       rule: PersonalAuthorPreferenceRule;
       profile: PersonalAuthorMemoryProfile;
-    }>>(`/settings/author-memory/rules/${ruleId}`, payload)
+    }>>(`/author-memory/rules/${ruleId}`, payload)
   ).data;
 }
 
@@ -63,7 +63,7 @@ export async function deletePersonalAuthorPreference(ruleId: string) {
     await apiClient.delete<ApiResponse<{
       deleted: boolean;
       profile: PersonalAuthorMemoryProfile;
-    }>>(`/settings/author-memory/rules/${ruleId}`)
+    }>>(`/author-memory/rules/${ruleId}`)
   ).data;
 }
 
@@ -72,7 +72,7 @@ export async function exportPersonalAuthorMemoryArchive() {
     await apiClient.get<ApiResponse<{
       bundle: PersonalAuthorMemoryExportBundle;
       markdown: string;
-    }>>("/settings/author-memory/export")
+    }>>("/author-memory/export")
   ).data;
 }
 
@@ -81,6 +81,6 @@ export async function importPersonalAuthorMemoryArchive(payload: {
   bundle: PersonalAuthorMemoryExportBundle;
 }) {
   return (
-    await apiClient.post<ApiResponse<PersonalAuthorMemoryImportResult>>("/settings/author-memory/import", payload)
+    await apiClient.post<ApiResponse<PersonalAuthorMemoryImportResult>>("/author-memory/import", payload)
   ).data;
 }

@@ -26,6 +26,7 @@ import { errorHandler } from "./middleware/errorHandler";
 import { authMiddleware, establishAccessSession } from "./middleware/auth";
 import { loadProviderApiKeys } from "./llm/factory";
 import astrologyRouter from "./routes/astrology";
+import authorMemoryRouter from "./routes/authorMemory";
 import agentCatalogRouter from "./routes/agentCatalog";
 import agentRunsRouter from "./routes/agentRuns";
 import autoDirectorChannelCallbacksRouter from "./routes/autoDirectorChannelCallbacks";
@@ -206,6 +207,7 @@ export function createApp() {
   app.use("/api/agent-catalog", agentCatalogRouter);
   app.use("/api/agent-runs", agentRunsRouter);
   app.use("/api/book-analysis", bookAnalysisRouter);
+  app.use("/api/author-memory", authorMemoryRouter);
   app.use("/api/genres", genreRouter);
   app.use("/api/story-modes", storyModeRouter);
   app.use("/api/knowledge", knowledgeRouter);

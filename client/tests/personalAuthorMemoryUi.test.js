@@ -8,22 +8,26 @@ import { mountEnvironment } from "./support/strictComponentHarness.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
 
-test("Personal Writing Memory routes and settings navigation are wired consistently", () => {
+test("Personal Writing Memory is a top-level asset & navbar entry, not nested under Settings", () => {
   const routerSrc = fs.readFileSync(path.join(clientRoot, "src/router/index.tsx"), "utf8");
+  const sidebarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Sidebar.tsx"), "utf8");
+  const navbarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Navbar.tsx"), "utf8");
   const shellSrc = fs.readFileSync(path.join(clientRoot, "src/pages/settings/components/SettingsShell.tsx"), "utf8");
   const overviewSrc = fs.readFileSync(path.join(clientRoot, "src/pages/settings/views/SettingsOverviewPage.tsx"), "utf8");
   const mobileSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/mobile/mobileSiteNavigation.ts"), "utf8");
 
   assert.match(routerSrc, /path:\s*"author-memory"/);
-  assert.match(routerSrc, /AuthorMemorySettingsPage/);
-  assert.match(shellSrc, /to:\s*"\/settings\/author-memory"/);
-  assert.match(overviewSrc, /to:\s*"\/settings\/author-memory"/);
-  assert.match(mobileSrc, /settings-author-memory/);
+  assert.match(routerSrc, /AuthorMemoryPage/);
+  assert.match(sidebarSrc, /title:\s*"assets",\s*items:\s*\[\s*\{\s*to:\s*"\/author-memory"/);
+  assert.match(navbarSrc, /to="\/author-memory"/);
+  assert.doesNotMatch(shellSrc, /author-memory/);
+  assert.doesNotMatch(overviewSrc, /author-memory/);
+  assert.match(mobileSrc, /key:\s*"author-memory"/);
 });
 
-test("AuthorMemorySettingsPage renders personal profile, toggles global inheritance, and creates rules", async (t) => {
-  const { require, document, components } = await mountEnvironment(t, "http://localhost/settings/author-memory", [
-    "export { default as AuthorMemorySettingsPage } from './pages/settings/views/AuthorMemorySettingsPage';",
+test("AuthorMemoryPage renders personal profile, toggles global inheritance, and updates rules", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/author-memory", [
+    "export { default as AuthorMemoryPage } from './pages/authorMemory/AuthorMemoryPage';",
     "export { apiClient } from './api/client';",
     "export { setLocale } from './i18n';",
   ], { visual: true });
@@ -63,14 +67,14 @@ test("AuthorMemorySettingsPage renders personal profile, toggles global inherita
   const origPost = components.apiClient.post;
   components.apiClient.get = async (url) => {
     requests.push({ method: "GET", url });
-    if (url === "/settings/author-memory") {
+    if (url === "/author-memory") {
       return { data: { success: true, data: profileState } };
     }
     return { data: { success: true, data: null } };
   };
   components.apiClient.put = async (url, body) => {
     requests.push({ method: "PUT", url, body });
-    if (url === "/settings/author-memory/profile") {
+    if (url === "/author-memory/profile") {
       profileState = { ...profileState, ...body };
       return { data: { success: true, data: profileState } };
     }
@@ -102,8 +106,8 @@ test("AuthorMemorySettingsPage renders personal profile, toggles global inherita
           { client: queryClient },
           createElement(
             MemoryRouter,
-            { initialEntries: ["/settings/author-memory"] },
-            createElement(components.AuthorMemorySettingsPage),
+            { initialEntries: ["/author-memory"] },
+            createElement(components.AuthorMemoryPage),
           ),
         ),
       );
@@ -123,8 +127,8 @@ test("AuthorMemorySettingsPage renders personal profile, toggles global inherita
     });
     await flush();
 
-    const putCall = requests.find((req) => req.method === "PUT" && req.url === "/settings/author-memory/profile");
-    assert.ok(putCall, "clicking toggle must PUT /settings/author-memory/profile");
+    const putCall = requests.find((req) => req.method === "PUT" && req.url === "/author-memory/profile");
+    assert.ok(putCall, "clicking toggle must PUT /author-memory/profile");
     assert.equal(putCall.body.defaultInheritForNovels, true);
   } finally {
     await act(async () => root.unmount());

@@ -11,7 +11,7 @@
 - **独立于单部作品与具体模型的作者记忆档案**：使用 `AppSetting` 键 `author.personalPreferenceArchive.v1` 持久化 `PersonalAuthorMemoryProfile`（含全局默认继承开关 `defaultInheritForNovels`、个人创作底色 `writingIdentity`、个人长期雷区 `personalRedLines` 和结构化长期偏好规则 `rules`），不依赖单本 `Novel` 外键，删除任何小说或切换模型均不丢失。
 - **单书覆盖策略同样零破坏迁移**：使用 `AppSetting` 键 `author.novelPreferencePolicy.v1:<novelId>` 保存每本书的继承策略（`default | enabled | disabled`）以及单书屏蔽清单（`mutedPersonalRuleIds`、`muteWritingIdentity`、`mutedRedLines`），无需改动数据库 Schema，SQLite 与 PostgreSQL 行为完全一致。
 - **显式授权、严格隔离、永不越权**：
-  - 全局默认继承 `defaultInheritForNovels` 初始为 `false`，确保既有作品与历史测试不被静默影响；作者可在「系统设置 → 个人创作记忆」一键开启全局默认继承，或在任意作品的「作者偏好」页单独开关或屏蔽具体条目。
+  - 全局默认继承 `defaultInheritForNovels` 初始为 `false`，确保既有作品与历史测试不被静默影响；作者可在左侧「资产 → 个人创作记忆」或顶部栏快捷入口（`/author-memory`）一键开启全局默认继承，或在任意作品的「作者偏好」页单独开关或屏蔽具体条目。
   - 在某本书内直接新建或从候选提示条确认 `author_long_term` 规则时，系统写入全局个人记忆并自动将当前作品的继承策略切为 `enabled`（当此前为 `default` 且全局默认关闭时），既让作者立即看到当前作品生效，又不静默影响其他作品。
   - 跨书档案严禁保存任何私密正文片段（`examples`），导出 JSON / Markdown 同样剥离 `sourceNovelId` 与 `sourceNovelTitle`。
   - 优先级严格保持：`once (5) > scene (4) > character (3) > book (2) > author_long_term (1)`，且全部个人偏好始终服从已发生事实、锁定角色设定与作者绝对禁区。
@@ -43,9 +43,9 @@
 - `server/src/services/novel/personalization/personalAuthorMemoryStore.ts`
 - `server/src/services/novel/personalization/AuthorPersonalizationService.ts`
 - `server/src/services/novel/personalization/authorPreferenceManagement.ts`
-- `server/src/routes/settings/authorMemoryRoutes.ts`
+- `server/src/routes/authorMemory.ts`
 - `server/src/modules/novel/production/http/novelV1PreferenceRoutes.ts`
-- `client/src/pages/settings/views/AuthorMemorySettingsPage.tsx`
+- `client/src/pages/authorMemory/AuthorMemoryPage.tsx`
 - `client/src/pages/directorNext/workspace/studio/AuthorPersonalMemoryPanel.tsx`
 - `client/src/pages/directorNext/workspace/studio/AuthorPreferenceSection.tsx`
 

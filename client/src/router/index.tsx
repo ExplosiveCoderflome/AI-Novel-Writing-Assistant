@@ -38,7 +38,7 @@ const SettingsOverviewPage = lazy(() => import("@/pages/settings/views/SettingsO
 const ModelsSettingsPage = lazy(() => import("@/pages/settings/views/ModelsSettingsPage"));
 const ModelRoutesSettingsPage = lazy(() => import("@/pages/settings/views/ModelRoutesSettingsPage"));
 const DirectorSettingsPage = lazy(() => import("@/pages/settings/views/DirectorSettingsPage"));
-const AuthorMemorySettingsPage = lazy(() => import("@/pages/settings/views/AuthorMemorySettingsPage"));
+const AuthorMemoryPage = lazy(() => import("@/pages/authorMemory/AuthorMemoryPage"));
 const KnowledgeSettingsPage = lazy(() => import("@/pages/settings/views/KnowledgeSettingsPage"));
 const MaintenanceSettingsPage = lazy(() => import("@/pages/settings/views/MaintenanceSettingsPage"));
 const AppearanceSettingsPage = lazy(() => import("@/pages/settings/views/AppearanceSettingsPage"));
@@ -133,6 +133,7 @@ const routes: RouteObject[] = [
       { path: "auto-director/follow-ups", element: <AutoDirectorFollowUpCenterPage /> },
       { path: "auto-director/follow-up-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
       { path: "auto-director/followup-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
+      { path: "author-memory", element: <AuthorMemoryPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "genres", element: <GenreManagementPage /> },
       { path: "story-modes", element: <StoryModeManagementPage /> },
@@ -147,7 +148,6 @@ const routes: RouteObject[] = [
           { path: "model-routes", element: <ModelRoutesSettingsPage /> },
           { path: "models", element: <ModelsSettingsPage /> },
           { path: "director", element: <DirectorSettingsPage /> },
-          { path: "author-memory", element: <AuthorMemorySettingsPage /> },
           { path: "knowledge", element: <KnowledgeSettingsPage /> },
           { path: "maintenance", element: <MaintenanceSettingsPage /> },
           { path: "appearance", element: <AppearanceSettingsPage /> },

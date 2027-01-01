@@ -19,6 +19,7 @@ import {
   ScanSearch,
   Settings2,
   ShieldCheck,
+  Sparkles,
   SquarePen,
   Tags,
   UsersRound,
@@ -70,6 +71,7 @@ const navGroups: NavGroup[] = [
   {
     title: "assets",
     items: [
+      { to: "/author-memory", label: "authorMemory", icon: Sparkles },
       { to: "/genres", label: "genres", icon: Tags },
       { to: "/story-modes", label: "storyModes", icon: Workflow },
       { to: "/titles", label: "titles", icon: SquarePen },
