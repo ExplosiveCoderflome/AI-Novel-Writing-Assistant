@@ -249,3 +249,76 @@ test('a trusted final assessment is not labelled exhausted because an earlier ch
   assert.equal(result.reviewRetries.exhausted, false);
   assert.equal(result.reviewRetries.used, 1);
 });
+
+test('per-scope exhausted review retries report per-scope counts without exceeding maxRetries and hard-length retention states length risk (#767)', async t => {
+  const { chapterQualityLoopService } = require('../../dist/services/novel/quality/ChapterQualityLoopService');
+  const { applyChapterQualityClosure } = require('../../dist/services/novel/production/qualityClosure/ChapterQualityClosure');
+  const { selectChapterRepairCandidate } = require('../../dist/services/novel/runtime/selection/ChapterRepairCandidateSelection');
+  const original = chapterQualityLoopService.recordAssessment;
+  chapterQualityLoopService.recordAssessment = async () => undefined;
+  t.after(() => { chapterQualityLoopService.recordAssessment = original; });
+
+  const decisions = [], alerts = [];
+  await applyChapterQualityClosure({
+    governance: {
+      novelId: 'offline',
+      issueGovernanceVersion: 1,
+      policy: DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,
+      policySource: 'task_snapshot',
+    },
+    novelId: 'offline',
+    jobId: 'job-per-scope',
+    chapter: { id: 'c', order: 7 },
+    chapterResult: {
+      reviewExecuted: false,
+      pass: false,
+      score: {},
+      issues: [],
+      runtimePackage: null,
+      retryCountUsed: 1,
+      reviewRetries: {
+        maxRetries: 1,
+        used: 2,
+        usedByScope: { initial: 1, candidate: 1 },
+        onExhausted: 'continue_with_warning',
+        exhausted: true,
+      },
+    },
+    qualityThreshold: 75,
+    runtimePayload: { autoReview: true },
+    qualityAlertDetails: alerts,
+    replanAlertDetails: [],
+    recoverableRepairDetails: [],
+    onIssueDecision: decision => decisions.push(decision),
+    runLocalReplan: async () => { throw new Error('exhaustion must not start a replan'); },
+  });
+
+  assert.ok(alerts.at(-1).includes('初审 1/1 次、复检 1/1 次'));
+  assert.equal(alerts.at(-1).includes('2/1'), false);
+
+  const selection = selectChapterRepairCandidate({
+    original: {
+      content: '原稿超长内容',
+      pass: false,
+      runtimePackage: {
+        audit: {
+          score: { overall: 72 },
+          openIssues: [{ severity: 'high', code: 'length_over_hard_max', evidence: '超硬上限' }],
+        },
+        obligationCoverage: { missing: [] },
+      },
+    },
+    candidate: {
+      content: '压缩后候选稿',
+      pass: false,
+      assessmentVerified: false,
+      runtimePackage: {
+        audit: { score: { overall: 0 }, openIssues: [] },
+        obligationCoverage: { missing: [] },
+      },
+    },
+  });
+  assert.equal(selection.selected, 'original');
+  assert.equal(selection.reasonCode, 'original_retained_unverified_review');
+  assert.match(selection.reason, /超出字数硬上限/);
+});

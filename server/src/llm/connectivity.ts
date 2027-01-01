@@ -127,7 +127,8 @@ export function resolveConnectivityDiagnosticHint(
     };
   }
 
-  const isExplicitModelNotFound = /model_not_found|resource_not_found_error|model.*(?:not found|does not exist)|not found.*model/i.test(lower);
+  const isExplicitModelNotFound = /model_not_found|resource_not_found_error|model.*(?:not found|does not exist)|not found.*model/i.test(lower)
+    || (/not_found_error/i.test(lower) && /"message"\s*:\s*"model\s*:|\bmodel\s*:\s*[a-z0-9._-]+/i.test(lower));
   if (
     isExplicitModelNotFound
     || (status === 404 && requestProtocol === "openai_compatible" && isOpenAiOnlyOfficialBaseUrl(provider, baseURL))
