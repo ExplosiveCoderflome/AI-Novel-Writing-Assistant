@@ -24,10 +24,6 @@ test("director settings save feedback and browser notification descriptors updat
     { message: "Auto director channel settings saved." },
     { key: "settingsPages:directorNotificationChannelsSaved" },
   );
-  const approvalFeedback = actionFeedback(
-    { message: "Auto director approval preferences saved." },
-    { key: "settingsPages:approvalPreferencesSaved" },
-  );
   const issuePolicyFeedback = actionFeedback(
     { message: "自动导演问题处理规则已保存。" },
     { key: "settingsPages:issueHandlingRulesSaved" },
@@ -46,7 +42,6 @@ test("director settings save feedback and browser notification descriptors updat
 
   await setLocale("zh-CN");
   assert.equal(presentUiFeedback(channelsFeedback), "导演跟进通道配置已保存。");
-  assert.equal(presentUiFeedback(approvalFeedback), "审批授权偏好已保存。");
   assert.equal(presentUiFeedback(issuePolicyFeedback), "问题处理规则已保存。");
   assert.equal(presentUiFeedback(enabledFeedback), "待确认状态自动放行已开启。");
   assert.equal(presentUiFeedback(disabledFeedback), "待确认状态自动放行已关闭。");
@@ -55,7 +50,6 @@ test("director settings save feedback and browser notification descriptors updat
 
   await setLocale("en");
   assert.equal(presentUiFeedback(channelsFeedback), "Director notification channels saved.");
-  assert.equal(presentUiFeedback(approvalFeedback), "Approval preferences saved.");
   assert.equal(presentUiFeedback(issuePolicyFeedback), "Issue handling rules saved.");
   assert.equal(presentUiFeedback(enabledFeedback), "Automatic acceptance of pending proposals is enabled.");
   assert.equal(presentUiFeedback(disabledFeedback), "Automatic acceptance of pending proposals is disabled.");

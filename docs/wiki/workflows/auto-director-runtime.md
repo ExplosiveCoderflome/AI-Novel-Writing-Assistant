@@ -406,3 +406,9 @@ Worker 租约过期与章节运行共用问题治理的自动重试预算。第�
 当用户从简易创作书架明确选择继续时，已有可读正文的章节即使带有 `replan_required` 质量标记，也应先保留正文、登记章节级质量债并继续后续章节。该授权不适用于无可用正文、运行时安全、数据完整性或受保护人工内容冲突；这些情况仍需停在可恢复检查点。后续章节通过滚动规划与事实账本重新装配，不应要求新手理解或手动修改内部重规划信息。
 
 简易创作书架投影任务的问题事件记录。每条记录展示风险分数、证据、影响章节、实际动作和下一步建议；这些信息必须来自自动导演的同一份事件账本与任务 Seed，不能在书架重新计算。书架的问题管理入口只调整本书的问题动作和自动重试次数，与专业模式使用同一套规则。
+
+## 结构化输出截断与单章额度推荐边界
+
+- 结构化调用在 `budgetTrace.source === "automatic"`（无显式 `maxTokens`、无匹配任务路由 `routeMaxTokens`、无 `frozenMaxTokens`、非 `provider` 默认上限）下遇到 `finish_reason=length/max_tokens`（`output_budget_exhausted`）时，`structuredInvoke` 最多自动执行一次有界扩额重试：关闭深度思考并将 `automaticMaxTokens` 翻倍至最高 `32,768`（仍受 `endpointMaxTokens` 封顶），不得将截断记为结构化模式失败（不调用 `recordFailedMode`）。已有外层扩额循环的调用方（短篇、开书方向候选、大纲提案）通过 `disableAutomaticOutputBudgetRetry: true` 避免叠加重试。
+- 截断报错由 `describeStructuredBudgetTruncation` 按实际 `budgetTrace.source` 输出生效上限、来源和真正生效的设置入口；在 `automatic` 下显式说明任务路由身份匹配要求（路由模型与当前运行模型不一致时该路由的 `maxTokens` 不生效）。导演 V2 因输出截断暂停（含同时伴随章节预算暂停）时，投影动作需附带直达 `/settings/model-routes` 的导航入口。
+- `recommendDirectorChapterTokenLimit` 在 `max(limit, used + reserve)` 之上至少预留 `64,000` Token 余量（当单次预留 `reserveTokens` 超过 `64,000` 时按实际单次预留动态放大），覆盖一次完整结构化/正文调用及下一阶段预检，legacy 与 kernel 路径共用该公式。

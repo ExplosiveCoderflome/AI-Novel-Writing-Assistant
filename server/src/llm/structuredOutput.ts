@@ -6,7 +6,7 @@ import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { isOfficialDeepSeekThinkingModel, normalizeCapabilityProtocol, resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
 import { getProviderDefaultBaseUrl, isBuiltInProvider } from "./providers";
 import { isDeepSeekThinkingModeProvider, isGlmThinkingModeProvider } from "./reasoning";
-import { describeEmptyResponseDiagnostics, describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeEmptyResponseDiagnostics, describeStructuredBudgetTruncation } from "../platform/llm/diagnostics/structuredEvidence";
 
 export type StructuredExecutionMode = "plain" | "structured";
 export type StructuredOutputStrategy = "json_schema" | "json_object" | "tool_calling" | "prompt_json";
@@ -51,6 +51,7 @@ export interface StructuredOutputDiagnostics {
   primaryErrorSummary?: string | null;
   response?: StructuredResponseEvidence;
   target?: { provider: LLMProvider; model: string };
+  taskType?: string;
   attemptId?: string | null;
   strategy: StructuredOutputStrategy;
   profile: StructuredOutputProfile;
@@ -575,13 +576,17 @@ export function describeEmptyResponseMessage(response?: StructuredResponseEviden
   return `模型返回了空内容，没有收到可用正文。${detail}请重试；若持续出现，请检查渠道兼容性、思考设置或更换模型。`;
 }
 
-export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable", response?: StructuredResponseEvidence): {
+export function describeStructuredResponseFailure(
+  reason: StructuredFailureReason | "model_unavailable",
+  response?: StructuredResponseEvidence,
+  context?: { taskType?: string | null; model?: string | null },
+): {
   category: StructuredOutputErrorCategory;
   message: string;
 } {
-  const providerMessage = describeProviderDefaultTruncation(response);
-  if (providerMessage && (reason === "reasoning_budget_exhausted" || reason === "output_budget_exhausted")) {
-    return { category: reason, message: providerMessage };
+  const budgetMessage = describeStructuredBudgetTruncation(response, context);
+  if (budgetMessage && (reason === "reasoning_budget_exhausted" || reason === "output_budget_exhausted")) {
+    return { category: reason, message: budgetMessage };
   }
   switch (reason) {
     case "empty_response":

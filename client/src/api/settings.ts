@@ -732,16 +732,6 @@ export async function getAutoDirectorApprovalPreferenceSettings() {
   return data;
 }
 
-export async function saveAutoDirectorApprovalPreferenceSettings(payload: {
-  approvalPointCodes: string[];
-}) {
-  const { data } = await apiClient.put<ApiResponse<DirectorAutoApprovalPreferenceSettings>>(
-    "/settings/auto-director/approval-preferences",
-    payload,
-  );
-  return data;
-}
-
 export async function getPendingReviewAutoPromotionSettings() {
   const { data } = await apiClient.get<ApiResponse<PendingReviewAutoPromotionSettings>>(
     "/settings/auto-director/pending-review-auto-promotion",

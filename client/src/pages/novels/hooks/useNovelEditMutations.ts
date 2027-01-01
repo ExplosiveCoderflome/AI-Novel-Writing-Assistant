@@ -48,6 +48,7 @@ interface PipelineFormState {
 interface UseNovelEditMutationsArgs {
   id: string;
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   hasCharacters: boolean;
   outlineText: string;
   outlineOptimizeInstruction: string;
@@ -78,6 +79,7 @@ interface UseNovelEditMutationsArgs {
 export function useNovelEditMutations({
   id,
   basicForm,
+  initialTitle,
   hasCharacters,
   outlineText,
   outlineOptimizeInstruction,
@@ -106,7 +108,7 @@ export function useNovelEditMutations({
 }: UseNovelEditMutationsArgs) {
   const saveBasicMutation = useMutation({
     mutationFn: async () => {
-      const updated = await updateNovel(id, buildNovelUpdatePayload(basicForm));
+      const updated = await updateNovel(id, buildNovelUpdatePayload(basicForm, initialTitle));
       const platform = basicForm.writingPlatformPreference === "ai_recommend"
         ? (await recommendNovelWritingPlatform(id)).data?.platform
         : basicForm.writingPlatformPreference;

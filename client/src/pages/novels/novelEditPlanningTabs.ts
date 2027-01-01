@@ -35,6 +35,7 @@ import type { ExistingOutlineChapter } from "./volumePlan.utils";
 interface BuildNovelEditPlanningTabsInput {
   id: string;
   basicForm: NovelBasicFormState;
+  initialTitle?: string;
   genreOptions: BasicTabProps["genreOptions"];
   storyModeOptions: BasicTabProps["storyModeOptions"];
   worldOptions: BasicTabProps["worldOptions"];
@@ -169,6 +170,7 @@ export function buildNovelEditPlanningTabs(input: BuildNovelEditPlanningTabsInpu
   const basicTab: BasicTabProps = {
     novelId: input.id,
     basicForm: input.basicForm,
+    initialTitle: input.initialTitle,
     genreOptions: input.genreOptions,
     storyModeOptions: input.storyModeOptions,
     worldOptions: input.worldOptions,

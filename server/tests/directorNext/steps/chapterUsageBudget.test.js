@@ -161,13 +161,37 @@ test('legacy chapter accounting persists the single automatic increase and leave
  const row=snapshot.chapterUsage[0];
  row.totalTokens=199000;
  assert.equal(pauseChapterBudget(row,10000,'review',true),false);
- assert.equal(row.tokenLimit,225000);
- assert.equal(row.automaticTopUpTokens,25000);
+ assert.equal(row.tokenLimit,273000);
+ assert.equal(row.automaticTopUpTokens,73000);
  const restored=parsePipelineDirectorSnapshot(JSON.parse(JSON.stringify(snapshot)));
- assert.equal(pauseChapterBudget(restored.chapterUsage[0],30000,'repair',true),true);
+ assert.equal(pauseChapterBudget(restored.chapterUsage[0],80000,'repair',true),true);
  const legacy={runId:'legacy',decisions:[]};
  beginChapterUsage(legacy,'old',1,0);
  assert.equal(legacy.chapterUsage[0].tokenLimit,100000);
+});
+
+test('recommended chapter limit covers a full 34k-46k invocation plus next-stage preflight reserve (#755)',()=>{
+ const {recommendDirectorChapterTokenLimit}=require('@ai-novel/shared/types/director/chapterBudget');
+ const {readPausedChapterBudget,authorizeChapterBudget,pauseChapterBudget}=require('../../../dist/services/novel/production/usage');
+ const snapshot={
+  runId:'doubao-ch7',
+  decisions:[{issueCode:'runtime.token_budget_exceeded',chapterOrder:7,action:'pause_for_manual'}],
+  chapterUsage:[{
+   chapterId:'c7',chapterOrder:7,startJobTokens:0,totalTokens:228011,effectiveTokens:228011,
+   metric:'uncached_tokens_v1',promptTokens:160000,completionTokens:68011,cacheHitTokens:0,
+   tokenLimit:228000,budgetPause:{reserveTokens:0,stage:'artifact_sync'},
+  }],
+ };
+ const view=readPausedChapterBudget(snapshot,'job');
+ assert.equal(view.recommendedLimit,293000);
+ authorizeChapterBudget(snapshot,'job',{jobId:'job',chapterId:'c7',metric:'uncached_tokens_v1',tokenLimit:view.recommendedLimit});
+ const row=snapshot.chapterUsage[0];
+ row.totalTokens+=34360;
+ row.effectiveTokens+=34360;
+ assert.equal(pauseChapterBudget(row,16000,'artifact_sync',false),false);
+ // Kernel-style real preflight reserves scale headroom dynamically when a single call exceeds the 64k floor.
+ assert.equal(recommendDirectorChapterTokenLimit(200000,190000,34000),288000);
+ assert.equal(recommendDirectorChapterTokenLimit(200000,180000,70000),320000);
 });
 
 test('extending the remaining task keeps completed chapters and applies to future checkpoints',()=>{

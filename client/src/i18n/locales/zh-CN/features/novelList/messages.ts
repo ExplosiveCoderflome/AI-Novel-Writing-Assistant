@@ -1,7 +1,7 @@
 export default {
   "resourceNotAssessed": "未评估",
   "matchingBooks": "符合条件",
-  "searchLimit": "搜索词最多 120 个字符。",
+  "searchLimit": "已达 120 字上限（120/120）",
   "allModes": "全部类型",
   "cancelDelete": "取消",
   "deleteWarning": "删除后无法恢复。",

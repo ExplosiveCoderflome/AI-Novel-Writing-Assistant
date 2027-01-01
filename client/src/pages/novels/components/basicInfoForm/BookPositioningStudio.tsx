@@ -2,6 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { NOVEL_TITLE_MAX_LENGTH } from "@ai-novel/shared/types/novel";
 import { Input } from "@/components/ui/input";
 import WorkflowProgressBar from "@/components/workflow/WorkflowProgressBar";
 import type { NovelBasicFormState } from "../../novelBasicInfo.shared";
@@ -105,11 +106,19 @@ export default function BookPositioningStudio(props: BookPositioningStudioProps)
             <FieldLabel htmlFor="basic-title">{uiI18n.t("novelTitle", {ns: "novelBasicInfoForm"})}</FieldLabel>
             <Input
               id="basic-title"
+              aria-invalid={basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH}
+              aria-describedby="basic-title-limit"
               value={basicForm.title}
               placeholder={uiI18n.t("eGTheFogHarborTribunal", {ns: "novelBasicInfoForm"})}
               onChange={(event) => onFormChange({ title: event.target.value })}
               className="h-12 rounded-xl border-0 bg-background/85 text-base font-semibold ring-1 ring-border/50 transition-colors hover:bg-background focus-visible:ring-primary/30"
             />
+            <p
+              id="basic-title-limit"
+              className={basicForm.title.trim().length > NOVEL_TITLE_MAX_LENGTH ? "text-sm text-destructive" : "text-xs text-muted-foreground"}
+            >
+              {uiI18n.t("titleLimit", { ns: "novelBasicInfoForm", max: NOVEL_TITLE_MAX_LENGTH })} {basicForm.title.trim().length}/{NOVEL_TITLE_MAX_LENGTH}
+            </p>
           </div>
 
           <div className="space-y-2">
