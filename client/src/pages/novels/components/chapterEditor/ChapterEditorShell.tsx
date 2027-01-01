@@ -69,7 +69,6 @@ import {
 import { ChapterEditorTopBar, ChapterQualityNoticeCard } from "./ChapterEditorTopBar";
 import { ChapterEditorFocusBanner } from "./ChapterEditorFocusBanner";
 import type { QuickHumanFeedbackPayload } from "./assistant/QuickHumanFeedbackBar";
-import { promoteMarkedProseFeedback } from "./feedback/promoteFeedback";
 import { useAuthorFeedback } from "./feedback/useAuthorFeedback";
 import {
   AuthorPreferenceCandidateBanner,
@@ -972,20 +971,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       toast.error(uiI18n.t("proseSelectAManuscriptPassageBeforeAddingFeedback", { ns: "directorNext" }));
       return;
     }
-    const maybePromote = () => {
-      if (input.alsoAddAntiAiRule || input.alsoSavePersonalMemory) {
-        void promoteMarkedProseFeedback({ queryClient, novelId, excerpt: target.text, issueTags: input.issueTags, feedbackNote: input.feedbackNote, alsoAddAntiAiRule: input.alsoAddAntiAiRule, alsoSavePersonalMemory: input.alsoSavePersonalMemory });
-      }
-    };
+    authorFeedback.submitQuickFeedback(target.text, input);
     if (input.mode === "record") {
-      recordFeedbackMutation.mutate({
-        excerpt: target.text,
-        issueTags: input.issueTags,
-        feedbackNote: input.feedbackNote,
-      }, { onSuccess: maybePromote });
       return;
     }
-    maybePromote();
     const note = input.feedbackNote?.trim() ?? "";
     runRevision("freeform", "selection", {
       instruction: buildHumanFeedbackInstruction(input.issueTags, note),
