@@ -9,6 +9,7 @@ import {
   resolveTargetWordCount,
   type ChapterExecutionStrategy,
 } from "../chapterExecution.utils";
+import { i18n } from "@/i18n";
 import { syncNovelWorkflowStageSilently } from "../novelWorkflow.client";
 
 interface UseChapterExecutionActionsArgs {
@@ -150,20 +151,15 @@ export function useChapterExecutionActions({
       return;
     }
     setGenerationActionKind("rewrite");
-    patchChapterMutation.mutate({
-      content: "",
-      chapterStatus: "pending_generation",
-      repairHistory: `${chapter.repairHistory ?? ""}\n[rewrite] ${new Date().toISOString()}`.trim(),
-    });
+    // Generation owns the version check and final write. A separate reset could erase either draft.
     void syncNovelWorkflowStageSilently({
       novelId,
       stage: "chapter_execution",
-      itemLabel: "本章已重置并准备重写",
+      itemLabel: i18n.t("rewriteChapter", { ns: "novelChapterExecution" }),
       chapterId: chapter.id,
       status: "waiting_approval",
     });
     onGenerateChapter();
-    onMessage("已触发重写流程。");
   };
 
   const expandChapter = () => {

@@ -334,6 +334,7 @@ export interface ChapterTabViewProps {
   onRemoveChapter: (chapter: Chapter) => void;
   removingChapterId?: string | null;
   chapterOperationMessage: string;
+  chapterStreamError?: string | null;
   strategy: {
     runMode: "fast" | "polish";
     wordSize: "short" | "medium" | "long";
@@ -413,6 +414,7 @@ export interface ChapterTabViewProps {
   };
   chapterRuntimePackage?: ChapterRuntimePackage | null;
   repairStreamContent: string;
+  repairStreamError?: string | null;
   isRepairStreaming: boolean;
   repairStreamingChapterId?: string | null;
   repairStreamingChapterLabel?: string | null;
@@ -452,10 +454,12 @@ export interface PipelineTabViewProps {
   onAbortBible: () => void;
   isBibleStreaming: boolean;
   bibleStreamContent: string;
+  bibleStreamError?: string | null;
   onGenerateBeats: () => void;
   onAbortBeats: () => void;
   isBeatsStreaming: boolean;
   beatsStreamContent: string;
+  beatsStreamError?: string | null;
   onRunPipeline: (patch?: Partial<PipelineTabViewProps["pipelineForm"]>) => void;
   isRunningPipeline: boolean;
   pipelineMessage: string;
@@ -473,6 +477,7 @@ export interface PipelineTabViewProps {
   repairBeforeContent: string;
   repairAfterContent: string;
   repairStreamContent: string;
+  repairStreamError?: string | null;
   isRepairStreaming: boolean;
   onAbortRepair: () => void;
   qualitySummary?: QualityScore;

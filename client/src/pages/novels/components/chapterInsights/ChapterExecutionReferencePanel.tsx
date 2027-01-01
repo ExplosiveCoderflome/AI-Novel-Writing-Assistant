@@ -59,6 +59,7 @@ interface ChapterExecutionReferencePanelProps {
   } | null;
   openAuditIssues: Array<{ id: string; auditType: string; fixSuggestion: string }>;
   repairStreamContent: string;
+  repairStreamError?: string | null;
   isRepairStreaming: boolean;
   repairStreamingChapterId?: string | null;
   repairStreamingChapterLabel?: string | null;
@@ -128,6 +129,7 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
     reviewResult,
     openAuditIssues,
     repairStreamContent,
+    repairStreamError,
     isRepairStreaming,
     repairStreamingChapterId,
     repairStreamingChapterLabel,
@@ -323,6 +325,7 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
               content={visibleRepairStreamContent}
               isStreaming={isSelectedChapterRepairStreaming}
               onAbort={isSelectedChapterRepairFinalizing ? undefined : onAbortRepair}
+              error={repairStreamingChapterId === selectedChapter.id ? repairStreamError : null}
             />
           ) : null}
 

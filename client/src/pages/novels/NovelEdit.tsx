@@ -557,8 +557,8 @@ export default function NovelEdit() {
       }
     },
     onDone: async () => {
-      await invalidateNovelDetail();
       setActiveChapterStream(null);
+      await invalidateNovelDetail();
     },
   });
   const bibleSSE = useSSE({ onDone: invalidateNovelDetail });
@@ -571,10 +571,15 @@ export default function NovelEdit() {
     },
     onDone: async (fullContent) => {
       setRepairAfterContent(fullContent);
-      await invalidateNovelDetail();
       setActiveRepairStream(null);
+      await invalidateNovelDetail();
     },
   });
+
+  // A previous "generating" message must not outlive the interrupted request.
+  useEffect(() => {
+    if (chapterSSE.error || repairSSE.error) setChapterOperationMessage("");
+  }, [chapterSSE.error, repairSSE.error, setChapterOperationMessage]);
 
   const {
     saveBasicMutation,
@@ -861,6 +866,9 @@ export default function NovelEdit() {
     onSaveStructured: () => saveStructuredMutation.mutate(),
     isSavingStructured: saveStructuredMutation.isPending,
   });
+  const chapterStreamError = activeChapterStream?.chapterId === selectedChapterId ? chapterSSE.error : null;
+  const repairStreamError = activeRepairStream?.chapterId === selectedChapterId ? repairSSE.error : null;
+  const showRepairStream = !activeRepairStream || activeRepairStream.chapterId === selectedChapterId;
   const chapterTab = {
     novelId: id,
     worldInjectionSummary,
@@ -882,6 +890,7 @@ export default function NovelEdit() {
       ? deleteManualChapterMutation.variables ?? null
       : null,
     chapterOperationMessage,
+    chapterStreamError,
     strategy: chapterStrategy,
     onStrategyChange: (field: "runMode" | "wordSize" | "conflictLevel" | "pace" | "aiFreedom", value: string | number) =>
       setChapterStrategy((prev) => ({ ...prev, [field]: value } as ChapterExecutionStrategy)),
@@ -957,6 +966,7 @@ export default function NovelEdit() {
     chapterQualityReport,
     chapterRuntimePackage: chapterSSE.runtimePackage,
     repairStreamContent: repairSSE.content,
+    repairStreamError,
     isRepairStreaming: repairSSE.isStreaming,
     repairStreamingChapterId: activeRepairStream?.chapterId ?? null,
     repairStreamingChapterLabel: activeRepairStream?.chapterLabel ?? null,
@@ -970,7 +980,7 @@ export default function NovelEdit() {
     onAbortStream: handleAbortChapterStream,
     directorTakeoverEntry: undefined,
   };
-  const pipelineTab = { novelId: id, worldInjectionSummary, hasCharacters, onGoToCharacterTab: goToCharacterTab, pipelineForm, onPipelineFormChange: (field: "startOrder" | "endOrder" | "maxRetries" | "runMode" | "autoReview" | "autoRepair" | "skipCompleted" | "qualityThreshold" | "repairMode", value: number | boolean | string) => setPipelineForm((prev) => ({ ...prev, [field]: value } as typeof prev)), maxOrder, onGenerateBible: () => void bibleSSE.start(`/novels/${id}/bible/generate`, { provider: llm.provider, model: llm.model, temperature: 0.6 }), onAbortBible: bibleSSE.abort, isBibleStreaming: bibleSSE.isStreaming, bibleStreamContent: bibleSSE.content, onGenerateBeats: () => void beatsSSE.start(`/novels/${id}/beats/generate`, { provider: llm.provider, model: llm.model, targetChapters: pipelineForm.endOrder }), onAbortBeats: beatsSSE.abort, isBeatsStreaming: beatsSSE.isStreaming, beatsStreamContent: beatsSSE.content, onRunPipeline: (patch?: Partial<typeof pipelineForm>) => runPipelineMutation.mutate(patch), isRunningPipeline: runPipelineMutation.isPending, pipelineMessage, pipelineJob: pipelineJobQuery.data?.data, chapters, selectedChapterId, onSelectedChapterChange: setSelectedChapterId, onReviewChapter: () => reviewMutation.mutate(), isReviewing: reviewMutation.isPending, onRepairChapter: () => { setRepairBeforeContent(selectedChapter?.content ?? ""); setRepairAfterContent(""); setActiveRepairStream(selectedChapter ? { chapterId: selectedChapter.id, chapterLabel: uiI18n.t("presentation.chapterLabel", { ns: "novelEditor", order: selectedChapter.order, title: selectedChapter.title || uiI18n.t("presentation.untitledChapter", {ns: "novelEditor"}) }) } : null); void repairSSE.start(`/novels/${id}/chapters/${selectedChapterId}/repair`, { provider: llm.provider, model: llm.model, reviewIssues: reviewResult?.issues ?? [], auditIssueIds: openAuditIssueIds }); }, isRepairing: repairSSE.isStreaming, onGenerateHook: () => hookMutation.mutate(), isGeneratingHook: hookMutation.isPending, reviewResult, repairBeforeContent, repairAfterContent, repairStreamContent: repairSSE.content, isRepairStreaming: repairSSE.isStreaming, onAbortRepair: handleAbortRepair, qualitySummary, chapterReports: qualityReportQuery.data?.data?.chapterReports ?? [], bible, plotBeats };
+  const pipelineTab = { novelId: id, worldInjectionSummary, hasCharacters, onGoToCharacterTab: goToCharacterTab, pipelineForm, onPipelineFormChange: (field: "startOrder" | "endOrder" | "maxRetries" | "runMode" | "autoReview" | "autoRepair" | "skipCompleted" | "qualityThreshold" | "repairMode", value: number | boolean | string) => setPipelineForm((prev) => ({ ...prev, [field]: value } as typeof prev)), maxOrder, onGenerateBible: () => void bibleSSE.start(`/novels/${id}/bible/generate`, { provider: llm.provider, model: llm.model, temperature: 0.6 }), onAbortBible: bibleSSE.abort, isBibleStreaming: bibleSSE.isStreaming, bibleStreamContent: bibleSSE.content, bibleStreamError: bibleSSE.error, onGenerateBeats: () => void beatsSSE.start(`/novels/${id}/beats/generate`, { provider: llm.provider, model: llm.model, targetChapters: pipelineForm.endOrder }), onAbortBeats: beatsSSE.abort, isBeatsStreaming: beatsSSE.isStreaming, beatsStreamContent: beatsSSE.content, beatsStreamError: beatsSSE.error, onRunPipeline: (patch?: Partial<typeof pipelineForm>) => runPipelineMutation.mutate(patch), isRunningPipeline: runPipelineMutation.isPending, pipelineMessage, pipelineJob: pipelineJobQuery.data?.data, chapters, selectedChapterId, onSelectedChapterChange: setSelectedChapterId, onReviewChapter: () => reviewMutation.mutate(), isReviewing: reviewMutation.isPending, onRepairChapter: () => { setRepairBeforeContent(selectedChapter?.content ?? ""); setRepairAfterContent(""); setActiveRepairStream(selectedChapter ? { chapterId: selectedChapter.id, chapterLabel: uiI18n.t("presentation.chapterLabel", { ns: "novelEditor", order: selectedChapter.order, title: selectedChapter.title || uiI18n.t("presentation.untitledChapter", {ns: "novelEditor"}) }) } : null); void repairSSE.start(`/novels/${id}/chapters/${selectedChapterId}/repair`, { provider: llm.provider, model: llm.model, reviewIssues: reviewResult?.issues ?? [], auditIssueIds: openAuditIssueIds }); }, isRepairing: repairSSE.isStreaming, onGenerateHook: () => hookMutation.mutate(), isGeneratingHook: hookMutation.isPending, reviewResult, repairBeforeContent: showRepairStream ? repairBeforeContent : "", repairAfterContent: showRepairStream ? repairAfterContent : "", repairStreamContent: showRepairStream ? repairSSE.content : "", repairStreamError, isRepairStreaming: repairSSE.isStreaming, onAbortRepair: handleAbortRepair, qualitySummary, chapterReports: qualityReportQuery.data?.data?.chapterReports ?? [], bible, plotBeats };
   const characterTab = {
     novelId: id,
     llmProvider: llm.provider,

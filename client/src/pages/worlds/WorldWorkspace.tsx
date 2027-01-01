@@ -298,6 +298,8 @@ function WorldWorkspaceContent({ id }: { id: string }) {
   });
 
   const refineSSE = useSSE({ onDone: invalidateWorld });
+  const [refineSource, setRefineSource] = useState<{ worldId: string; attribute: RefineAttribute } | null>(null);
+  const showRefineOutput = refineSource?.worldId === id && refineSource?.attribute === refineAttribute;
 
   const handleExport = async (format: "markdown" | "json") => {
     const response = await exportWorldData(id, format);
@@ -507,7 +509,9 @@ function WorldWorkspaceContent({ id }: { id: string }) {
             setRefineMode={setRefineMode}
             refineLevel={refineLevel}
             setRefineLevel={setRefineLevel}
-            onStartRefine={() =>
+            onStartRefine={() => {
+              if (!id) return;
+              setRefineSource({ worldId: id, attribute: refineAttribute });
               void refineSSE.start(`/worlds/${id}/refine`, {
                 attribute: refineAttribute,
                 currentValue: (world?.[refineAttribute] ?? "") || "N/A",
@@ -516,10 +520,11 @@ function WorldWorkspaceContent({ id }: { id: string }) {
                 alternativesCount: 3,
                 provider: llm.provider,
                 model: llm.model,
-              })
-            }
+              });
+            }}
             refineStreaming={refineSSE.isStreaming}
-            refineContent={refineSSE.content}
+            refineContent={showRefineOutput ? refineSSE.content : ""}
+            refineError={showRefineOutput ? refineSSE.error : null}
             onAbortRefine={refineSSE.abort}
           />
         </TabsContent>

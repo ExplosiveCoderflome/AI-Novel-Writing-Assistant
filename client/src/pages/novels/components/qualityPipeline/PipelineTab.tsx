@@ -47,10 +47,12 @@ interface PipelineTabProps {
   onAbortBible: () => void;
   isBibleStreaming: boolean;
   bibleStreamContent: string;
+  bibleStreamError?: string | null;
   onGenerateBeats: () => void;
   onAbortBeats: () => void;
   isBeatsStreaming: boolean;
   beatsStreamContent: string;
+  beatsStreamError?: string | null;
   onRunPipeline: (patch?: Partial<PipelineTabProps["pipelineForm"]>) => void;
   isRunningPipeline: boolean;
   pipelineMessage: string;
@@ -71,6 +73,7 @@ interface PipelineTabProps {
   repairBeforeContent: string;
   repairAfterContent: string;
   repairStreamContent: string;
+  repairStreamError?: string | null;
   isRepairStreaming: boolean;
   onAbortRepair: () => void;
   qualitySummary?: QualityScore;
@@ -121,10 +124,12 @@ export default function PipelineTab(props: PipelineTabProps) {
     onAbortBible,
     isBibleStreaming,
     bibleStreamContent,
+    bibleStreamError,
     onGenerateBeats,
     onAbortBeats,
     isBeatsStreaming,
     beatsStreamContent,
+    beatsStreamError,
     onRunPipeline,
     isRunningPipeline,
     pipelineMessage,
@@ -142,6 +147,7 @@ export default function PipelineTab(props: PipelineTabProps) {
     repairBeforeContent,
     repairAfterContent,
     repairStreamContent,
+    repairStreamError,
     isRepairStreaming,
     onAbortRepair,
     qualitySummary,
@@ -245,7 +251,7 @@ export default function PipelineTab(props: PipelineTabProps) {
               </div>
             </div>
           ) : null}
-          <StreamOutput content={repairStreamContent} isStreaming={isRepairStreaming} onAbort={onAbortRepair} />
+          <StreamOutput content={repairStreamContent} isStreaming={isRepairStreaming} onAbort={onAbortRepair} error={repairStreamError} />
           {(repairBeforeContent || repairAfterContent) ? (
             <div className="grid gap-3 md:grid-cols-2">
               <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-xl bg-background/70 p-3 text-xs">{repairBeforeContent || uiI18n.t("presentation.none", {ns: "novelPipelineTab"})}</pre>
@@ -462,8 +468,8 @@ export default function PipelineTab(props: PipelineTabProps) {
                   )}
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
-                  <StreamOutput content={bibleStreamContent} isStreaming={isBibleStreaming} onAbort={onAbortBible} />
-                  <StreamOutput content={beatsStreamContent} isStreaming={isBeatsStreaming} onAbort={onAbortBeats} />
+                  <StreamOutput content={bibleStreamContent} isStreaming={isBibleStreaming} onAbort={onAbortBible} error={bibleStreamError} />
+                  <StreamOutput content={beatsStreamContent} isStreaming={isBeatsStreaming} onAbort={onAbortBeats} error={beatsStreamError} />
                 </div>
               </CardContent>
             </Card>

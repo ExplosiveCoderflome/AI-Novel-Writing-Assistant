@@ -96,6 +96,7 @@ export default {
   "finalizing2": "Finalizing",
   "writingLive": "Writing live",
   "savedVersion": "Saved version",
+  "receivedDraft": "Received draft",
   "charactersShown": "Characters shown: {{contentPanelWordCount, number}}",
   "theTextIsReadyToReadTheDraftAnd": "The text is ready to read. The draft and chapter assets are being saved.",
   "watchTheChapterTakeShapeAsAiWritesYou": "Watch the chapter take shape as AI writes. You can stop generation at any time.",
