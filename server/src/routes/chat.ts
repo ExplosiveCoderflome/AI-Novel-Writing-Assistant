@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../platform/llm/execution/WritingModelScope";
 import { publicErrorMessage } from "../middleware/errorHandler";
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -159,8 +160,9 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
       return;
     }
 
-    const resolvedLLM = await resolveLLMClientOptions(body.provider ?? "deepseek", {
-      model: body.model,
+    const writingTarget = writingTargetOrDefault(body);
+    const resolvedLLM = await resolveLLMClientOptions(writingTarget.provider, {
+      model: writingTarget.model,
       temperature: body.temperature ?? 0.7,
       maxTokens: body.maxTokens,
     });

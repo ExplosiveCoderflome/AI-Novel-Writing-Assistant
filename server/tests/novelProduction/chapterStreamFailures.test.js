@@ -15,6 +15,10 @@ async function runScenario(mode) {
   let finalized = 0;
   const streamError = new Error('synthetic provider stream failure');
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../platform/llm/execution/WritingModelScope': {
+      requestWritingModel: () => undefined,
+      writingTargetOrDefault: (input) => ({provider: input.provider ?? 'deepseek', model: input.model}),
+    },
     '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},
@@ -198,6 +202,10 @@ async function runConflictScenario() {
 async function runTruncatedDiagnosticsScenario(resolvedModel) {
   const warnings = [];
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../platform/llm/execution/WritingModelScope': {
+      requestWritingModel: () => undefined,
+      writingTargetOrDefault: (input) => ({provider: input.provider ?? 'deepseek', model: input.model}),
+    },
     '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},

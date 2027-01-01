@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import { classifyResponseEvidence, emptyResponseEvidence, terminalResponseReason } from "../../platform/llm/diagnostics/structuredEvidence";
@@ -445,6 +446,11 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
   }
 }
 
+function withWritingModel<T extends { options?: PromptExecutionOptions }>(input: T) {
+  const target = requestWritingModel(input.options);
+  return target ? { ...input, options: { ...input.options, ...target } } : input;
+}
+
 export async function runStructuredPrompt<I, O, R = O>(input: {
   asset: PromptAsset<I, O, R>;
   promptInput: I;
@@ -458,7 +464,7 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
   /** Frozen render context from prepare; used with frozenMessages to keep telemetry aligned. */
   frozenContext?: PromptRenderContext;
 }): Promise<PromptRunResult<O>> {
-  return runWithPromptInvocationScope(() => runStructuredPromptInScope(input));
+  return runWithPromptInvocationScope(() => runStructuredPromptInScope(withWritingModel(input)));
 }
 
 async function runStructuredPromptInScope<I, O, R = O>(input: {
@@ -649,7 +655,7 @@ export async function runTextPrompt<I>(input: {
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptRunResult<string>> {
-  return runWithPromptInvocationScope(() => runTextPromptInScope(input));
+  return runWithPromptInvocationScope(() => runTextPromptInScope(withWritingModel(input)));
 }
 
 async function runTextPromptInScope<I>(input: {
@@ -801,7 +807,7 @@ export async function streamTextPrompt<I>(input: {
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptStreamRunResult<string>> {
-  return runWithPromptInvocationScope(() => streamTextPromptInScope(input));
+  return runWithPromptInvocationScope(() => streamTextPromptInScope(withWritingModel(input)));
 }
 
 async function streamTextPromptInScope<I>(input: {
@@ -1005,7 +1011,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptStreamRunResult<O>> {
-  return runWithPromptInvocationScope(() => streamStructuredPromptInScope(input));
+  return runWithPromptInvocationScope(() => streamStructuredPromptInScope(withWritingModel(input)));
 }
 
 async function streamStructuredPromptInScope<I, O, R = O>(input: {

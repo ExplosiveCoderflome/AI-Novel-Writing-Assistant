@@ -29,6 +29,10 @@ test('long continuation allowance grows with the remaining chapter range', () =>
 function graphFixture(output, streaming = false) {
   const calls = [], warnings = [], progress = [];
   const { ChapterWritingGraph } = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../platform/llm/execution/WritingModelScope': {
+      requestWritingModel: () => undefined,
+      writingTargetOrDefault: (input) => ({ provider: input.provider ?? 'deepseek', model: input.model }),
+    },
     '../../llm/streaming': { getCurrentRequestAbortSignal: () => undefined },
     '../../llm/compatibility': invocationChainPassthrough,
     '../../prompting/core/contextBudget': { createContextBlock: value => value },

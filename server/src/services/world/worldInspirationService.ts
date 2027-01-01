@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import { resolveGenreRequirements } from "../genre/genreRequirements";
 import { buildCreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -287,8 +288,7 @@ async function translateConceptCardToChinese(
         conceptCardJson: JSON.stringify(conceptCard),
       },
       options: {
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: 0.2,
       },
     });
@@ -412,8 +412,7 @@ export async function analyzeWorldInspiration(
         templateKeysText: WORLD_TEMPLATES.map((item) => item.key).join("|"),
       },
       options: {
-        provider: nextInput.provider ?? "deepseek",
-        model: nextInput.model,
+        ...writingTargetOrDefault(nextInput),
         temperature: 0.7,
       },
     });

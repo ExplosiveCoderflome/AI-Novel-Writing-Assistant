@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import { getLLM } from "../../llm/factory";
 import { preparePromptExecution, runTextPrompt } from "../../prompting/core/promptRunner";
 import { runtimeSetupGuidancePrompt } from "../../prompting/prompts/agent/runtime.prompts";
@@ -107,8 +108,7 @@ async function composeWarmGuidance(input: {
           knownFacts: input.facts,
         },
         options: {
-          provider: input.context.provider ?? "deepseek",
-          model: input.context.model,
+          ...writingTargetOrDefault(input.context),
           temperature: Math.max(input.context.temperature ?? 0.7, 0.7),
           maxTokens: resolvedMaxTokens,
         },

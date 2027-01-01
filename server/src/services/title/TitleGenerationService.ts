@@ -6,6 +6,7 @@ import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { prisma } from "../../db/prisma";
 import { resolveLLMClientOptions } from "../../llm/factory";
 import { selectStructuredOutputStrategy } from "../../llm/structuredOutput";
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 import { buildUnifiedAvoidanceDirective, novelContextReader } from "../novel/context";
@@ -50,8 +51,9 @@ export interface GenerateNovelTitlesInput extends TitleGenerationLLMOptions {
 }
 
 async function shouldForceTitleJsonOutput(input: TitleGenerationLLMOptions): Promise<boolean> {
-  const resolved = await resolveLLMClientOptions(input.provider ?? "deepseek", {
-    model: input.model,
+  const target = writingTargetOrDefault(input);
+  const resolved = await resolveLLMClientOptions(target.provider, {
+    model: target.model,
     temperature: input.temperature ?? 0.85,
     maxTokens: input.maxTokens,
     taskType: titleGenerationPrompt.taskType,
@@ -224,12 +226,17 @@ export class TitleGenerationService {
     llmOptions: TitleGenerationLLMOptions,
     blockedTitles: string[] = [],
   ): Promise<{ titles: TitleFactorySuggestion[] }> {
-    const provider = llmOptions.provider ?? "deepseek";
+    const target = writingTargetOrDefault(llmOptions);
+    const resolvedOptions: TitleGenerationLLMOptions = {
+      ...llmOptions,
+      provider: target.provider,
+      model: target.model,
+    };
     const count = normalizeRequestedCount(promptContext.count, DEFAULT_TITLE_COUNT);
     const primarySelection = promptContext.selectionMode === "primary";
     const requireStyleVariety = !promptContext.requirements;
     const writingLanguage = llmOptions.writingLanguage ?? await resolveNovelWritingLanguage({ taskId: llmOptions.taskId });
-    const forceJson = !primarySelection && await shouldForceTitleJsonOutput(llmOptions);
+    const forceJson = !primarySelection && await shouldForceTitleJsonOutput(resolvedOptions);
 
     let lastError: unknown;
     let bestEffortTitles: TitleFactorySuggestion[] = [];
@@ -250,8 +257,8 @@ export class TitleGenerationService {
           options: {
             writingLanguage,
             taskId: llmOptions.taskId,
-            provider,
-            model: llmOptions.model,
+            provider: target.provider,
+            model: target.model,
             temperature: llmOptions.temperature ?? 0.85,
             maxTokens: llmOptions.maxTokens,
           },

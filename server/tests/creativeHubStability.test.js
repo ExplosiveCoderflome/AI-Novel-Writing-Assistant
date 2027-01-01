@@ -67,6 +67,7 @@ let capturedRequests = [];
 const clientApi = load('client/src/api/creativeHub.ts', {
   '../i18n/index.ts': { authorFeedback: key => key, createUiMessageError: key => new Error(key) },
   '@/lib/constants': { API_BASE_URL: '/api' },
+  '@/lib/writingModelHeaders': { writingModelHeaders: () => ({}) },
   './client': { apiClient: {} },
 }, {
   fetch: async (_, request) => {

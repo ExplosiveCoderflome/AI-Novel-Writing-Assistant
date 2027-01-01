@@ -1,4 +1,5 @@
 import { AppError } from "../middleware/errorHandler";
+import { requestWritingModel } from "../platform/llm/execution/WritingModelScope";
 import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {createDemoAiDisabledError, isDemoSandbox} from "../platform/deployment/demo/config";
 import { invalidateCapabilityCache, isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
@@ -372,6 +373,13 @@ export async function resolveLLMClientOptions(
     throw createDemoAiDisabledError();
   }
   const options: LLMOptions = { ...rawOptions };
+  if (options.taskType && !options.apiKey) {
+    const selected = requestWritingModel({ provider, model: options.model, baseURL: options.baseURL });
+    if (selected) {
+      provider = selected.provider;
+      options.model = selected.model;
+    }
+  }
   let resolvedProvider = provider ?? options.fallbackProvider ?? "deepseek";
   let resolvedModel = normalizeOptionalText(options.model);
   let resolvedTemperature: number | undefined = options.temperature;

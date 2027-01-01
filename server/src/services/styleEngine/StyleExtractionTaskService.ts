@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import { Prisma } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -201,6 +202,7 @@ export class StyleExtractionTaskService {
         sourceInputCharCount: sourceInput.sourceInputCharCount,
         provider: input.provider ?? "deepseek",
         model: input.model?.trim() || null,
+        ...requestWritingModel(input),
         temperature: input.temperature ?? 0.5,
         presetKey: input.presetKey ?? "balanced",
         status: "queued",

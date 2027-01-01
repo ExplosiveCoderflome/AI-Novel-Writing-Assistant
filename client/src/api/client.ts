@@ -1,3 +1,4 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import React from "react";
 import axios, { AxiosError } from "axios";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
@@ -31,6 +32,9 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 apiClient.interceptors.request.use(config => {
+  if (config.method?.toLowerCase() === "post" && !/^([a-z]+:)?\/\//i.test(config.url ?? "")) {
+    config.headers.set(writingModelHeaders());
+  }
   if (demoVisitorId()) config.headers.set("X-Demo-Visitor", demoVisitorId());
   return config;
 });

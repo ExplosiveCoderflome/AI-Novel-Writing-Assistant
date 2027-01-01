@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { Prisma } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -357,8 +358,7 @@ export class WorldService {
         blueprintPromptBlock,
       },
       options: {
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: 0.5,
       },
     });
@@ -448,8 +448,7 @@ export class WorldService {
     }
 
     const generated = await buildWorldLayerGeneration({
-      provider: input.provider ?? "deepseek",
-      model: input.model,
+      ...writingTargetOrDefault(input),
       temperature: input.temperature ?? 0.7,
     }, world, layerKey);
 
@@ -525,8 +524,7 @@ export class WorldService {
     let workingWorld = world;
     for (const layerKey of WORLD_LAYER_ORDER) {
       const generatedLayer = await buildWorldLayerGeneration({
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.7,
       }, workingWorld, layerKey);
       generatedByLayer[layerKey] = generatedLayer;

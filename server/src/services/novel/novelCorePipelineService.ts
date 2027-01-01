@@ -1,3 +1,4 @@
+import { requestWritingModel } from "../../platform/llm/execution/WritingModelScope";
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 import crypto from "node:crypto";
@@ -335,7 +336,8 @@ export class NovelCorePipelineService {
       });
   }
 
-  async startPipelineJob(novelId: string, options: PipelineRunOptions, retryLanguage?: WritingLanguage) {
+  async startPipelineJob(novelId: string, input: PipelineRunOptions, retryLanguage?: WritingLanguage) {
+    const options = { ...input, ...requestWritingModel(input) };
     await rejectLegacyManuscriptWrite(prisma as never, novelId);
     await this.assertOwner(novelId, options);
     const rangeKey = this.buildRangeKey(novelId, options.startOrder, options.endOrder);

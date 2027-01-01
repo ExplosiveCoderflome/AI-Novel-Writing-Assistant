@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { runTextPrompt } from "../../prompting/core/promptRunner";
@@ -168,8 +169,7 @@ export class NovelDraftOptimizeService {
         },
         options: {
           novelId,
-          provider: input.provider ?? "deepseek",
-          model: input.model,
+          ...writingTargetOrDefault(input),
           temperature: input.temperature ?? 0.4,
         },
       });
@@ -192,8 +192,7 @@ export class NovelDraftOptimizeService {
       },
       options: {
         novelId,
-        provider: input.provider ?? "deepseek",
-        model: input.model,
+        ...writingTargetOrDefault(input),
         temperature: input.temperature ?? 0.4,
       },
     });

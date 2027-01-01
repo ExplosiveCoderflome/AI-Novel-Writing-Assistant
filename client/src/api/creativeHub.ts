@@ -1,3 +1,4 @@
+import { writingModelHeaders } from "@/lib/writingModelHeaders";
 import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type { ApiResponse, CreativeHubStreamFrame } from "@ai-novel/shared/types/api";
 import type {
@@ -105,6 +106,7 @@ export async function* streamCreativeHubRun(
     credentials: "include",
     method: "POST",
     headers: {
+      ...writingModelHeaders(),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(requestBody),

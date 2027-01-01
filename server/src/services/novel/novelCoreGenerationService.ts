@@ -1,3 +1,4 @@
+import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import { prisma } from "../../db/prisma";
 import {
@@ -123,8 +124,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: options.temperature ?? 0.7,
       },
     });
@@ -188,8 +188,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: options.temperature ?? 0.2,
       },
     });
@@ -240,8 +239,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: 0.1,
       },
     });
@@ -323,8 +321,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: options.temperature ?? 0.6,
       },
     });
@@ -399,8 +396,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: options.temperature ?? 0.7,
       },
     });
@@ -444,8 +440,7 @@ export class NovelCoreGenerationService {
       },
       options: {
         novelId,
-        provider: options.provider ?? "deepseek",
-        model: options.model,
+        ...writingTargetOrDefault(options),
         temperature: options.temperature ?? 0.8,
       },
     });
