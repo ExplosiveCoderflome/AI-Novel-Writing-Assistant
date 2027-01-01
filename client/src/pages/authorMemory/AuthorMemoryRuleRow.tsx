@@ -8,9 +8,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useTranslation } from "@/i18n";
+import { cn } from "@/lib/utils";
 
-const FIELD_CLASS = "h-8 rounded-md border border-input bg-background px-2.5 text-base text-foreground sm:text-xs";
-const ACTION_CLASS = "h-7 gap-1 px-2 text-xs text-muted-foreground";
+const FIELD_CLASS = "h-9 rounded-md border border-input bg-background px-3 text-base text-foreground sm:text-sm";
+const ACTION_CLASS = "h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground";
 
 export function parseTagInput(raw: string): string[] {
   return Array.from(new Set(
@@ -67,48 +68,57 @@ export function AuthorMemoryRuleRow({
       ? t("authorMemory.sourceLearnedFromNovel", { title: rule.sourceNovelTitle })
       : rule.source === "imported"
         ? t("authorMemory.sourceImported")
-        : t("authorMemory.sourceManual");
+        : null;
 
   return (
-    <div className="space-y-2 py-3.5" data-testid="personal-memory-rule-row">
+    <article
+      className="group space-y-2.5 py-4 transition-colors"
+      data-testid="personal-memory-rule-row"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+            <span className="rounded-full bg-muted/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
               {t(`readerStudio.preferences.dimensions.${rule.dimension}`, { ns: "directorNext" })}
             </span>
-            {rule.genreTags.length === 0 ? (
-              <span className="rounded bg-primary/10 px-2 py-0.5 text-xs text-foreground">
-                {t("authorMemory.universalTag")}
+            {rule.genreTags.map((tag) => (
+              <span key={tag} className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                {tag}
               </span>
-            ) : (
-              rule.genreTags.map((tag) => (
-                <span key={tag} className="rounded bg-primary/10 px-2 py-0.5 text-xs text-foreground">
-                  {tag}
-                </span>
-              ))
-            )}
+            ))}
             {!rule.active ? (
-              <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
                 {t("authorMemory.pausedBadge")}
               </span>
             ) : null}
-            <span className={`text-sm font-medium ${rule.active ? "text-foreground" : "text-muted-foreground line-through"}`}>
+            <h3 className={cn(
+              "text-sm font-medium leading-snug",
+              rule.active ? "text-foreground" : "text-muted-foreground line-through",
+            )}
+            >
               {rule.title}
-            </span>
+            </h3>
           </div>
-          <p className={`text-xs leading-5 ${rule.active ? "text-muted-foreground" : "text-muted-foreground/70"}`}>
+
+          <p className={cn(
+            "max-w-[68ch] text-sm leading-6",
+            rule.active ? "text-foreground/80" : "text-muted-foreground/70",
+          )}
+          >
             {rule.ruleStatement}
           </p>
-          {rule.rationale ? (
-            <p className="text-xs leading-5 text-muted-foreground/90">
-              {t("authorMemory.rationaleLine", { rationale: rule.rationale })}
-            </p>
+
+          {(rule.rationale || sourceLabel) ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+              {rule.rationale ? (
+                <span>{t("authorMemory.rationaleLine", { rationale: rule.rationale })}</span>
+              ) : null}
+              {sourceLabel ? <span className="text-muted-foreground/75">{sourceLabel}</span> : null}
+            </div>
           ) : null}
-          <p className="text-[11px] text-muted-foreground/80">{sourceLabel}</p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           <Button
             type="button"
             size="sm"
@@ -117,7 +127,7 @@ export function AuthorMemoryRuleRow({
             disabled={isBusy}
             onClick={() => void onUpdate(rule.id, { active: !rule.active }).catch(() => undefined)}
           >
-            <Power aria-hidden="true" className="size-3.5" />
+            <Power aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{rule.active ? t("authorMemory.pauseAction") : t("authorMemory.enableAction")}</span>
           </Button>
           <Button
@@ -128,7 +138,7 @@ export function AuthorMemoryRuleRow({
             disabled={isBusy}
             onClick={openEditor}
           >
-            <Pencil aria-hidden="true" className="size-3.5" />
+            <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{t("authorMemory.editAction")}</span>
           </Button>
           <Button
@@ -139,7 +149,7 @@ export function AuthorMemoryRuleRow({
             disabled={isBusy}
             onClick={() => onDelete(rule.id)}
           >
-            <Trash2 aria-hidden="true" className="size-3.5" />
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{t("authorMemory.deleteAction")}</span>
           </Button>
         </div>
@@ -147,7 +157,7 @@ export function AuthorMemoryRuleRow({
 
       {editing ? (
         <form
-          className="space-y-2.5 rounded-md bg-muted/35 p-3"
+          className="space-y-2.5 rounded-lg bg-muted/35 p-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             if (!title.trim() || !ruleStatement.trim()) return;
@@ -160,9 +170,9 @@ export function AuthorMemoryRuleRow({
             }).then(() => setEditing(false), () => undefined);
           }}
         >
-          <div className="grid gap-2 sm:grid-cols-[11rem_minmax(0,1fr)]">
+          <div className="grid gap-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
             <Select
-              size="sm"
+              size="md"
               aria-label={t("authorMemory.dimensionLabel")}
               value={dimension}
               onValueChange={(next) => setDimension(next as AuthorPreferenceDimension)}
@@ -184,9 +194,9 @@ export function AuthorMemoryRuleRow({
             value={ruleStatement}
             aria-label={t("authorMemory.ruleLabel")}
             onChange={(event) => setRuleStatement(event.target.value)}
-            className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-base text-foreground sm:text-xs"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-base leading-6 text-foreground sm:text-sm"
           />
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <input
               type="text"
               value={tagsText}
@@ -211,7 +221,7 @@ export function AuthorMemoryRuleRow({
             <Button
               type="submit"
               size="sm"
-              className="h-7 px-2.5 text-xs"
+              className="h-8 px-3 text-xs"
               disabled={isBusy || !title.trim() || !ruleStatement.trim()}
             >
               {t("authorMemory.saveAction")}
@@ -219,6 +229,6 @@ export function AuthorMemoryRuleRow({
           </div>
         </form>
       ) : null}
-    </div>
+    </article>
   );
 }

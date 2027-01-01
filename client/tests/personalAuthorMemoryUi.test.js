@@ -8,7 +8,7 @@ import { mountEnvironment } from "./support/strictComponentHarness.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(__dirname, "..");
 
-test("Personal Writing Memory is a top-level asset & navbar entry following the AssetLibrary + WorkspaceColumns design system", () => {
+test("Personal Writing Memory is a top-level asset & navbar entry using calm WorkspaceColumns layout without admin KPI bloat", () => {
   const routerSrc = fs.readFileSync(path.join(clientRoot, "src/router/index.tsx"), "utf8");
   const sidebarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Sidebar.tsx"), "utf8");
   const navbarSrc = fs.readFileSync(path.join(clientRoot, "src/components/layout/Navbar.tsx"), "utf8");
@@ -25,12 +25,10 @@ test("Personal Writing Memory is a top-level asset & navbar entry following the 
   assert.doesNotMatch(overviewSrc, /author-memory/);
   assert.match(mobileSrc, /key:\s*"author-memory"/);
 
-  // Design system compliance: full-width fluid AssetLibrary + WorkspaceColumns, zero mx-auto max-w narrowing or native <select>
-  assert.match(pageSrc, /AssetLibraryHeader/);
-  assert.match(pageSrc, /AssetLibraryStatusGrid/);
-  assert.match(pageSrc, /AssetLibraryRecommendation/);
-  assert.match(pageSrc, /AssetLibrarySection/);
+  // Editorial Personal Agent layout: full-width WorkspaceColumns + live preview, zero mx-auto max-w narrowing, zero KPI tiles or native <select>
   assert.match(pageSrc, /WorkspaceColumns/);
+  assert.match(pageSrc, /AuthorMemoryLivePreview/);
+  assert.doesNotMatch(pageSrc, /AssetLibraryStatusGrid/);
   assert.doesNotMatch(pageSrc, /mx-auto\s+w-full\s+max-w-/);
   assert.doesNotMatch(pageSrc, /<select[\s>]/);
 });
@@ -125,20 +123,20 @@ test("AuthorMemoryPage renders personal profile, toggles global inheritance, and
     await flush();
 
     assert.match(container.textContent, /个人创作记忆/);
+    assert.match(container.textContent, /AI 眼中的你/);
     assert.match(container.textContent, /用具体动作传达情绪/);
-    assert.match(container.textContent, /沉淀自《旧雨录》/);
+    assert.match(container.textContent, /来自《旧雨录》/);
     assert.match(container.textContent, /不写强行降智的误会/);
 
-    const enableBtn = Array.from(container.querySelectorAll("button"))
-      .find((btn) => btn.textContent?.includes("开启默认继承"));
-    assert.ok(enableBtn, "enable default inheritance button must render");
+    const toggleSwitch = container.querySelector('[role="switch"]');
+    assert.ok(toggleSwitch, "inline default inheritance switch must render");
     await act(async () => {
-      enableBtn.click();
+      toggleSwitch.click();
     });
     await flush();
 
     const putCall = requests.find((req) => req.method === "PUT" && req.url === "/author-memory/profile");
-    assert.ok(putCall, "clicking toggle must PUT /author-memory/profile");
+    assert.ok(putCall, "clicking switch must PUT /author-memory/profile");
     assert.equal(putCall.body.defaultInheritForNovels, true);
   } finally {
     await act(async () => root.unmount());
