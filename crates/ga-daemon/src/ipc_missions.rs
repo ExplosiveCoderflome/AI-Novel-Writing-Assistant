@@ -219,6 +219,15 @@ pub fn try_handle_missions(
                 Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
             }
         }
+        ("POST", p) if p.starts_with("/missions/") && p.ends_with("/mark_bad") => {
+            let mid = p.trim_start_matches("/missions/").trim_end_matches("/mark_bad");
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let reason = val.get("reason").and_then(|v| v.as_str()).unwrap_or("");
+            match crate::decision_feedback::mark_mission_bad(state, mid, reason) {
+                Ok(out) => Some(write_json(stream, 200, out)),
+                Err((code, msg)) => Some(write_json(stream, code, json!({"error": msg}))),
+            }
+        }
         ("GET", "/workspaces") => {
             let aliases = load_workspace_aliases(&state.data_dir, &state.repo_root);
             Some(write_json(stream, 200, json!({"workspaces": aliases, "count": aliases.len()})))

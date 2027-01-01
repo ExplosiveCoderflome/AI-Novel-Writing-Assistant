@@ -373,7 +373,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             "Read-only reference directory: {src_disp} (search/read files there, never modify or delete anything in it). Write any briefing, report, or deliverable as a Markdown file (e.g. brief.md) in the current working directory, then reply with a short summary."
         )
     } else if prepared.mode == "worktree" {
-        "You are working inside an isolated detached git worktree. Do not touch eval/ or delete historical data. Execute the task now, save any requested deliverable in the current working directory, and reply with a concise summary.".to_string()
+        "You are working inside an isolated detached git worktree. Do not touch eval/ or delete historical data. Record non-obvious assumptions in assumptions.json. Execute the task now, save any requested deliverable in the current working directory, and reply with a concise summary.".to_string()
     } else {
         "Execute this task immediately with your tools. Write any requested briefing, report, or deliverable as a file (e.g. brief.md) in the current working directory, then reply with a concise summary.".to_string()
     };
@@ -532,15 +532,18 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             outcome.status
         };
 
+        let assumptions = crate::decision_boundary::parse_assumptions_file(&wd);
+        let assumptions_json = serde_json::to_string(&assumptions).unwrap_or_else(|_| "[]".into());
+        let assumptions_line = crate::decision_boundary::format_assumptions_summary(&assumptions);
         if let Ok(store) = DurableStore::open(&st.data_dir.join("control.sqlite")) {
             let _ = store.finish_mission_run(&mid, final_status, outcome.exit_code, &summary, &err_msg, &artifacts_json, duration_ms);
             let _ = store.upsert_mission_meta(&mid, &ws_alias_label, &diff_summary, &parent_id, mem_chars, &expected_artifacts_json, contract_ok);
             let _ = store.upsert_task_state_card(&TaskStateCard {
                 task_id: mid.clone(),
                 goal: truncate_chars(&prompt, 240),
-                constraints_json: json!([format!("worker={w_name}"), "constitution=fail_closed"]).to_string(),
+                constraints_json: json!([format!("worker={w_name}"), format!("workspace={ws_alias_label}"), "constitution=fail_closed"]).to_string(),
                 completed_steps_json: json!([format!("status={final_status}")]).to_string(),
-                active_decisions_json: json!([]).to_string(),
+                active_decisions_json: assumptions_json,
                 refuted_hypotheses_json: json!([]).to_string(),
                 blockers_json: if final_status == "completed" { json!([]).to_string() } else { json!([err_msg.clone()]).to_string() },
                 acceptance_criteria_json: json!(["exit_code=0", "artifacts_sha256_verified"]).to_string(),
@@ -590,7 +593,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         let ws_tag = if ws_alias_label.is_empty() { String::new() } else { format!(" · @{ws_alias_label}") };
         let preview = truncate_chars(&summary, 280);
         let notify_text = format!(
-            "{icon} 多步任务结束（{mid} · {w_name}{ws_tag} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}"
+            "{icon} 多步任务结束（{mid} · {w_name}{ws_tag} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}{}",
+            if assumptions_line.is_empty() { String::new() } else { format!("\n{assumptions_line}") }
         );
         let other_worker = if w_name == "hermes" { "agy" } else { "hermes" };
         let mut btn_row = Vec::new();
@@ -604,7 +608,10 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             rows.push(vec![
                 json!({"text": "🔍 看代码改动", "callback_data": format!("msn:diff:{mid}")}),
                 json!({"text": "🌿 导出本地分支", "callback_data": format!("msn:export:{mid}")}),
+                json!({"text": "⚠️ 标为错例", "callback_data": format!("msn:mark_bad:{mid}")}),
             ]);
+        } else {
+            rows.push(vec![json!({"text": "⚠️ 标为错例", "callback_data": format!("msn:mark_bad:{mid}")})]);
         }
         let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(json!(rows)));
         if auto_deliver && final_status == "completed" && !artifacts.is_empty() {

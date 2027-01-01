@@ -42,6 +42,35 @@ pub struct FlywheelSimReport {
     pub ledger_entries: u64,
 }
 
+/// Evaluate `BrierBrake` filtered by `mutation_scope` (empty scope evaluates all records).
+pub fn scope_brier_verdict(data_dir: &Path, scope: &str) -> BrakeVerdict {
+    let db_path = data_dir.join("control.sqlite");
+    if !db_path.is_file() {
+        return BrierBrake::evaluate(&[]);
+    }
+    let store = match DurableStore::open(&db_path) {
+        Ok(s) => s,
+        Err(_) => return BrierBrake::evaluate(&[]),
+    };
+    let replay = match store.list_balanced_replay(50, 50) {
+        Ok(r) => r,
+        Err(_) => return BrierBrake::evaluate(&[]),
+    };
+    let clean = scope.trim();
+    let mut pairs = Vec::new();
+    for w in &replay.wins {
+        if clean.is_empty() || w.mutation_scope == clean {
+            pairs.push((w.prior_confidence, true));
+        }
+    }
+    for l in &replay.losses {
+        if clean.is_empty() || l.mutation_scope == clean {
+            pairs.push((l.prior_confidence, false));
+        }
+    }
+    BrierBrake::evaluate(&pairs)
+}
+
 /// Inspect the persisted `DurableStore` and summarize live Stage 4 RSI flywheel health.
 pub fn build_rsi_report(data_dir: &Path) -> Result<RsiFlywheelReport, String> {
     let db_path = data_dir.join("control.sqlite");

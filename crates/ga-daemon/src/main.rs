@@ -13,6 +13,8 @@ mod cognitive_bridge;
 mod context_manager;
 mod context_stress;
 mod csa_bridge;
+mod decision_boundary;
+mod decision_feedback;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;

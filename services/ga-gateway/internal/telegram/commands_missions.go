@@ -389,6 +389,23 @@ func (c *Client) handleMissionCallback(cb *CallbackQuery, env envelope.Envelope)
 		_ = c.AnswerCallbackQuery(cb.ID, "⭐ 已存为配方："+out.Recipe.Name)
 		btns := [][]InlineButton{{{Text: "⏰ 设为每天自动跑", CallbackData: "msn:sched:" + out.Recipe.Name}}}
 		_ = c.SendToOwnerWithButtons(c.cfg.OwnerChatID, 0, fmt.Sprintf("⭐ 已保存结构化配方「%s」，以后发 /run %s 即可一键复跑。", out.Recipe.Name, out.Recipe.Name), btns)
+	case "mark_bad":
+		if _, err := c.daemonPost("/missions/"+mid+"/mark_bad", map[string]any{
+			"reason": "marked bad via Telegram button",
+		}, 10*time.Second); err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "标记错例失败")
+			return 0, env, err
+		}
+		toast := "⚠️ 已标为错例并生成待审回归草稿"
+		_ = c.AnswerCallbackQuery(cb.ID, toast)
+		if cb.Message != nil && cb.Message.Chat.ID == c.cfg.OwnerChatID {
+			updated := strings.TrimSpace(cb.Message.Text)
+			if updated == "" {
+				updated = "任务 " + mid
+			}
+			updated += "\n\n" + toast
+			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+		}
 	case "cancel", "diff", "export", "go", "chat", "sched":
 		return c.handleMissionUxCallback(op, mid, cb, env)
 	default:
