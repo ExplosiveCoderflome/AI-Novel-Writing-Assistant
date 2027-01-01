@@ -419,20 +419,31 @@ export function buildChapterWriterContextBlocks(
         ].join("\n"),
       }),
     (isFreeMode || isUnifiedTieredConstraintProfile())
-      ? createContextBlock({
-        id: "tiered_constraint_ledger",
-        group: "tiered_constraint_ledger",
-        priority: 97,
-        required: false,
-        allowSummary: false,
-        content: renderTieredConstraintLedgerBlock(
-          classifyTieredChapterConstraints({
-            writeContext,
-            customEndingHookPreference: options.customEndingHookPreference,
-            participantCharacterIds: writeContext.participants.map((p) => p.id),
-          }),
-        ),
-      })
+      ? (() => {
+        const ledger = classifyTieredChapterConstraints({
+          writeContext,
+          customEndingHookPreference: options.customEndingHookPreference,
+          participantCharacterIds: writeContext.participants.map((p) => p.id),
+        });
+        const effectiveLedger = isFreeMode
+          ? {
+            ...ledger,
+            optional: ledger.optional.filter((item) => (
+              !item.source.startsWith("reader_experience_")
+              && !item.source.startsWith("template_default_")
+              && !item.source.startsWith("plan_hook_target")
+            )),
+          }
+          : ledger;
+        return createContextBlock({
+          id: "tiered_constraint_ledger",
+          group: "tiered_constraint_ledger",
+          priority: 97,
+          required: false,
+          allowSummary: false,
+          content: renderTieredConstraintLedgerBlock(effectiveLedger),
+        });
+      })()
       : null,
     hasObligationContract
       ? createContextBlock({

@@ -133,7 +133,7 @@ function listCheckpoints() {
     return;
   }
   const entries = fs.readdirSync(checkpointDir)
-    .filter((file) => file.endsWith(".sqlite") && !file.startsWith(".auto-"))
+    .filter((file) => file.endsWith(".sqlite"))
     .sort();
   if (entries.length === 0) {
     console.log("当前没有已保存的检查点。");
@@ -180,10 +180,11 @@ function restoreCheckpoint(name, confirmed) {
     throw new Error(`检查点文件校验失败，拒绝恢复：${files.db}`);
   }
 
-  // Create automatic safety backup of current DB
+  // Create automatic safety backup of current DB (using a valid checkpoint name so it can be listed, restored, or deleted)
   fs.mkdirSync(checkpointDir, { recursive: true });
-  const backupName = `.auto-pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`;
-  const backupPath = path.join(checkpointDir, backupName);
+  const backupShortName = `auto-pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  const backupFiles = checkpointFiles(backupShortName);
+  const backupPath = backupFiles.db;
   if (fs.existsSync(dbPath)) {
     const liveDb = new DatabaseSync(dbPath);
     try {
@@ -195,7 +196,20 @@ function restoreCheckpoint(name, confirmed) {
     if (backupStat.size <= 0) {
       throw new Error(`恢复前自动备份失败：${backupPath}`);
     }
-    console.log(`恢复前已自动备份当前库 (${(backupStat.size / 1024 / 1024).toFixed(1)} MB) -> ${backupPath}`);
+    const backupSummary = inspectDatabaseSummary(backupPath);
+    fs.writeFileSync(
+      backupFiles.meta,
+      `${JSON.stringify({
+        name: backupShortName,
+        note: `恢复 "${name}" 前的自动备份`,
+        createdAt: new Date().toISOString(),
+        sizeBytes: backupStat.size,
+        sourceDb: dbPath,
+        novels: backupSummary.novels,
+      }, null, 2)}\n`,
+      "utf8",
+    );
+    console.log(`恢复前已自动备份当前库 "${backupShortName}" (${(backupStat.size / 1024 / 1024).toFixed(1)} MB) -> ${backupPath}`);
   }
 
   // Remove stale WAL/SHM sidecars if present before replacing the DB file
