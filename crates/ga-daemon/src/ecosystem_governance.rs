@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const BUDGET_EVENTS_FILE: &str = "rsi_budget_events.jsonl";
 pub const ABLATION_RECS_FILE: &str = "rsi_ablation_recommendations.jsonl";
@@ -415,6 +415,7 @@ pub fn run_weekly_ecosystem_ablation(
 mod tests {
     use super::*;
     use ga_core::ecosystem::EcosystemTopology;
+    use std::path::PathBuf;
     use uuid::Uuid;
 
     fn temp_root(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
