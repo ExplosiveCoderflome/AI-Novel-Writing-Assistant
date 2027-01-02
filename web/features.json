@@ -1243,25 +1243,34 @@
       "since": "v2.19.0",
       "name": "Dual-Zone 8-Repo Ecosystem RSI Topology & Drop-Box Protocol",
       "name_zh": "双域八仓联邦 RSI 拓扑与跨账号投递箱协议（Phase 1）",
-      "summary": "Unifies all 8 ecosystem repos into .ga-data/ecosystem_topology.v1.json with Zero-Git-On-Z, DirectSyncOnCleanTree (WIP protection, DLP, QA monotonicity), automatic laptop Git-diff feedback (exact accept / human edits -> HeuristicCard / revert -> SkillHone), GraphMeta handoff audits, and host-derived path resolvers.",
-      "summary_zh": "把本机 4 仓与 Z 盘跨账号 4 仓纳入统一拓扑契约：代码级拦截写 Git 与脏文件覆写，验证后直写源码到 Z 盘，你在笔记本用 Claude Code 照常看 diff 提交或回滚，本机自动从 Git 历史提取修改 diff 沉淀 HeuristicCard 并把回滚记入 SkillHone。",
-      "how_to_use": "Sync verified files via POST /ecosystem/sync/push, review/commit natively on the laptop in Claude Code, observe feedback via POST /ecosystem/sync/observe (or automatic 4h ecosystem-rsi-sync), and inspect status via GET /ecosystem/topology.",
-      "how_to_use_zh": "台式机调 POST /ecosystem/sync/push 安全直写干净文件到 Z 盘；笔记本用 Claude Code 直接检查并 commit/回滚；本机每 4 小时自动观测 Git diff 反馈并做 6 条交接边体检。",
+      "summary": "Unifies all 8 ecosystem repos into .ga-data/ecosystem_topology.v1.json with Zero-Git-On-Z, DirectSyncOnCleanTree (WIP protection, DLP, QA monotonicity), automatic laptop Git-diff feedback, GraphMeta handoff audits, Ruler-SI noise-calibrated early stopping in SkillOpt, per-repo 4-week SRE Error Budget circuit breakers, independent QA/CSA veto JudgeHierarchy, and weekly Zero-Deletion AblationPruner sweeps.",
+      "summary_zh": "8 仓联邦 RSI 全四期闭环：安全直写 Z 盘 + 笔记本 Claude Code 审阅自动学 Git diff、6 条交接边体检、Ruler-SI 噪声自适应早停省算力、分仓 4 周 SRE 错误预算熔断、QA/CSA 独立裁判一票否决、以及全生态周级零删除消融大扫除。",
+      "how_to_use": "Sync via POST /ecosystem/sync/push, observe via POST /ecosystem/sync/observe, inspect budgets via GET /ecosystem/budgets, run judges via POST /ecosystem/judge/evaluate, and sweep weekly via POST /ecosystem/ablation/sweep (or scheduled ecosystem-weekly-ablation).",
+      "how_to_use_zh": "通过 /ecosystem/sync/push|observe 完成直写与自动学习；/ecosystem/budgets 查看各仓 4 周错误预算熔断状态；/ecosystem/judge/evaluate 跑 QA/CSA 否决门禁；每周自动跑 ecosystem-weekly-ablation 输出软归档建议。",
       "triggers": [
         "GET /ecosystem/topology",
         "POST /ecosystem/sync/push",
         "POST /ecosystem/sync/observe",
+        "GET /ecosystem/budgets",
+        "POST /ecosystem/budgets/record",
+        "POST /ecosystem/judge/evaluate",
+        "POST /ecosystem/ablation/sweep",
         "POST /ecosystem/decisions/collect",
         "POST /ecosystem/proposals/stage",
         "GET /ecosystem/heuristics",
         "POST /ecosystem/heuristics",
         "POST /ecosystem/handoffs/audit",
-        "ecosystem-rsi-sync"
+        "ecosystem-rsi-sync",
+        "ecosystem-weekly-ablation"
       ],
       "endpoints": [
         "GET /ecosystem/topology",
         "POST /ecosystem/sync/push",
         "POST /ecosystem/sync/observe",
+        "GET /ecosystem/budgets",
+        "POST /ecosystem/budgets/record",
+        "POST /ecosystem/judge/evaluate",
+        "POST /ecosystem/ablation/sweep",
         "POST /ecosystem/decisions/collect",
         "POST /ecosystem/proposals/stage",
         "GET /ecosystem/heuristics",
@@ -1271,14 +1280,18 @@
       "files": [
         "crates/ga-core/src/ecosystem/mod.rs",
         "crates/ga-core/src/ecosystem/guards.rs",
+        "crates/ga-core/src/ecosystem/budget.rs",
+        "crates/ga-core/src/rsi/ruler_si.rs",
         "crates/ga-daemon/src/ecosystem_topology.rs",
         "crates/ga-daemon/src/ecosystem_sync.rs",
         "crates/ga-daemon/src/ecosystem_rsi.rs",
         "crates/ga-daemon/src/ecosystem_handoffs.rs",
+        "crates/ga-daemon/src/ecosystem_governance.rs",
         "crates/ga-daemon/src/seed_loop_ops.rs",
         "docs/architecture/ecosystem-rsi-design.md",
         "scripts/eval_phase1_ecosystem_rsi.py",
-        "scripts/eval_phase2_ecosystem_rsi.py"
+        "scripts/eval_phase2_ecosystem_rsi.py",
+        "scripts/eval_phase3_4_ecosystem_rsi.py"
       ]
     }
   ]

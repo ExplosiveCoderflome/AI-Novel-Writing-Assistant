@@ -351,3 +351,55 @@ pub fn run_skillopt_cli(cmd: &str, args: &[String]) {
         Err(e) => { eprintln!("skillopt error: {e}"); std::process::exit(1); }
     }
 }
+
+/// Evaluate the held-out validation split with optional Ruler-SI noise-calibrated early stopping.
+pub(crate) fn eval_val_with_ruler_si(
+    cfg: &SkillOptConfig,
+    candidate_path: &Path,
+    best_val: &crate::skillopt::EvalSplitResult,
+    work_dir: &Path,
+) -> Result<Result<crate::skillopt::EvalSplitResult, String>, String> {
+    if !cfg.enable_ruler_si_early_stop
+        || cfg.val_cases.len() <= cfg.ruler_si_min_probe
+        || cfg.ruler_si_min_probe < 2
+    {
+        return invoke_evaluator_cmd(
+            &cfg.evaluator_cmd, candidate_path, "val", &cfg.val_cases, work_dir, cfg.evaluator_timeout_secs,
+        )
+        .map(Ok);
+    }
+    let probe_ids = &cfg.val_cases[..cfg.ruler_si_min_probe];
+    let rest_ids = &cfg.val_cases[cfg.ruler_si_min_probe..];
+    let probe = invoke_evaluator_cmd(
+        &cfg.evaluator_cmd, candidate_path, "val", probe_ids, &work_dir.join("probe"), cfg.evaluator_timeout_secs,
+    )?;
+    let diffs: Vec<f64> = probe
+        .cases
+        .iter()
+        .filter_map(|c| {
+            best_val
+                .cases
+                .iter()
+                .find(|b| b.case_id == c.case_id)
+                .map(|b| c.score - b.score)
+        })
+        .collect();
+    let eps = if cfg.gate_no_regression { Some(cfg.regression_epsilon) } else { None };
+    let dec = ga_core::rsi::RulerSiGate::evaluate(
+        &diffs, cfg.val_cases.len(), cfg.ruler_si_min_probe, cfg.ruler_si_z_threshold, cfg.ruler_si_noise_floor, eps,
+    );
+    if let ga_core::rsi::RulerDecision::RejectEarly { reason, .. } = dec {
+        return Ok(Err(reason));
+    }
+    let rest = invoke_evaluator_cmd(
+        &cfg.evaluator_cmd, candidate_path, "val", rest_ids, &work_dir.join("rest"), cfg.evaluator_timeout_secs,
+    )?;
+    let mut all_cases = probe.cases;
+    all_cases.extend(rest.cases);
+    let agg = all_cases.iter().map(|c| c.score).sum::<f64>() / all_cases.len().max(1) as f64;
+    Ok(Ok(crate::skillopt::EvalSplitResult {
+        split: "val".into(),
+        aggregate_score: agg,
+        cases: all_cases,
+    }))
+}

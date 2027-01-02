@@ -133,6 +133,13 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             what_it_runs: "Observes laptop Git-diff feedback (exact accept / human edits -> HeuristicCard / revert -> SkillHone), collects optional legacy decisions, and audits all 6 cross-repo handoff contracts read-only.",
             script_or_module: "crates/ga-daemon/src/ecosystem_sync.rs + ecosystem_rsi.rs".into(),
         },
+        "ecosystem_weekly_ablation" => KindDescriptor {
+            title_zh: "全生态周级 AblationPruner 规则大扫除",
+            title: "Weekly Ecosystem AblationPruner Sweep",
+            what_it_runs_zh: "只读扫描重复被拒/回滚的技能与超预算规则（超过 85% 体积），输出零删除软归档建议到 rsi_ablation_recommendations.jsonl。",
+            what_it_runs: "Read-only weekly scan of repeated rejections/reverts and >85%-budget rule files, emitting Zero-Deletion ArchiveCandidate recommendations.",
+            script_or_module: "crates/ga-daemon/src/ecosystem_governance.rs".into(),
+        },
         "recipe_mission" => KindDescriptor {
             title_zh: "定时任务配方",
             title: "Scheduled Recipe Mission",
@@ -280,6 +287,11 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
             let deg = outcome.get("edges_degraded").and_then(|v| v.as_u64()).unwrap_or(0);
             let clust = outcome.get("open_heuristic_clusters").and_then(|v| v.as_u64()).unwrap_or(0);
             format!("观测同步反馈 {obs} 条，回收旧回执 {ing} 条；交接边 通过={pass} 失败={fail} 降级={deg}；待处理启发聚类 {clust}。")
+        }
+        "ecosystem_weekly_ablation" => {
+            let ev = outcome.get("assets_evaluated").and_then(|v| v.as_u64()).unwrap_or(0);
+            let ac = outcome.get("archive_candidates").and_then(|v| v.as_u64()).unwrap_or(0);
+            format!("周级消融扫描完成：评估 {ev} 项资产，建议软归档 {ac} 项（零删除）。")
         }
         _ => format!("执行完成（状态：{status}）。"),
     }

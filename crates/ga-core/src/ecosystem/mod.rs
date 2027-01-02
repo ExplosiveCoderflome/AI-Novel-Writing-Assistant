@@ -13,6 +13,11 @@
 //!    and `check_monotonic_qa_patch` rejects patches that delete files or weaken test/assert counts.
 //! 4. **RSIBench Held-Out Requirement**: `AutoWorktree` requires a non-empty `heldout_eval_cmd`.
 
+pub mod budget;
+pub use budget::{
+    evaluate_repo_error_budget, BudgetEventKind, RepoBudgetEvent, RepoBudgetStatus,
+    ROLLING_WINDOW_SECS,
+};
 pub mod guards;
 pub use guards::{
     check_monotonic_qa_patch, check_safe_direct_sync_path, classify_sync_outcome, SyncLedgerEntry,

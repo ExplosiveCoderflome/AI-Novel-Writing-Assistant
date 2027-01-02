@@ -303,6 +303,34 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 Err(err) => write_json(&mut stream, 500, json!({"error": err})),
             }
         }
+        ("GET", "/ecosystem/budgets") => {
+            match crate::ecosystem_governance::evaluate_all_repo_budgets(&state.data_dir, &state.repo_root) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/budgets/record") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            match crate::ecosystem_governance::handle_record_budget_event_json(&state.data_dir, &val) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 400, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/judge/evaluate") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            match crate::ecosystem_governance::evaluate_independent_judges(&state.data_dir, &state.repo_root, &val) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 400, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/ablation/sweep") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let dry_run = val.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+            match crate::ecosystem_governance::run_weekly_ecosystem_ablation(&state.data_dir, &state.repo_root, dry_run) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {
