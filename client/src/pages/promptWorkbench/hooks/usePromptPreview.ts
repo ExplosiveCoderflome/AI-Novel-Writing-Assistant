@@ -783,7 +783,7 @@ export function usePromptPreview(input: UsePromptPreviewInput) {
   const hasTemplateDraft = Boolean(templateDraft);
   useEffect(() => {
     streamedTestRunRef.current = null;
-    testRunStream.abort();
+    testRunStream.reset();
     previewMutation.reset();
     testRunMutation.reset();
     setStreamedTestRun(null);
@@ -813,7 +813,7 @@ export function usePromptPreview(input: UsePromptPreviewInput) {
     preview: previewMutation.data?.data ?? null,
     previewMutation,
     testRun: streamedTestRun ?? testRunMutation.data?.data ?? null,
-    testRunStreamOutput: testRunStream.isStreaming ? testRunStream.content : "",
+    testRunStreamOutput: testRunStream.isStreaming || testRunStream.error ? testRunStream.content : "",
     isTestRunPending: testRunStream.isStreaming || testRunMutation.isPending,
     testRunError: (streamedTestRunRef.current ? testRunStream.error : null)
       ?? (testRunMutation.error instanceof Error ? presentPromptFeedback(testRunMutation.error) : null),

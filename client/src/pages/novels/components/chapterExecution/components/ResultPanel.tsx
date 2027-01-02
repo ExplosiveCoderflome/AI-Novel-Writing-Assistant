@@ -18,6 +18,7 @@ interface ChapterExecutionResultPanelProps {
   onOpenReferencePanel: (tab: Exclude<AssetTabKey, "content">) => void;
   chapterPlan?: StoryPlan | null;
   streamContent: string;
+  streamError?: string | null;
   isStreaming: boolean;
   streamingChapterId?: string | null;
   streamingChapterLabel?: string | null;
@@ -47,6 +48,7 @@ export default function ChapterExecutionResultPanel(props: ChapterExecutionResul
     onOpenReferencePanel,
     chapterPlan,
     streamContent,
+    streamError,
     isStreaming,
     streamingChapterId,
     streamingChapterLabel,
@@ -59,50 +61,9 @@ export default function ChapterExecutionResultPanel(props: ChapterExecutionResul
     repairStreamingChapterId,
   } = props;
 
-  if (!selectedChapter) {
-    return (
-      <div className="rounded-xl border border-dashed p-8 text-sm leading-7 text-muted-foreground">{uiI18n.t("selectAChapterToViewItsTextTaskSheet", {ns: "novelChapterExecution"})}</div>
-    );
-  }
-
-  const chapterLabel = uiI18n.t("presentation.chapterNumber",{ns:"novelChapterExecution",order:selectedChapter.order});
-  const chapterTitle = selectedChapter.title || uiI18n.t("presentation.untitledChapter", {ns: "novelChapterExecution"});
-  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? uiI18n.t("presentation.addAChapterPlanToDefineThisChapterS2", {ns: "novelChapterExecution"});
-  const savedChapterContent = selectedChapter.content?.trim() ?? "";
-  const hasSavedChapterContent = hasText(savedChapterContent);
-
-  const isSelectedChapterStreaming = isStreaming && streamingChapterId === selectedChapter.id;
-  const isSelectedChapterFinalizing = isSelectedChapterStreaming && chapterRunStatus?.phase === "finalizing";
-  const visibleLiveWritingOutput = streamingChapterId === selectedChapter.id ? streamContent : "";
-  const hasVisibleLiveWritingOutput = hasText(visibleLiveWritingOutput);
-  const useLiveWritingPanel = isSelectedChapterStreaming || (!hasSavedChapterContent && hasVisibleLiveWritingOutput);
-  const contentPanelTitle = isSelectedChapterFinalizing
-    ? uiI18n.t("presentation.finalizingChapter", {ns: "novelChapterExecution"})
-    : useLiveWritingPanel
-      ? uiI18n.t("presentation.liveDraft", {ns: "novelChapterExecution"})
-      : uiI18n.t("presentation.savedText", {ns: "novelChapterExecution"});
-  const contentPanelContent = useLiveWritingPanel
-    ? visibleLiveWritingOutput
-    : hasSavedChapterContent
-      ? savedChapterContent
-      : hasVisibleLiveWritingOutput
-        ? visibleLiveWritingOutput
-        : "";
-  const contentPanelWordCount = contentPanelContent.trim().length;
-
-  const isSelectedChapterRepairStreaming = isRepairStreaming && repairStreamingChapterId === selectedChapter.id;
-
-  const writingInOtherChapter = isStreaming && streamingChapterId && streamingChapterId !== selectedChapter.id;
-
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
-  const displayedStatus = resolveDisplayedChapterStatus(selectedChapter);
-  const needsAuditPrompt = displayedStatus === "pending_review"
-    && selectedChapter.generationState !== "reviewed"
-    && selectedChapter.generationState !== "approved";
-  const needsConfirmationPrompt = displayedStatus === "pending_review"
-    && (selectedChapter.generationState === "reviewed" || selectedChapter.generationState === "approved");
-  const needsRepairPrompt = displayedStatus === "needs_repair";
-
+  const isSelectedChapterStreaming = isStreaming && !!selectedChapter && streamingChapterId === selectedChapter.id;
+  const isSelectedChapterFinalizing = isSelectedChapterStreaming && chapterRunStatus?.phase === "finalizing";
   useEffect(() => {
     if (!isSelectedChapterStreaming && !isSelectedChapterFinalizing) {
       return;
@@ -115,7 +76,46 @@ export default function ChapterExecutionResultPanel(props: ChapterExecutionResul
       viewport.scrollTop = viewport.scrollHeight;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [contentPanelContent, isSelectedChapterFinalizing, isSelectedChapterStreaming, selectedChapter.id]);
+  }, [streamContent, isSelectedChapterFinalizing, isSelectedChapterStreaming, selectedChapter?.id]);
+
+  if (!selectedChapter) {
+    return (
+      <div className="rounded-xl border border-dashed p-8 text-sm leading-7 text-muted-foreground">{uiI18n.t("selectAChapterToViewItsTextTaskSheet", {ns: "novelChapterExecution"})}</div>
+    );
+  }
+
+  const chapterLabel = uiI18n.t("presentation.chapterNumber",{ns:"novelChapterExecution",order:selectedChapter.order});
+  const chapterTitle = selectedChapter.title || uiI18n.t("presentation.untitledChapter", {ns: "novelChapterExecution"});
+  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? uiI18n.t("presentation.addAChapterPlanToDefineThisChapterS2", {ns: "novelChapterExecution"});
+  const savedChapterContent = selectedChapter.content?.trim() ?? "";
+
+  const visibleLiveWritingOutput = streamingChapterId === selectedChapter.id ? streamContent : "";
+  const hasVisibleLiveWritingOutput = hasText(visibleLiveWritingOutput);
+  const useLiveWritingPanel = isSelectedChapterStreaming || hasVisibleLiveWritingOutput;
+  const isReceivedDraft = useLiveWritingPanel && !isSelectedChapterStreaming;
+  const contentPanelTitle = isSelectedChapterFinalizing
+    ? uiI18n.t("presentation.finalizingChapter", {ns: "novelChapterExecution"})
+    : isReceivedDraft
+      ? uiI18n.t("receivedDraft", {ns: "novelChapterExecution"})
+      : useLiveWritingPanel
+        ? uiI18n.t("presentation.liveDraft", {ns: "novelChapterExecution"})
+        : uiI18n.t("presentation.savedText", {ns: "novelChapterExecution"});
+  const contentPanelContent = useLiveWritingPanel
+    ? visibleLiveWritingOutput
+    : savedChapterContent;
+  const contentPanelWordCount = contentPanelContent.trim().length;
+
+  const isSelectedChapterRepairStreaming = isRepairStreaming && repairStreamingChapterId === selectedChapter.id;
+
+  const writingInOtherChapter = isStreaming && streamingChapterId && streamingChapterId !== selectedChapter.id;
+
+  const displayedStatus = resolveDisplayedChapterStatus(selectedChapter);
+  const needsAuditPrompt = displayedStatus === "pending_review"
+    && selectedChapter.generationState !== "reviewed"
+    && selectedChapter.generationState !== "approved";
+  const needsConfirmationPrompt = displayedStatus === "pending_review"
+    && (selectedChapter.generationState === "reviewed" || selectedChapter.generationState === "approved");
+  const needsRepairPrompt = displayedStatus === "needs_repair";
 
   const openQualityPanel = () => {
     onOpenReferencePanel("quality");
@@ -150,7 +150,9 @@ export default function ChapterExecutionResultPanel(props: ChapterExecutionResul
                       ? uiI18n.t("finalizing2", {ns: "novelChapterExecution"})
                       : isSelectedChapterStreaming
                         ? uiI18n.t("writingLive", {ns: "novelChapterExecution"})
-                        : uiI18n.t("savedVersion", {ns: "novelChapterExecution"})}
+                        : isReceivedDraft
+                          ? uiI18n.t("receivedDraft", {ns: "novelChapterExecution"})
+                          : uiI18n.t("savedVersion", {ns: "novelChapterExecution"})}
                   </Badge>
                   <Badge variant="outline">{chapterLabel}</Badge>
                   <Badge variant="outline"><UiText namespace="novelChapterExecution" messageKey="charactersShown" values={{contentPanelWordCount: (contentPanelWordCount)}} /></Badge>
@@ -192,6 +194,11 @@ export default function ChapterExecutionResultPanel(props: ChapterExecutionResul
               </div>
             </div>
 
+            {streamError ? (
+              <div role="alert" className="mx-5 mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive">
+                {streamError}
+              </div>
+            ) : null}
             <div ref={contentViewportRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-10">
               {contentPanelContent ? (
                 <article className="mx-auto max-w-4xl text-[15px] leading-8 text-foreground">
