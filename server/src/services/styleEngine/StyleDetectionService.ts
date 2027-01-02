@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { StyleDetectionReport } from "@ai-novel/shared/types/styleEngine";
 import { isStyleIssueRewritable, createStyleSignalPolicy } from "@ai-novel/shared/types/styleEngine";
@@ -13,12 +14,17 @@ import {
 import { StyleRuntimeResolver } from "./StyleRuntimeResolver";
 import {
   buildAntiAiRuleCatalogText,
-  buildAntiAiRuleDirectiveText,
   listPreviewAntiAiRules,
   mergeAntiAiRules,
 } from "./antiAiPreviewRules";
 
+const noRulesSummary: Record<WritingLanguage, string> = {
+  "zh-CN": "当前没有可执行的写法检测约束，未执行写法违规检测。",
+  en: "No style rules are active. The text was not checked.",
+};
+
 interface DetectionInput {
+  writingLanguage?: WritingLanguage;
   content: string;
   styleProfileId?: string;
   novelId?: string;
@@ -36,6 +42,7 @@ export class StyleDetectionService {
   async check(input: DetectionInput): Promise<StyleDetectionReport> {
     const resolved = await this.resolver.resolve({
       styleProfileId: input.styleProfileId,
+      writingLanguage: input.writingLanguage,
       novelId: input.novelId,
       chapterId: input.chapterId,
       taskStyleProfileId: input.taskStyleProfileId,
@@ -48,7 +55,7 @@ export class StyleDetectionService {
     const contract = resolved.context.compiledBlocks?.contract ?? null;
     const styleContractText = [
       buildFullStyleContractText(contract),
-      buildAntiAiRuleDirectiveText(extraPreviewRules),
+      extraPreviewRules.length ? "Temporary anti-AI test rules: " + extraPreviewRules.map(rule => rule.id).join(", ") : "",
     ].filter(Boolean).join("\n\n");
     const styleContractMetaText = buildStyleContractMetaText(contract);
     const antiRuleCatalogText = buildAntiAiRuleCatalogText(antiRules);
@@ -56,7 +63,7 @@ export class StyleDetectionService {
     if (!styleContractText && antiRules.length === 0) {
       return {
         riskScore: 0,
-        summary: "当前没有可执行的写法检测约束，未执行写法违规检测。",
+        summary: noRulesSummary[resolved.writingLanguage],
         violations: [],
         canAutoRewrite: false,
         appliedRuleIds,
@@ -75,6 +82,7 @@ export class StyleDetectionService {
         styleSignals: signalScan,
       },
       options: {
+        writingLanguage: resolved.writingLanguage,
         novelId: input.novelId,
         chapterId: input.chapterId,
         provider: input.provider,
@@ -84,7 +92,8 @@ export class StyleDetectionService {
     });
     const parsed = result.output;
     const violations = (parsed.violations ?? []).map((item) => {
-      const matchedRule = antiRules.find((rule) => rule.id === item.ruleId || rule.name === item.ruleName);
+      const matchedRule = antiRules.find((rule) => rule.id === item.ruleId)
+        ?? antiRules.find((rule) => rule.name === item.ruleName);
       const ruleId = matchedRule?.id ?? item.ruleId ?? item.ruleName;
       const ruleType = matchedRule?.type ?? item.ruleType;
       const source = inferStyleViolationSource(ruleId, contract);

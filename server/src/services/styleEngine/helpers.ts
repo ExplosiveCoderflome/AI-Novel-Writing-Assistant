@@ -396,7 +396,7 @@ export function mapAntiAiRuleRow(row: {
     type: row.type,
     severity: row.severity,
     description: row.description,
-    detectPatterns: parseJsonArray(row.detectPatternsJson),
+    detectPatterns: parseJsonArray(row.detectPatternsJson).map(pattern => pattern.trim()).filter(Boolean),
     rewriteSuggestion: row.rewriteSuggestion,
     promptInstruction: row.promptInstruction,
     autoRewrite: row.autoRewrite,

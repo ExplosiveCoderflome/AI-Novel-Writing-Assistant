@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
@@ -11,8 +12,8 @@ import { StyleDetectionService } from "./StyleDetectionService";
 import { guardStylePatches } from "./rewrite";
 
 interface RewriteInput {
+  writingLanguage?: WritingLanguage;
   content: string;
-  writingLanguage?: import("@ai-novel/shared/types/novel").WritingLanguage;
   styleProfileId?: string;
   novelId?: string;
   chapterId?: string;
@@ -106,6 +107,7 @@ export class StyleRewriteService {
     const [resolved, previewRules, factBoundary] = await Promise.all([
       this.resolver.resolve({
         styleProfileId: input.styleProfileId,
+        writingLanguage: input.writingLanguage,
         novelId: input.novelId,
         chapterId: input.chapterId,
         taskStyleProfileId: input.taskStyleProfileId,
@@ -119,7 +121,7 @@ export class StyleRewriteService {
     const issuesBlock = JSON.stringify(issues);
     const styleContractText = [
       buildWriterStyleContractText(resolved.context.compiledBlocks?.contract ?? null),
-      buildAntiAiRuleDirectiveText(extraPreviewRules),
+      buildAntiAiRuleDirectiveText(extraPreviewRules, resolved.antiAiRules),
     ].filter(Boolean).join("\n\n");
 
     const result = await runStructuredPrompt({
@@ -131,6 +133,7 @@ export class StyleRewriteService {
         ...(factBoundary.factContextText ? { factContextText: factBoundary.factContextText } : {}),
       },
       options: {
+        writingLanguage: resolved.writingLanguage,
         novelId: input.novelId,
         chapterId: input.chapterId,
         ...writingTargetOrDefault(input),

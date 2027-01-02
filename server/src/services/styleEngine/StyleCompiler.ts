@@ -397,6 +397,7 @@ export class StyleCompiler {
         styleAntiAiRuleIds: input.styleAntiAiRuleIds ?? [],
         antiAiRulePolicies: input.antiAiRules.filter(rule => rule.enabled).map(rule => ({
           id: rule.id, name: rule.name, type: rule.type, severity: rule.severity, autoRewrite: rule.autoRewrite,
+          ...(rule.detectPatterns?.length ? { detectPatterns: [...rule.detectPatterns] } : {}),
         })),
       },
     };

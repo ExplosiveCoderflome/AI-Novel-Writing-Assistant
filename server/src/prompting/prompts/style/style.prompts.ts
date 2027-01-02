@@ -36,7 +36,8 @@ export interface StyleGenerationPromptInput {
   antiAiBlock: string;
   selfCheckBlock: string;
   mode: "generate" | "rewrite";
-  prompt: string;
+  topic?: string;
+  sourceText?: string;
   targetLength: number;
 }
 
@@ -297,14 +298,28 @@ export const styleRecommendationPrompt: PromptAsset<
 
 export const styleGenerationPrompt: PromptAsset<StyleGenerationPromptInput, string, string> = {
   id: "style.generate",
-  version: "v1",
+  version: "v2",
   taskType: "writer",
   mode: "text",
   language: "zh",
   contextPolicy: {
     maxTokensBudget: 0,
   },
-  render: (input) => [
+  render: (input, context) => context?.writingLanguage === "en" ? [
+    new SystemMessage([
+      "Write fiction in English. Return only the finished prose without headings, notes or commentary.",
+      "Respect established facts and character voices first, then the style, then the anti-AI guidelines.",
+      "Use concrete action and distinct voices. Avoid stock phrases, mechanical transitions and summaries.",
+      input.mode === "rewrite"
+        ? "Revise the complete passage. Preserve the meaning, event order, relationships and plot direction."
+        : `Write a complete scene of about ${input.targetLength} characters. Keep the pacing natural.`,
+      input.styleBlock && `Style:\n${input.styleBlock}`,
+      input.characterBlock && `Characters:\n${input.characterBlock}`,
+      input.antiAiBlock && `Anti-AI guidelines:\n${input.antiAiBlock}`,
+      input.selfCheckBlock && `Check silently before returning the prose:\n${input.selfCheckBlock}`,
+    ].filter(Boolean).join("\n\n")),
+    new HumanMessage(input.mode === "rewrite" ? `Passage:\n${input.sourceText ?? ""}` : `Topic:\n${input.topic ?? ""}`),
+  ] : [
     new SystemMessage([
       "你是中文小说写作助手。",
       "你的任务是基于用户要求进行正文生成或正文改写，并严格服从给定写法约束。",
@@ -359,7 +374,9 @@ export const styleGenerationPrompt: PromptAsset<StyleGenerationPromptInput, stri
       "4. 是否只输出正文，没有任何额外说明。",
       input.selfCheckBlock ? `5. 额外自检要求：\n${input.selfCheckBlock}` : "",
     ].filter(Boolean).join("\n\n")),
-    new HumanMessage(input.prompt),
+    new HumanMessage(input.mode === "rewrite"
+      ? `任务：请在不改变事件事实与顺序的前提下改写原文，使其符合当前写法。\n\n原文：\n${input.sourceText ?? ""}`
+      : `任务：请围绕以下主题创作一段小说文本，控制在 ${input.targetLength} 字左右。\n\n主题：\n${input.topic ?? ""}`),
   ],
 };
 

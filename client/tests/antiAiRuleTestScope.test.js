@@ -20,7 +20,7 @@ test("#795 clearing instructions survives JSON serialization", () => {
   assert.equal(payload.rewriteSuggestion, null);
 });
 
-test("#797 switches labels, empty states, load errors and test language with the locale", async (t) => {
+test("#794 and #797 switch labels, empty states, load errors and test language with the locale", async (t) => {
   const { mountEnvironment } = await import("./support/strictComponentHarness.js");
   const { require, document, components: c } = await mountEnvironment(t, "http://localhost/", [
     "export { default as Page } from './pages/antiAiRules/AntiAiRulesPage';",
@@ -31,13 +31,20 @@ test("#797 switches labels, empty states, load errors and test language with the
   const { act, createElement: h } = require("react");
   const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
   const root = createRoot(document.getElementById("root"));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
   const original = c.apiClient.defaults.adapter;
   const languages = [];
+  const requests = [];
   let fail = false;
   c.apiClient.defaults.adapter = async (config) => {
     const effective = config.url.endsWith("/effective");
     if (fail) throw new Error("offline");
+    if (config.url.startsWith("/style-detection/")) {
+      requests.push([config.url, JSON.parse(config.data).writingLanguage]);
+      const data = config.url.endsWith("/rewrite") ? { content: "English revision" }
+        : { summary: "Checked in Chinese", riskScore: 0, violations: [], appliedRuleIds: [] };
+      return { config, status: 200, statusText: "OK", headers: {}, data: { success: true, data } };
+    }
     if (effective) languages.push(config.params.writingLanguage);
     const data = effective ? { effectiveRules: [], globalBaselineRules: [], styleSpecificRules: [] }
       : config.url.endsWith("/anti-ai-rules") ? [{ id: "rule", key: "sample", name: "Custom",
@@ -57,10 +64,25 @@ test("#797 switches labels, empty states, load errors and test language with the
     assert.match(body(), /No global defaults/);
     assert.match(body(), /No additional style-specific rules/);
     assert.doesNotMatch(body(), /[\u4e00-\u9fff]/);
+    const input = document.getElementById("anti-ai-test-content");
+    const buttons = () => input.closest("section").querySelectorAll("button");
+    await act(async () => {
+      const view = document.defaultView;
+      Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, "value").set.call(input, "He paused.");
+      input.dispatchEvent(new view.Event("input", { bubbles: true }));
+    });
+    await act(async () => buttons()[1].click());
+    await flush();
+    assert.match(body(), /English revision/);
     await act(async () => c.setLocale("zh-CN"));
     await flush();
     assert.match(body(), /写法专属可用/);
     assert.match(body(), /没有全局默认规则/);
+    assert.doesNotMatch(body(), /English revision/);
+    assert.equal(input.value, "He paused.");
+    await act(async () => buttons()[0].click());
+    await flush();
+    assert.deepEqual(requests, [["/style-detection/rewrite", "en"], ["/style-detection/check", "zh-CN"]]);
     assert.deepEqual([...new Set(languages)], ["en", "zh-CN"]);
     await act(async () => c.setLocale("en"));
     await flush();

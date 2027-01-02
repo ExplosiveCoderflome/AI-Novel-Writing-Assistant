@@ -154,6 +154,7 @@ const effectiveAntiAiRulesQuerySchema = z.object({
 });
 
 const testWriteSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   mode: z.enum(["generate", "rewrite"]),
   topic: z.string().trim().optional(),
   sourceText: z.string().optional(),
@@ -164,6 +165,7 @@ const testWriteSchema = z.object({
 });
 
 const detectionSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   content: z.string().min(1).refine(value => Boolean(value.trim()), "正文不能为空。"),
   styleProfileId: z.string().trim().optional(),
   novelId: z.string().trim().optional(),
@@ -176,6 +178,7 @@ const detectionSchema = z.object({
 });
 
 const rewriteSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   content: z.string().min(1).refine(value => Boolean(value.trim()), "正文不能为空。"),
   styleProfileId: z.string().trim().optional(),
   novelId: z.string().trim().optional(),

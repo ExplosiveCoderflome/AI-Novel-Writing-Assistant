@@ -115,14 +115,12 @@ export default function AntiAiRulesPage() {
     [rules, testingRuleIds],
   );
   const testPreviewRuleIds = useMemo(() => {
-    const ids = previewStyleProfileId
-      ? testingRuleIds
-      : [
-        ...(effective?.globalBaselineRules.map((item) => item.rule.id) ?? []),
-        ...testingRuleIds,
-      ];
+    const ids = testingRules.map(rule => rule.id);
+    if (!previewStyleProfileId) {
+      ids.unshift(...(effective?.globalBaselineRules.map(item => item.rule.id) ?? []));
+    }
     return Array.from(new Set(ids));
-  }, [effective?.globalBaselineRules, previewStyleProfileId, testingRuleIds]);
+  }, [effective?.globalBaselineRules, previewStyleProfileId, testingRules]);
 
   const refreshRules = async () => {
     await Promise.all([
@@ -194,7 +192,7 @@ export default function AntiAiRulesPage() {
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("draftFailed", { ns: "interaction" })),
   });
 
-  const reviewScope = JSON.stringify([previewStyleProfileId, testPreviewRuleIds,
+  const reviewScope = JSON.stringify([assetLanguage, previewStyleProfileId, testPreviewRuleIds,
     profilesQuery.dataUpdatedAt, rulesQuery.dataUpdatedAt, effectiveQuery.dataUpdatedAt]);
   const detectionMutation = useMutation({
     mutationFn: async () => {
@@ -202,6 +200,7 @@ export default function AntiAiRulesPage() {
       const sourceScope = reviewScope;
       const response = await detectStyleIssues({
         content: sourceContent,
+        writingLanguage: assetLanguage,
         styleProfileId: previewStyleProfileId || undefined,
         previewAntiAiRuleIds: testPreviewRuleIds,
         provider: llm.provider,
@@ -220,6 +219,7 @@ export default function AntiAiRulesPage() {
       const sourceScope = reviewScope;
       const response = await rewriteStyleIssues({
         content: sourceContent,
+        writingLanguage: assetLanguage,
         styleProfileId: previewStyleProfileId || undefined,
         previewAntiAiRuleIds: testPreviewRuleIds,
         provider: llm.provider,
@@ -236,7 +236,7 @@ export default function AntiAiRulesPage() {
     detectionMutation.reset();
     rewriteMutation.reset();
     setRewritePreview("");
-  }, [previewStyleProfileId, testPreviewRuleIds.join("|")]);
+  }, [assetLanguage, previewStyleProfileId, testPreviewRuleIds.join("|")]);
 
   const currentDetection = detectionMutation.data?.sourceContent === testInput
     && detectionMutation.data.sourceScope === reviewScope ? detectionMutation.data.data : undefined;

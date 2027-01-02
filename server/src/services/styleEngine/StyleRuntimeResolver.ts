@@ -1,6 +1,6 @@
 import type { AntiAiRule, ResolvedStyleContext, StyleBinding, StyleProfile } from "@ai-novel/shared/types/styleEngine";
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
-import { prisma } from "../../db/prisma";
+import { resolveBuiltInAssetLanguage } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { AntiAiPolicyResolver } from "./AntiAiPolicyResolver";
 import { StyleBindingService } from "./StyleBindingService";
 import { StyleCompiler } from "./StyleCompiler";
@@ -29,20 +29,25 @@ export class StyleRuntimeResolver {
   private readonly antiAiPolicyResolver = new AntiAiPolicyResolver();
 
   async resolve(input: {
+    writingLanguage?: WritingLanguage;
     styleProfileId?: string;
     novelId?: string;
     chapterId?: string;
     taskStyleProfileId?: string;
-  }): Promise<{ context: ResolvedStyleContext; antiAiRules: AntiAiRule[]; primaryProfile: StyleProfile | null }> {
+  }): Promise<{ writingLanguage: WritingLanguage; context: ResolvedStyleContext; antiAiRules: AntiAiRule[]; primaryProfile: StyleProfile | null }> {
+    const requestedLanguage = await this.antiAiPolicyResolver.resolveWritingLanguage(input);
     if (input.styleProfileId) {
       const profile = await this.profileService.getProfileById(input.styleProfileId);
       if (!profile) {
         throw new Error("写法资产不存在。");
       }
 
+      const writingLanguage = normalizeWritingLanguage(requestedLanguage
+        ?? resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId));
       const matchedBindings = [buildDirectTaskBinding(profile)];
       const antiAiPolicy = await this.antiAiPolicyResolver.resolveFromBindings({
         matchedBindings,
+        writingLanguage,
         effectiveStyleProfileId: profile.id,
       });
       const baselineRules = antiAiPolicy.globalBaselineRules.map((item) => item.rule);
@@ -84,11 +89,14 @@ export class StyleRuntimeResolver {
         },
         antiAiRules,
         primaryProfile: profile,
+        writingLanguage,
       };
     }
 
+    const writingLanguage = normalizeWritingLanguage(requestedLanguage);
     if (!input.novelId) {
       return {
+        writingLanguage,
         context: {
           matchedBindings: [],
           compiledBlocks: null,
@@ -106,11 +114,6 @@ export class StyleRuntimeResolver {
       };
     }
 
-    const novelRow = await prisma.novel.findUnique({
-      where: { id: input.novelId },
-      select: { writingLanguage: true },
-    });
-    const writingLanguage: WritingLanguage = normalizeWritingLanguage(novelRow?.writingLanguage);
     const context = await this.bindingService.resolveForGeneration({
       novelId: input.novelId,
       chapterId: input.chapterId,
@@ -125,6 +128,7 @@ export class StyleRuntimeResolver {
 
     return {
       context,
+      writingLanguage,
       antiAiRules: antiAiPolicy.effectiveRules.map((item) => item.rule),
       primaryProfile,
     };

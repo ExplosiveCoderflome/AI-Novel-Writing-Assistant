@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type {
   AntiAiEffectiveRulesResult,
@@ -172,6 +173,7 @@ export async function createStyleProfileFromBrief(payload: {
 export async function testWriteWithStyleProfile(
   id: string,
   payload: {
+    writingLanguage?: WritingLanguage;
     mode: "generate" | "rewrite";
     topic?: string;
     sourceText?: string;
@@ -249,7 +251,7 @@ export async function getEffectiveAntiAiRules(params?: {
   chapterId?: string;
   styleProfileId?: string;
   taskStyleProfileId?: string;
-  writingLanguage?: "zh-CN" | "en";
+  writingLanguage?: WritingLanguage;
 }) {
   const { data } = await apiClient.get<ApiResponse<AntiAiEffectiveRulesResult>>("/anti-ai-rules/effective", { params });
   return data;
@@ -306,6 +308,7 @@ export async function recommendStyleProfilesForNovel(
 }
 
 export async function detectStyleIssues(payload: {
+  writingLanguage?: WritingLanguage;
   content: string;
   styleProfileId?: string;
   novelId?: string;
@@ -321,6 +324,7 @@ export async function detectStyleIssues(payload: {
 }
 
 export async function rewriteStyleIssues(payload: {
+  writingLanguage?: WritingLanguage;
   content: string;
   styleProfileId?: string;
   novelId?: string;

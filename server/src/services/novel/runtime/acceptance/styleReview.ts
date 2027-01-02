@@ -42,13 +42,18 @@ export function applyAcceptanceStyleContext(
   blocks: PromptContextBlock[],
 ): PromptContextBlock[] {
   const result = blocks.filter(block => block.group !== "style_contract");
-  if (isAcceptanceStyleReviewEnabled(context)) result.push(createContextBlock({
+  if (!isAcceptanceStyleReviewEnabled(context)) return result;
+  const contract = contractFor(context);
+  const policies = contract?.meta.antiAiRulePolicies ?? [];
+  result.push(createContextBlock({
     id: "style_contract", group: "style_contract", reuseScope: "book", priority: 74,
     required: true, allowSummary: false,
-    content: [buildWriterStyleContractText(contractFor(context), getAcceptanceNarrativePov(context)),
-      ...(contractFor(context)?.meta.antiAiRulePolicies?.length ? [
+    content: [buildWriterStyleContractText(contract, getAcceptanceNarrativePov(context)),
+      ...(policies.length ? [
         "反 AI 规则目录（对应上面的规则；autoRewrite 表示是否允许自动修文）：",
-        ...contractFor(context)!.meta.antiAiRulePolicies!.map(rule => JSON.stringify(rule)),
+        ...(policies.some(rule => rule.detectPatterns?.length)
+          ? ["detectPatterns 仅为参考表达，须结合语境判断，不能仅凭命中判违规。"] : []),
+        ...policies.map(rule => JSON.stringify(rule)),
       ] : []),
     ].join("\n"),
   }));
