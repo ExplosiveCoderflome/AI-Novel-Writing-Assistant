@@ -22,6 +22,7 @@ import { verifyExactQuoteInProse } from "../reader";
 export const SECOND_DRAFT_SESSION_TRIGGER = "second_draft_session";
 export const SECOND_DRAFT_APPLY_TRIGGER = "second_draft_apply";
 const MAX_UNDOABLE_RECEIPTS = 12;
+const MAX_LINKED_STATUS_RETRIES = 2;
 
 interface StoredSessionPayload {
   kind?: string;
@@ -870,77 +871,92 @@ export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
     externalOnly?: boolean;
   },
 ): Promise<{ updatedProposalIds: string[] }> {
-  const existing = await tx.novelSnapshot.findFirst({
-    where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+  const scope = { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER };
+  const readLatest = () => tx.novelSnapshot.findFirst({
+    where: scope,
     orderBy: { createdAt: "desc" },
     select: { id: true, snapshotData: true },
   });
-  if (!existing) {
-    return { updatedProposalIds: [] };
-  }
-  const current = parseSessionPayload(existing.snapshotData);
-  if (!current || current.novelId !== input.novelId) {
+  let existing = await readLatest();
+  let current = existing && parseSessionPayload(existing.snapshotData);
+  if (!existing || !current || current.novelId !== input.novelId) {
     return { updatedProposalIds: [] };
   }
 
   const excludedSet = new Set(input.excludeProposalIds ?? []);
   const nextHash = computeProseHash(input.newContent);
   const nextExactHash = computeExactProseHash(input.newContent);
-  const updatedProposalIds: string[] = [];
-  const nextStatuses: Record<string, SecondDraftProposalStatus> = { ...current.proposalStatuses };
+  const guard = { expectedSessionId: current.sessionId, expectedPlanId: current.plan.planId };
 
-  for (const proposal of current.plan.proposals) {
-    if (proposal.chapterId !== input.chapterId) continue;
-    if (excludedSet.has(proposal.proposalId)) continue;
-    if (input.externalOnly && (!proposal.source || proposal.source === "second_draft_scan")) continue;
-    const status = current.proposalStatuses[proposal.proposalId] ?? proposal.status;
-    if (status !== "pending" && status !== "handed_off") continue;
-    const unchangedByExact = Boolean(proposal.sourceExactContentHash)
-      && proposal.sourceExactContentHash === nextExactHash;
-    const unchangedByNormalized = !proposal.sourceExactContentHash
-      && Boolean(proposal.sourceContentHash)
-      && proposal.sourceContentHash === nextHash;
-    if (unchangedByExact || unchangedByNormalized) continue;
-    nextStatuses[proposal.proposalId] = "modified_unverified";
-    updatedProposalIds.push(proposal.proposalId);
+  // Only recompute the derived status patch. Never replay the chapter write or
+  // rebase an author's explicit apply/undo decision onto a newer version.
+  for (let attempt = 0; attempt <= MAX_LINKED_STATUS_RETRIES; attempt++) {
+    const updatedProposalIds: string[] = [];
+    const nextStatuses: Record<string, SecondDraftProposalStatus> = { ...current.proposalStatuses };
+
+    for (const proposal of current.plan.proposals) {
+      if (proposal.chapterId !== input.chapterId) continue;
+      if (excludedSet.has(proposal.proposalId)) continue;
+      if (input.externalOnly && (!proposal.source || proposal.source === "second_draft_scan")) continue;
+      const status = current.proposalStatuses[proposal.proposalId] ?? proposal.status;
+      if (status !== "pending" && status !== "handed_off") continue;
+      const unchangedByExact = Boolean(proposal.sourceExactContentHash)
+        && proposal.sourceExactContentHash === nextExactHash;
+      const unchangedByNormalized = !proposal.sourceExactContentHash
+        && Boolean(proposal.sourceContentHash)
+        && proposal.sourceContentHash === nextHash;
+      if (unchangedByExact || unchangedByNormalized) continue;
+      nextStatuses[proposal.proposalId] = "modified_unverified";
+      updatedProposalIds.push(proposal.proposalId);
+    }
+
+    if (updatedProposalIds.length === 0) {
+      return { updatedProposalIds: [] };
+    }
+
+    const nextSession: SecondDraftPendingSession = {
+      ...current,
+      plan: {
+        ...current.plan,
+        proposals: current.plan.proposals.map((proposal) => ({
+          ...proposal,
+          status: nextStatuses[proposal.proposalId] ?? proposal.status,
+        })),
+      },
+      proposalStatuses: nextStatuses,
+      updatedAt: nextSessionTimestamp(current.updatedAt),
+    };
+
+    const payload: StoredSessionPayload = {
+      kind: SECOND_DRAFT_SESSION_TRIGGER,
+      session: nextSession,
+    };
+    const updated = await tx.novelSnapshot.updateMany({
+      where: { ...scope, id: existing.id, snapshotData: existing.snapshotData },
+      data: {
+        label: `second-draft-session:${nextSession.plan.planId}`,
+        snapshotData: JSON.stringify(payload),
+      },
+    });
+    if (updated.count === 1) return { updatedProposalIds };
+    if (updated.count !== 0) throwSessionStaleConflict("关联的二稿记录异常，请核对最新建议。");
+    if (attempt === MAX_LINKED_STATUS_RETRIES) break;
+
+    const latest = await readLatest();
+    const refreshed = latest && parseSessionPayload(latest.snapshotData);
+    if (!latest || latest.id !== existing.id || !refreshed || refreshed.novelId !== input.novelId
+      || refreshed.plan.novelId !== input.novelId || !guard.expectedSessionId || !guard.expectedPlanId) {
+      throwSessionStaleConflict("关联的二稿计划已失效，请核对最新建议。");
+    }
+    assertSessionMatchesGuard(refreshed, guard);
+    existing = latest;
+    current = refreshed;
   }
-
-  if (updatedProposalIds.length === 0) {
-    return { updatedProposalIds: [] };
-  }
-
-  const nextSession: SecondDraftPendingSession = {
-    ...current,
-    plan: {
-      ...current.plan,
-      proposals: current.plan.proposals.map((proposal) => ({
-        ...proposal,
-        status: nextStatuses[proposal.proposalId] ?? proposal.status,
-      })),
-    },
-    proposalStatuses: nextStatuses,
-    updatedAt: nextSessionTimestamp(current.updatedAt),
-  };
-
-  const payload: StoredSessionPayload = {
-    kind: SECOND_DRAFT_SESSION_TRIGGER,
-    session: nextSession,
-  };
-  const updated = await tx.novelSnapshot.updateMany({
-    where: {
-      id: existing.id,
-      novelId: input.novelId,
-      snapshotData: existing.snapshotData,
-    },
-    data: {
-      label: `second-draft-session:${nextSession.plan.planId}`,
-      snapshotData: JSON.stringify(payload),
-    },
+  throw new AppError("二稿建议仍在更新，本次未写入正文。请保留当前修改，核对最新建议后重试。", 409, {
+    code: "SECOND_DRAFT_LINKED_UPDATE_CONFLICT",
+  }, {
+    uiMessage: { key: "serviceErrors:secondDraftLinkedUpdateConflict" },
   });
-  if (updated.count !== 1) {
-    throwSessionStaleConflict("关联建议已更新，请刷新后重试。");
-  }
-  return { updatedProposalIds };
 }
 
 export async function markSecondDraftChapterProposalsModifiedUnverified(input: {

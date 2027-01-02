@@ -978,6 +978,7 @@ export default {
   "secondDraftUndoConcurrentConflict": "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。",
   "secondDraftUndoSnapshotConcurrentConflict": "同批二稿撤回快照发生并发更新，已中止本次撤回以防止撤回记录丢失，请刷新后重试。",
   "secondDraftSessionStaleConflict": "二稿会话或计划已在其他窗口更新，请刷新核对最新列表后再保存。",
+  "secondDraftLinkedUpdateConflict": "二稿建议仍在更新，本次未写入正文。请保留当前修改，核对最新建议后重试。",
   "historicalSnapshotBranchMismatch": "历史快照 {{revisionId}} 无法证明归属实验分支 {{branchId}}，已拒绝混用主线历史稿与实验分支。",
   "storyBranchMergeDisabled": "整条路线不能直接写入正文。请从已保存的试演中选择一段原文，再核对试写内容。",
   "storyBranchSceneSelection": "请选择有试写的路线和分叉后至少有两段正文的章节。只能替换其中一段，且试写需要与原文不同。",
