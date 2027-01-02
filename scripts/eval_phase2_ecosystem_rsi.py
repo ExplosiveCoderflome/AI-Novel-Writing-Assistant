@@ -33,7 +33,9 @@ def sha256_bundle(patch: str, checklist: str, verify_cmd: str) -> str:
 def check_line_counts() -> None:
     targets = [
         ROOT / "crates" / "ga-core" / "src" / "ecosystem" / "mod.rs",
+        ROOT / "crates" / "ga-core" / "src" / "ecosystem" / "guards.rs",
         ROOT / "crates" / "ga-daemon" / "src" / "ecosystem_rsi.rs",
+        ROOT / "crates" / "ga-daemon" / "src" / "ecosystem_sync.rs",
         ROOT / "crates" / "ga-daemon" / "src" / "ecosystem_topology.rs",
     ]
     for path in targets:

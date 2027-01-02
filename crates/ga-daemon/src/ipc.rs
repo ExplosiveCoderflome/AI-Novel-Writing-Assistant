@@ -290,6 +290,19 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 Err(err) => write_json(&mut stream, 500, json!({"error": err})),
             }
         }
+        ("POST", "/ecosystem/sync/push") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            match crate::ecosystem_sync::sync_files_to_remote_repo(&state.data_dir, &state.repo_root, &val) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 400, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/sync/observe") => {
+            match crate::ecosystem_sync::observe_remote_git_feedback(&state.data_dir, &state.repo_root) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {

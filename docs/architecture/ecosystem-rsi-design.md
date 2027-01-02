@@ -30,34 +30,29 @@
 | `xagent` | `local_owned` | Account A | `personal_ip` | `auto_worktree` | Knowledge corpus (4,799+ docs) & compiled expert services (`book_experts_mcp`) |
 | `my-agent-brain` | `local_owned` | Account A | `personal_ip` | `proposal_only` | Cross-machine behavioral heuristic memory & `SkillOpt-Sleep` replay gate |
 | `cybersecurityagent` | `local_owned` | Account A | `personal_ip` | `read_only_judge` | Independent adversarial security red-team judge (veto authority) |
-| `skillmarts` | `remote_share_owned` | Account B | `corp_isolated` | `proposal_only` | Dynamic capability registry (`reviews.json`, `withdrawn.json`) |
-| `ontologyagent` | `remote_share_owned` | Account B | `corp_isolated` | `proposal_only` | Federated schema/ontology layer (`odco`) |
-| `ca-ts` | `remote_share_owned` | Account B | `corp_isolated` | `proposal_only` | Real-world delivery workbench & held-out `verifyTraSpec` benchmark oracle |
+| `skillmarts` | `remote_share_owned` | Account B | `corp_isolated` | `direct_sync_on_clean_tree` | Dynamic capability registry (`reviews.json`, `withdrawn.json`) |
+| `ontologyagent` | `remote_share_owned` | Account B | `corp_isolated` | `direct_sync_on_clean_tree` | Federated schema/ontology layer (`odco`) |
+| `ca-ts` | `remote_share_owned` | Account B | `corp_isolated` | `direct_sync_on_clean_tree` | Real-world delivery workbench & held-out `verifyTraSpec` benchmark oracle |
 | `qa` | `remote_share_owned` | Account B | `corp_isolated` | `monotonic_proposal_only` | Independent verifier (`testagent` + `relman`); monotonic tightening only |
 
-## 4. Dual-Zone Split-Ownership Protocol (Account A vs Account B)
+## 4. Simplified Dual-Zone Protocol (Direct-Sync + Laptop Claude Code Review)
 
-Because Machine A (Account A) has read-write SMB access to Machine B's repositories on `Z:\` (Account B), naive automation risks wrong-account commits, SMB `.git` index corruption, dirty-tree overwrites, and weakened `QA` gates. Six deterministic invariants in `crates/ga-core/src/ecosystem/mod.rs` prevent this:
+Because the laptop already hosts full Git repositories reviewed natively in Claude Code under **Account B**, the primary workflow requires **zero extra scripts or watchers on the laptop**:
 
-1. **Zero-Git-On-Z**: Machine A is deterministically blocked from running mutating `git` commands (`commit`, `push`, `fetch`, `pull`, `checkout`, `switch`, `worktree`, `reset`, `merge`, `rebase`, `cherry-pick`, `tag`, `config`, `remote`, `add`, `rm`, `mv`, `stash`, `gc`, `clean`, `am`, `apply`, and destructive `branch -d/-D/-m/-M/--delete/--move`) targeting `Z:\`, `z-cache\repos\*`, or any `remote_share_owned` path — including via `-C <path>` flags. Read-only git (`status`, `rev-parse`, `log`, `diff`, `show`, `ls-files`, `branch --show-current`) remains permitted.
-2. **DropBox-Only Write Fence**: Under any `remote_share_owned` share root, Machine A may write **only** inside:
-   - `<remote_share_root>\.ga-proposals\`
-   - `<remote_share_root>\.runner\inbox\`
-   Path traversal (`..`) and direct writes to source, `registry/`, or `.git/` are rejected fail-closed.
-3. **Atomic Proposal Bundle (`.ga-proposals/<proposal_id>/`)**:
-   Machine A runs heavy RTX 4090 / sandbox experiments against an isolated copy of `<z_cache_root>\repos\<repo>`, then writes an atomic `.tmp -> rename` bundle:
-   - `manifest.json`: `proposal_id`, `repo_id`, `base_head_sha`, `created_at_utc`, `source_zone` (`account_a`), `target_zone` (`account_b`), `summary`, `file_digests` (`rel_path`, `pre_sha256`, `post_sha256`), `bundle_sha256`.
-   - `changes.patch`: clean unified git diff (no secrets, DLP-checked).
-   - `APPLY_CHECKLIST.md`: human-readable review brief (DLP-checked).
-   - `verify_cmd.txt`: single-line deterministic check to run on Machine B before acceptance.
-   - Canonical `bundle_sha256`: `SHA-256("changes.patch\n" + raw_patch + "\nAPPLY_CHECKLIST.md\n" + raw_checklist + "\nverify_cmd.txt\n" + raw_verify)`.
-4. **Laptop-Side Account B Review & Apply (`scripts/apply_ga_proposal.ps1`)**:
-   On Machine B, the owner reviews, verifies `bundle_sha256`, checks clean git status and `base_head_sha` CAS (falling back to drift detection via `git apply --check --3way` without overwriting), applies onto branch `feat/rsi-<proposal_id>` under **Account B's Git identity**, executes `verify_cmd.txt`, and writes `decision.json` (`status`: `merged` | `rejected` | `superseded_drift`, `reviewer_reason`, `merged_commit_sha`, `decided_at_utc`, `account_zone`: `account_b`). Never auto-pushes.
-5. **Heuristic Feedback Loop**:
-   Machine A collects `decision.json` via `collect_remote_decisions` (read-only 3s SMB timeout guard), appends deduplicated lineage to `.ga-data/rsi_remote_decisions.jsonl` (Zero Deletion), and feeds `rejected` / `superseded_drift` reasons directly into `SkillHone` (`decision_history.jsonl`) so future proposals learn from Account B review decisions.
-6. **QA Monotonic Tightening & Privacy Firewall**:
-   - `qa` patches are scanned by `check_monotonic_qa_patch` and blocked if they delete files or remove net `#[test]` / `def test_` / `assert` / `check_` checks.
-   - `egress_dlp_check` runs on every proposal checklist and summary; raw client/entity identifiers from `corp_isolated` repos must never enter `personal_ip` repos.
+1. **Zero-Git-On-Z**: Machine A never executes mutating `git` commands (`commit`, `push`, `fetch`, `pull`, `checkout`, `reset`, `branch -d/-D/-m`, etc.) against `Z:\`, `z-cache\repos\*`, or any `remote_share_owned` path — including via `-C <path>` flags. Read-only `git status/rev-parse/diff` remains permitted.
+2. **SafeDirectSync + Clean-File WIP Protection (`POST /ecosystem/sync/push`)**:
+   - Machine A validates verified files via `check_safe_direct_sync_path` (blocks `..`, `.git/`, `.env*`, `*.key`, `*.pem`, `control.token`, `vault_map*`, `eval/`, and bare share roots), runs `egress_dlp_check`, and checks `check_monotonic_qa_patch` for `qa`.
+   - Before writing any file, Machine A runs read-only `git -C <target_root> status --porcelain -- <rel_path>`. If any target file has uncommitted edits on the laptop, the entire sync aborts fail-closed (`dirty_wip_protected`).
+   - Verified files are written atomically (`.ga_tmp -> rename`) straight to `Z:\<repo>\<rel_path>` and recorded in `.ga-data/rsi_sync_ledger.jsonl` (`sync_id`, `base_head_sha`, `pre_sha256`, `synced_sha256`).
+3. **Native Laptop Review (Zero New Tools)**:
+   On the laptop, open the repo in Claude Code, review `git diff`, and either commit as-is, tweak & commit under Account B, or revert (`git checkout -- .`).
+4. **Automatic Git-Diff Heuristic Feedback (`POST /ecosystem/sync/observe` & 4h `ecosystem-rsi-sync`)**:
+   After `sync_z_cache.ps1` refreshes `z-cache\repos\*`, Machine A automatically compares each pending `SyncLedgerEntry` against the mirror's read-only git history and classifies it:
+   - **`accepted_exact`**: committed verbatim under Account B.
+   - **`accepted_with_human_edits`**: user tweaked files before committing -> captures DLP-checked `git diff` excerpt and automatically emits a `HeuristicCard` into `rsi_heuristics.jsonl`.
+   - **`rejected_reverted`**: user discarded/reverted changes -> automatically records `REMOTE_REVERTED` into `SkillHone` (`decision_history.jsonl`).
+5. **Legacy Optional Drop-Box Scripts (Archived, Zero Deletion)**:
+   The earlier `.ga-proposals/` drop-box protocol (`ecosystem_topology::stage_remote_proposal`, `scripts/apply_ga_proposal.ps1`, `scripts/machine_b_proposal_watcher.ps1`) remains preserved read-only for optional formal proposal staging when direct sync is undesirable.
 
 ## 5. Four-Phase Rollout Roadmap
 

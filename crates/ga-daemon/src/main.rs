@@ -20,6 +20,7 @@ mod decision_boundary;
 mod decision_feedback;
 mod ecosystem_handoffs;
 mod ecosystem_rsi;
+mod ecosystem_sync;
 mod ecosystem_topology;
 mod gpu_governor;
 mod ipc;
