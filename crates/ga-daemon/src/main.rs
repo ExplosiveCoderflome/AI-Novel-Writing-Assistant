@@ -10,6 +10,7 @@ mod brain_bridge;
 mod cage;
 mod capability_bus;
 mod capability_catalog;
+mod capability_lifecycle;
 mod capability_router;
 mod cognitive_bridge;
 mod context_manager;
