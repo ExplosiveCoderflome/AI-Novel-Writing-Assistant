@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clueReferenceSchema } from "./laterClues.js";
 import type { UiMessage } from "../api.js";
 import type { SecondDraftUndoReceiptSummary } from "./secondDraftEdit.js";
 
@@ -50,7 +51,10 @@ export const auditionCommandSchema = z.discriminatedUnion("action", [
     outputLimit,
   }).strict(),
   z.object({ action: z.literal("resolve"), ...revision }).strict(),
-  z.object({ action: z.literal("challenge"), ...revision, guidance: z.string().trim().max(1600), avoid: z.string().trim().max(2400) }).strict(),
+  z.object({
+    action: z.literal("challenge"), ...revision, guidance: z.string().trim().max(1600), avoid: z.string().trim().max(2400),
+    clue: clueReferenceSchema.optional(),
+  }).strict(),
   z.object({
     action: z.literal("solve"), ...revision, confirmed: z.literal(true), target: auditionTargetSchema, outputLimit,
   }).strict(),
@@ -96,6 +100,7 @@ export interface AuditionEntry {
   revisit?: boolean;
   resolved?: boolean;
   challengeOf?: string;
+  lastClueCheck?: { chapterId: string; order: number; part: number; found: boolean };
   id: string;
   version: string;
   createdAt: string;
@@ -116,6 +121,7 @@ export interface AuditionPassage {
 }
 
 export interface AuditionView extends AuditionEntry {
+  clueChapterOrder?: number;
   guidance?: string;
   avoid?: string;
   draft?: { text: string; receipt: AuditionReceipt };

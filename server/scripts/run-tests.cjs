@@ -84,6 +84,7 @@ const integrationTests = new Set([
   "modelAuditionSqlite.test.js",
   "modelAuditionInsightsSqlite.test.js",
   "modelRecommendationsSqlite.test.js",
+  "laterCluesSqlite.test.js",
   "antiAiRules793Sqlite.test.js",
   "secondDraftD7Sqlite.test.js",
   "secondDraftBatch4Sqlite.test.js",

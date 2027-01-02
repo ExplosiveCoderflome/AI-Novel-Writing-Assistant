@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { SceneAdoption } from "./SceneAdoption";
+import type { ClueChapter } from "./LaterClues";
 import { OpenProblems, SceneChallenges } from "./SceneChallenges";
 import { AuditionInsightsPanel } from "./AuditionInsightsPanel";
 import { AuditionRecord, NewBrief } from "./AuditionRecord";
@@ -19,6 +20,7 @@ interface Props {
   novelId: string;
   onApplied?: () => Promise<void> | void;
   chapter?: { id: string; order: number };
+  clueChapters?: readonly ClueChapter[];
   question: string;
   session: StoryBranchSession | null;
   preferredBranchId: string | null;
@@ -114,8 +116,10 @@ export function SceneAudition(props: Props) {
   const [current, setCurrent] = useState("");
   const [forgetting, setForgetting] = useState(false);
   const key = ["model-auditions", novelId];
+  const chapters = props.clueChapters ?? [];
+  const latest = chapters[chapters.length - 1];
   const entries = useQuery({
-    queryKey: key, queryFn: () => listModelAuditions(novelId), enabled: open,
+    queryKey: key, queryFn: () => listModelAuditions(novelId), enabled: open || (latest?.order ?? 0) > 2,
   });
   const trial = useQuery({
     queryKey: [...key, current],
@@ -178,11 +182,25 @@ export function SceneAudition(props: Props) {
     undo.reset();
   }
   const hasAttempts = entries.data?.some((row) => row.challengeOf === current);
+  const eligible = latest ? entries.data?.filter((row) => row.revisit && !row.challengeOf && !row.resolved
+    && row.state !== "blind" && row.state !== "running" && latest.order > row.chapterOrder + 1) : [];
+  const unchecked = eligible?.find((row) => row.lastClueCheck?.chapterId !== latest?.id || row.lastClueCheck?.order !== latest?.order);
+  const problem = unchecked ?? eligible?.find((row) => row.lastClueCheck?.found);
   return (
     <section className="space-y-3 text-sm leading-6">
       <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
         {t(open ? "readerStudio.audition.collapse" : "readerStudio.audition.title")}
       </Button>
+      {!open && latest && problem && !running && view?.state !== "blind" && (
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          <span>{t(unchecked ? "readerStudio.audition.clues.notice" : "readerStudio.audition.clues.found",
+            { later: latest.order, earlier: problem.chapterOrder })}</span>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+            openEntry(problem.id);
+            setOpen(true);
+          }}>{t("readerStudio.audition.clues.review")}</Button>
+        </div>
+      )}
       {open && (
         <div className="space-y-3">
           <p className="text-muted-foreground">{t("readerStudio.audition.summary")}</p>
@@ -231,7 +249,8 @@ export function SceneAudition(props: Props) {
           ) : (
             <div key={view.id} className="space-y-3">
               <FrozenTask view={view} />
-              <SceneChallenges view={view} entries={entries.data ?? []} busy={busy}
+              <SceneChallenges view={view} entries={entries.data ?? []} busy={busy} novelId={novelId}
+                chapters={chapters.filter((ch) => ch.order > view.chapterOrder + 1 && ch.id !== view.source.chapterId)}
                 open={openEntry} submit={action.mutate} />
               {view.state === "saved" && <AuditionSetup novelId={novelId} view={view} busy={busy} start={action.mutate} />}
               {view.candidates && <BlindScenes view={view} busy={busy}

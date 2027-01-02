@@ -37,7 +37,7 @@ class TrialStop extends Error {
 export async function boundedCall<T>(
   input: Omit<TrialInput, "task"> & {
     task: Pick<SealedTask, "novelId" | "language">;
-    stage?: "model_audition_plan";
+    stage?: "model_audition_plan" | "model_audition_clues";
   },
   invoke: (options: PromptExecutionOptions) => Promise<PromptRunResult<T>>,
 ): Promise<{ receipt: AuditionReceipt; output?: T }> {

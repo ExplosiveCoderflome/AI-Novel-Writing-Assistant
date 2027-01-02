@@ -1,6 +1,10 @@
 export default {
   "antiAiRuleKeyTaken": "That rule key is already in use. Choose a different key.",
   "antiAiRuleNotFound": "This rule no longer exists. Refresh the list and try again.",
+  "auditionClueStale": "The problem, passage or model settings changed. Return to the original problem and review the later chapter again.",
+  "auditionClueQuote": "A quotation could not be uniquely located in the selected passage. No suggestions were saved. Review the text or try another passage.",
+  "auditionClueBusy": "A check is already in progress for this scene. Check back shortly.",
+  "auditionClueFailed": "The check did not finish. Review the planning model settings. Requests already sent may incur charges.",
   "auditionAdviceInvalid": "The suggestion lacked supporting evidence and was not saved. Review the comparisons before trying again.",
   "auditionAdviceStale": "The available models or the evidence changed. Refresh the summary and review it again.",
   "auditionAdviceBusy": "Recommendations are being prepared for this book. Refresh the summary shortly.",

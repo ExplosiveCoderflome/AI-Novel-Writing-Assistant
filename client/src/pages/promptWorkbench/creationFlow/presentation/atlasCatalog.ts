@@ -236,6 +236,7 @@ const promptKeys:Record<string,string>={
   "novel.compact_book.structure": "flowPlanACompactNovelStructure",
   "novel.branching.explore_routes": "flowExploreMultiRouteStoryBranches",
   "novel.branching.audition_scene": "flowAuditionScene",
+  "novel.branching.later_clues": "flowLaterClues",
   "novel.branching.model_recommendation": "flowModelRecommendation",
   "novel.character.initial_schedule": "flowPlanCharacterIntroductions",
   "novel.characterDynamics.volumeProjection": "flowExploreRelationshipsWithinAVolume",

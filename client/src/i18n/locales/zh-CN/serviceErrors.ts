@@ -1,6 +1,10 @@
 export default {
   "antiAiRuleKeyTaken": "规则标识已存在，请换一个标识。",
   "antiAiRuleNotFound": "找不到这条规则，请刷新列表后重试。",
+  "auditionClueStale": "这道题、后文或模型设置已变动。请回到原来的难题，重新核对后文。",
+  "auditionClueQuote": "无法在所选后文中唯一定位引文，未保存这次建议。请核对原文或换一段再试。",
+  "auditionClueBusy": "正在核对这道题的后文，请稍后再查看。",
+  "auditionClueFailed": "本次核对未完成，请检查规划模型设置。已发出的请求可能产生费用。",
   "auditionAdviceInvalid": "模型建议缺少有效依据，未保存。请核对试写小结后再试。",
   "auditionAdviceStale": "可用模型或试写证据有变化，请刷新小结，重新核对。",
   "auditionAdviceBusy": "本书的建议正在生成，请稍后刷新试写小结。",

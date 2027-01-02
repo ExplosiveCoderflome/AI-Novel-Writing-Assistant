@@ -1,5 +1,6 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { AuditionCommand, AuditionEntry, AuditionInsights, AuditionPassage, AuditionView, RequestRecommendation } from "@ai-novel/shared/types/novel/modelAudition";
+import type { CluePreview, ClueScope, ScanClue } from "@ai-novel/shared/types/novel/laterClues";
 import { apiClient } from "../client";
 
 function url(novelId: string) {
@@ -30,6 +31,22 @@ export async function recommendWritingModels(novelId: string, request: RequestRe
 
 export async function getModelAudition(novelId: string, id: string) {
   const { data } = await apiClient.get<ApiResponse<AuditionView>>(`${url(novelId)}/${encodeURIComponent(id)}`);
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function previewLaterClues(novelId: string, id: string, scope: ClueScope) {
+  const { data } = await apiClient.get<ApiResponse<CluePreview>>(
+    `${url(novelId)}/${encodeURIComponent(id)}/clues`, { params: scope, errorPresentation: "inline" },
+  );
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function scanLaterClues(novelId: string, id: string, request: ScanClue) {
+  const { data } = await apiClient.post<ApiResponse<CluePreview>>(
+    `${url(novelId)}/${encodeURIComponent(id)}/clues`, request, { timeout: 105_000, errorPresentation: "inline" },
+  );
   if (!data.success || !data.data) throw new Error(data.error);
   return data.data;
 }

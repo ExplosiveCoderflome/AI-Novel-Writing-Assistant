@@ -400,6 +400,13 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.branching.later_clues") {
+    return {
+      earlier: { order: 7, excerpt: "他将饭碗倒扣在桌上。", question: "怎样写出他不肯回家的原因？" },
+      later: { order: 60, passage: "妹妹依旧每日为失踪的父亲留一副碗筷。" },
+    };
+  }
+
   if (prompt.id === "novel.branching.model_recommendation") {
     return {
       pairs: [{

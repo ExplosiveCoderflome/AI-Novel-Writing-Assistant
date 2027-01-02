@@ -19,6 +19,7 @@ interface StoryBranchingSectionProps {
   novelId: string;
   chapters: readonly WorkspaceChapter[];
   preview?: boolean;
+  clueThrough?: number | "latest";
   initialPrefill?: {
     forkAfterChapterOrder: number;
     authorQuestion: string;
@@ -33,6 +34,7 @@ export function StoryBranchingSection({
   novelId,
   chapters,
   preview = false,
+  clueThrough = "latest",
   initialPrefill = null,
   onApplied,
   onOpenProductionFlow,
@@ -240,6 +242,7 @@ export function StoryBranchingSection({
           novelId={novelId}
           onApplied={onApplied}
           chapter={readableChapters.find((ch) => ch.order === forkOrder)}
+          clueChapters={readableChapters.filter((ch) => clueThrough === "latest" || ch.order <= clueThrough)}
           question={question.trim()}
           session={session?.novelId === novelId && session.forkAfterChapterOrder === forkOrder
             && session.authorQuestion.trim() === question.trim() ? session : null}

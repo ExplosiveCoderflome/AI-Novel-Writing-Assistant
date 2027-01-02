@@ -2,10 +2,12 @@ import { randomInt } from "node:crypto";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { AuditionCommand, AuditionStart, AuditionView, ChallengeStart } from "@ai-novel/shared/types/novel/modelAudition";
 import { AppError } from "../../../middleware/errorHandler";
+import { checkClueSource, selectedClueSource } from "./laterClues";
 import { adoptScene, withAdoption } from "./adoption";
 import { capture, conflict, loadTrial, repeat, saveChallenge } from "./store";
 import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
+export { previewClues, scanClues } from "./laterClues";
 export { getPassage } from "./adoption";
 export { listTrials } from "./store";
 export { getAuditionInsights, recommendWritingModels } from "./recommendations";
@@ -37,6 +39,7 @@ async function start(novelId: string, store: Store, command: AuditionStart | Cha
   const { data } = store;
   const { view } = data;
   if (view.state !== "saved" || !command.confirmed || !!view.challengeOf !== (command.action === "solve")) conflict();
+  if (data.clueSource) await checkClueSource(novelId, data.clueSource);
   if (command.action === "start" && sameModel(...command.targets)) {
     throw new AppError("Two distinct models required", 400, undefined, {
       uiMessage: { key: "serviceErrors:auditionSameTarget" },
@@ -140,7 +143,8 @@ async function executeCommand(
       return null;
     case "challenge":
       if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
-      return saveChallenge(novelId, data, command.guidance, command.avoid);
+      return saveChallenge(novelId, data, command.guidance, command.avoid,
+        command.clue && await selectedClueSource(novelId, data, command.clue));
     case "resolve":
       if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
       view.resolved = true;
@@ -172,7 +176,10 @@ async function executeCommand(
       return repeat(novelId, data, command.question);
     case "retry":
       if (view.state === "blind" || view.state === "saved") conflict();
-      if (view.challengeOf) return saveChallenge(novelId, data, view.guidance ?? "", view.avoid ?? "");
+      if (view.challengeOf) {
+        if (data.clueSource) await checkClueSource(novelId, data.clueSource);
+        return saveChallenge(novelId, data, view.guidance ?? "", view.avoid ?? "", data.clueSource);
+      }
       return repeat(novelId, data);
     case "solve":
     case "start":
