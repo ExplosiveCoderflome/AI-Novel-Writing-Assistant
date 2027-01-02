@@ -28,6 +28,8 @@
 
 用于放仍有执行价值的模块计划、工作拆解和产品推进方案。
 
+- [会进化的小说：v2.0 战略与 P0 验证方案](./plans/evolving-novel-v2-vision.md)
+- [Biz Novel Studio v1.0 开发计划](./plans/v1.0-development-plan.md)
 - [小说助手 CLI、MCP 与可视化工作台待办](./plans/novel-cli-and-agent-todo.md)
 - [Assistant UI Plan](./plans/assistant-ui-plan.md)
 - [Chapter Editor V2 Plan](./plans/chapter-editor-v2-plan.md)
