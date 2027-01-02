@@ -361,6 +361,7 @@ export function ReaderAndRevisionStudioView({
               chapters={book.chapters}
               preview={preview}
               initialPrefill={branchingPrefill}
+              clueThrough={asOfChapter}
               onOpenProductionFlow={onOpenProductionFlow}
               onOpenPreferences={() => selectTab("preferences")}
             />

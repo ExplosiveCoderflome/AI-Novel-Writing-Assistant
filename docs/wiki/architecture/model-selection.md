@@ -13,6 +13,7 @@
 - 顶部栏取消独立的全局模型下拉（`LLMSelector`），改为实时模型状态胶囊入口（`NavbarModelSettingsTrigger`），点击或按 `Ctrl+,` / `⌘,` 即可在不离开当前创作页的情况下打开统一系统设置弹窗（`SystemSettingsDialog`）。
 - 常规前端 POST 请求不再由 `writingModelHeaders` 自动读取 `useLLMStore` 并注入 `X-Writing-Model`；仅当界面提供了明确的单次临时覆盖选择器（当前仅限提示词运行栏 `PromptRunBar`、任务抽屉重试覆盖 `TaskDrawer` 与拆书创建弹窗 `BookAnalysisCreateDialog`）且用户显式指定覆盖模型时，才发送 `X-Writing-Model`。
 - 「试读与精修」的试读、推演、二稿、重写、偏好提炼等常规请求不从 `useLLMStore` 复制厂商或模型。作者确认的[双模型试写](../debugging/writing-eval-harness.md#作者在书内发起的模型盲选789)显式指定两位写手和可选试读模型。难题另写只指定一位写手，确认后最多发起一次请求。每个请求在独立调用范围内限制次数、输出额度与目标，禁止自动回退，不能修改任务路由。普通任务继续使用原有用量与调用历史设置。
+- 后文线索核对使用当前规划模型。作者先核对材料和发送上限，再单独确认。选用建议只填入另写要求，写手和调用额度由作者重新确认。
 - 试写小结的组合推荐使用当前规划任务路由分析匿名证据。续写、对白、冲突、悬念和情感是试写标签，不新增全站路由。建议仅填入作者主动选择的同任务试写，模型分配仍由系统设置管理。
 - 服务端 `WritingModelScope.writingTargetOrDefault` 在既无 `X-Writing-Model` 又无显式 `provider`/`model` 入参时返回 `{ provider: undefined, model: undefined }`，不再默认补写 `"deepseek"`，确保全部 Prompt 驱动的业务服务直接交由 `ModelRouteConfig` 按任务类型解析。
 - 常规创作页统一展示只读的 `<ActiveRouteModelPill />` 状态条，清晰显示当前任务生效模型并支持一键直达设置弹窗中对应的任务分组，避免多处可编辑下拉互相打架。

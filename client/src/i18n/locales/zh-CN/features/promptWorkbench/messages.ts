@@ -570,6 +570,7 @@ export default {
   "flowAssessDirectorIssues": "评估导演遇到的问题",
   "flowAssessAStateProposal": "判断状态提案",
   "flowExploreMultiRouteStoryBranches": "推演多路线剧情分支",
+  "flowLaterClues": "从后文寻找线索",
   "flowModelRecommendation": "按盲选记录推荐写作模型",
   "flowAuditionScene": "匿名试写同一场戏",
   "flowSimulateCharacterAgencyDraft": "推演角色自主行动草案",

@@ -259,6 +259,7 @@ test("v1 studio product prompt assets render safely for workbench preview and de
     "novel.branching.explore_routes",
     "novel.branching.audition_scene",
     "novel.branching.model_recommendation",
+    "novel.branching.later_clues",
     "novel.agency.character_turn",
     "novel.review.focused_plan",
     "novel.review.focused_chapter_evidence",

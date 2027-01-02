@@ -505,6 +505,10 @@ export const novelExamples: Record<string, unknown> = {
     recentReaderFeedbackSummary: "〈近期独立读者反馈摘要〉",
     plannedChapters: [{ order: 1, title: "〈章节名〉", summary: "〈章节预期摘要〉" }],
   },
+  "novel.branching.later_clues@v1": {
+    earlier: { order: 7, excerpt: "他将饭碗倒扣在桌上。", question: "怎样写出他不肯回家的原因？" },
+    later: { order: 60, passage: "妹妹依旧每日为失踪的父亲留一副碗筷。" },
+  },
   "novel.branching.model_recommendation@v1": {
     pairs: [{
       task: "dialogue", pair: "P1", outputLimit: 1024, distinct: 5, ties: 1, neither: 0, mixed: 0,

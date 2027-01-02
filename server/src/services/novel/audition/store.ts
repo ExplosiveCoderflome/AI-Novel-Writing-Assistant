@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { LaterClue } from "@ai-novel/shared/types/novel/laterClues";
 import type { Prisma } from "@prisma/client";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { AuditionEntry, AuditionReceipt, AuditionSource, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
@@ -9,7 +10,12 @@ import { computeExactProseHash, computeProseHash } from "../context";
 export const triggerType = "model_audition";
 type Answers = Omit<NonNullable<AuditionView["outcome"]>, "reason" | "vote">;
 
+export interface ClueSource { chapterId: string; order: number; hash: string }
+
 export interface RecordData {
+  clueSource?: ClueSource;
+  clueLease?: { id: string; expiresAt: number };
+  checks?: Array<{ revision: string; clues: LaterClue[]; chapterId: string; order: number; part: number }>;
   view: AuditionView;
   forkHash: string;
   startedAt?: number;
@@ -27,11 +33,18 @@ export function conflict(): never {
 
 function entry(view: AuditionEntry): AuditionEntry {
   const { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf } = view;
-  return { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf };
+  return { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf,
+    lastClueCheck: revisit && state !== "running" && state !== "blind" ? view.lastClueCheck : undefined,
+  };
 }
 
 function encode(data: RecordData) {
-  return { label: JSON.stringify(entry(data.view)), snapshotData: JSON.stringify(data) };
+  const last = data.checks?.[0];
+  // History can point back to a reviewed page without exposing its prose, quotes or interpretation.
+  const lastClueCheck = last && {
+    chapterId: last.chapterId, order: last.order, part: last.part, found: last.clues.length > 0,
+  };
+  return { label: JSON.stringify(entry({ ...data.view, lastClueCheck })), snapshotData: JSON.stringify(data) };
 }
 
 export async function listTrials(novelId: string) {
@@ -75,14 +88,14 @@ export async function capture(novelId: string, source: AuditionSource) {
 }
 
 /** Keep an independent, reviewable brief. Notes and discarded drafts never follow a link implicitly. */
-export function saveChallenge(novelId: string, data: RecordData, guidance: string, avoid: string) {
+export function saveChallenge(novelId: string, data: RecordData, guidance: string, avoid: string, clueSource?: ClueSource) {
   const { source, language, excerpt, clipped, challengeOf, id } = data.view;
   const { chapterId, chapterOrder, question, task } = source;
   return insert(novelId, {
-    forkHash: data.forkHash,
+    forkHash: data.forkHash, clueSource,
     view: {
       ...initial({ chapterId, chapterOrder, question, task, note: "" }),
-      language, excerpt, clipped, challengeOf: challengeOf ?? id, guidance, avoid,
+      language, excerpt, clipped, challengeOf: challengeOf ?? id, guidance, avoid, clueChapterOrder: clueSource?.order,
     },
   });
 }
@@ -114,6 +127,26 @@ export async function loadTrial(novelId: string, id: string) {
       const result = await db.novelSnapshot.updateMany({ where: { ...where, snapshotData: original }, data: encoded });
       if (result.count !== 1) conflict();
       original = encoded.snapshotData;
+    },
+    // Private checks leave the author's trial version intact. A concurrent edit still wins the row comparison.
+    async saveChecks() {
+      const { label, snapshotData } = encode(data);
+      const saved = await prisma.novelSnapshot.updateMany({
+        where: { ...where, snapshotData: original }, data: { snapshotData, label },
+      });
+      if (saved.count !== 1) conflict();
+      original = snapshotData;
+    },
+    async releaseCheck(owner: string) {
+      const latest = await prisma.novelSnapshot.findFirst({ where, select: { snapshotData: true } });
+      if (!latest) return;
+      const record = JSON.parse(latest.snapshotData) as RecordData;
+      if (record.clueLease?.id !== owner) return;
+      delete record.clueLease;
+      // Do not overwrite a concurrent edit, replacement lease or deletion. A lost race expires on its own.
+      await prisma.novelSnapshot.updateMany({
+        where: { ...where, snapshotData: latest.snapshotData }, data: { snapshotData: JSON.stringify(record) },
+      });
     },
     async forget() {
       const result = await prisma.novelSnapshot.deleteMany({ where: { ...where, snapshotData: original } });
