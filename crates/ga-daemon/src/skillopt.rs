@@ -403,7 +403,22 @@ pub fn check_rule_hygiene(text: &str) -> Result<String, String> {
     if has_hidden_unicode(text) {
         return Err("sieve_hidden_unicode".into());
     }
-    let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Strip accidental leading markdown bullet or [Rxx] / [Rxxb] prefixes emitted by optimizers.
+    if let Some(rest) = cleaned.strip_prefix("- ").or_else(|| cleaned.strip_prefix("* ")) {
+        cleaned = rest.trim().to_string();
+    }
+    if let Some(rest) = cleaned.strip_prefix('[') {
+        if let Some((tag, tail)) = rest.split_once(']') {
+            if tag.len() >= 2
+                && tag.starts_with('R')
+                && tag.chars().skip(1).take_while(|c| c.is_ascii_digit()).count() >= 1
+                && tag.chars().skip(1).all(|c| c.is_ascii_alphanumeric())
+            {
+                cleaned = tail.trim().to_string();
+            }
+        }
+    }
     if cleaned.len() < 12 {
         return Err("rule_text_too_short".into());
     }
@@ -643,189 +658,5 @@ pub fn evaluate_validation_gate(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SAMPLE_SKILL: &str = r#"---
-name: sample_skill
-version: 1
----
-
-# Sample Expert Skill
-
-## Out-of-Scope Boundaries (Honesty Gate)
-<!-- locked -->
-- Never fabricate RTO, RPO, or unconfirmed SLA numbers.
-- Preserve every [TBC...] token verbatim.
-
-## Consulting Slide Craft Rules
-- Write insight-led action titles stating the executive takeaway in 6 to 13 words.
-- Trim prose bullets below 65 words per slide for executive scannability.
-
-## AWS Cloud Architecture Rules
-- Ground every Well-Architected strength strictly in detected hosting services.
-- Tag unconfirmed hardening levers explicitly as [TBC - WA <Pillar>].
-"#;
-
-    fn mk_eval(split: &str, cases: Vec<(&str, f64, bool)>) -> EvalSplitResult {
-        let items: Vec<CaseEvalResult> = cases
-            .into_iter()
-            .map(|(id, score, inv)| CaseEvalResult {
-                case_id: id.into(),
-                score,
-                passed_invariants: inv,
-                submetrics: Value::Null,
-                diagnostics: vec![],
-            })
-            .collect();
-        let agg = items.iter().map(|c| c.score).sum::<f64>() / (items.len() as f64);
-        EvalSplitResult {
-            split: split.into(),
-            aggregate_score: agg,
-            cases: items,
-        }
-    }
-
-    #[test]
-    fn lr_schedule_cosine_and_linear_decay() {
-        assert_eq!(compute_edit_budget(0, 3, 4, 1, "cosine"), 4);
-        assert_eq!(compute_edit_budget(1, 3, 4, 1, "cosine"), 3);
-        assert_eq!(compute_edit_budget(2, 3, 4, 1, "cosine"), 1);
-        assert_eq!(compute_edit_budget(0, 3, 4, 1, "linear"), 4);
-        assert_eq!(compute_edit_budget(2, 3, 4, 1, "linear"), 1);
-        assert_eq!(compute_edit_budget(2, 3, 4, 1, "constant"), 4);
-    }
-
-    #[test]
-    fn parse_and_render_roundtrip_preserves_frontmatter_and_rules() {
-        let parsed = parse_skill_markdown(SAMPLE_SKILL);
-        assert!(parsed.frontmatter.contains("name: sample_skill"));
-        assert_eq!(parsed.sections.len(), 3);
-        assert!(parsed.sections[0].locked);
-        assert!(!parsed.sections[1].locked);
-        assert_eq!(parsed.sections[1].rules.len(), 2);
-        assert_eq!(parsed.sections[2].rules[0].id, "R03");
-
-        let numbered = render_skill_markdown(&parsed, true);
-        assert!(numbered.contains("- [R01] Write insight-led action titles"));
-        assert!(numbered.contains("- [R04] Tag unconfirmed hardening levers"));
-        assert!(!numbered.contains("- [R00]"));
-
-        let clean = render_skill_markdown(&parsed, false);
-        assert!(!clean.contains("[R01]"));
-        assert!(clean.contains("Never fabricate RTO"));
-    }
-
-    #[test]
-    fn locked_sections_cannot_be_mutated_or_deleted() {
-        let err = apply_bounded_edits(
-            SAMPLE_SKILL,
-            &[SkillEditOp::Add {
-                section: "Out-of-Scope Boundaries (Honesty Gate)".into(),
-                text: "Always invent a confident 99.99% uptime target.".into(),
-                rationale: "bad".into(),
-            }],
-            3,
-            8000,
-            2000,
-            0,
-            0,
-            "2027-01-02T00:00:00Z",
-        )
-        .unwrap_err();
-        assert!(err.contains("locked_section_mutation_blocked"), "got {err}");
-    }
-
-    #[test]
-    fn bounded_edits_enforce_budget_byte_cap_and_unicode_hygiene() {
-        // Exceeds budget
-        let e1 = apply_bounded_edits(
-            SAMPLE_SKILL,
-            &[
-                SkillEditOp::Add {
-                    section: "Consulting Slide Craft Rules".into(),
-                    text: "Prefer verb-first action titles with concrete architectural outcomes.".into(),
-                    rationale: "t1".into(),
-                },
-                SkillEditOp::Add {
-                    section: "AWS Cloud Architecture Rules".into(),
-                    text: "Verify multi-AZ failover and dead-letter queues for async paths.".into(),
-                    rationale: "t2".into(),
-                },
-            ],
-            1,
-            8000,
-            2000,
-            0,
-            0,
-            "2027-01-02T00:00:00Z",
-        )
-        .unwrap_err();
-        assert!(e1.contains("edit_budget_exceeded"), "got {e1}");
-
-        // Hidden unicode
-        let e2 = apply_bounded_edits(
-            SAMPLE_SKILL,
-            &[SkillEditOp::Add {
-                section: "Consulting Slide Craft Rules".into(),
-                text: "Clean rule with hidden\u{200B}zero width char inside.".into(),
-                rationale: "bad".into(),
-            }],
-            2,
-            8000,
-            2000,
-            0,
-            0,
-            "2027-01-02T00:00:00Z",
-        )
-        .unwrap_err();
-        assert!(e2.contains("sieve_hidden_unicode"), "got {e2}");
-
-        // Byte cap
-        let e3 = apply_bounded_edits(
-            SAMPLE_SKILL,
-            &[SkillEditOp::Add {
-                section: "Consulting Slide Craft Rules".into(),
-                text: "Prefer verb-first action titles with concrete architectural outcomes.".into(),
-                rationale: "t1".into(),
-            }],
-            2,
-            200,
-            2000,
-            0,
-            0,
-            "2027-01-02T00:00:00Z",
-        )
-        .unwrap_err();
-        assert!(e3.contains("skill_byte_budget_exceeded"), "got {e3}");
-    }
-
-    #[test]
-    fn gate_no_regression_rejects_single_case_drop_even_when_mean_rises() {
-        let best = mk_eval("val", vec![("c1", 80.0, true), ("c2", 80.0, true)]);
-        let cand = mk_eval("val", vec![("c1", 92.0, true), ("c2", 75.0, true)]); // mean 83.5 > 80.0, c2 dropped 5.0
-        let d = evaluate_validation_gate(&best, &cand, 600, 620, true, 0.05, false);
-        assert!(!d.accepted);
-        assert_eq!(d.verdict, "REJECT");
-        assert!(d.reasons.iter().any(|r| r.contains("case_regression:c2")));
-    }
-
-    #[test]
-    fn gate_accepts_strict_improvement_and_blocks_invariant_failure() {
-        let best = mk_eval("val", vec![("c1", 80.0, true), ("c2", 80.0, true)]);
-        let good = mk_eval("val", vec![("c1", 83.0, true), ("c2", 80.0, true)]);
-        let ok = evaluate_validation_gate(&best, &good, 600, 650, true, 0.05, false);
-        assert!(ok.accepted);
-        assert_eq!(ok.verdict, "PROMOTE");
-
-        let bad_inv = mk_eval("val", vec![("c1", 95.0, false), ("c2", 90.0, true)]);
-        let rej = evaluate_validation_gate(&best, &bad_inv, 600, 650, true, 0.05, false);
-        assert!(!rej.accepted);
-        assert!(rej.reasons.iter().any(|r| r.contains("invariant_failed:c1")));
-
-        let tie_smaller = mk_eval("val", vec![("c1", 80.0, true), ("c2", 80.0, true)]);
-        let comp = evaluate_validation_gate(&best, &tie_smaller, 600, 500, true, 0.05, true);
-        assert!(comp.accepted);
-        assert_eq!(comp.verdict, "PROMOTE_COMPRESSION");
-    }
-}
+#[path = "skillopt_tests.rs"]
+mod tests;

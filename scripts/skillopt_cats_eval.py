@@ -519,11 +519,11 @@ def cmd_seed(args: argparse.Namespace) -> int:
         "## Consulting Slide Craft Rules",
     ]
     for dr in (c_pack.get("decision_rules") or [])[:4]:
-        lines.append(f"- {_clip(dr.get('title', ''), 55)}: {_clip(dr.get('action', ''), 160)}")
+        lines.append(f"- {_clip(dr.get('title', ''), 90)}: {_clip(dr.get('action', ''), 260)}")
     lines.append("")
     lines.append("## AWS Cloud Architecture & FinOps Rules")
     for dr in (a_pack.get("decision_rules") or [])[:5]:
-        lines.append(f"- {_clip(dr.get('title', ''), 55)}: {_clip(dr.get('action', ''), 160)}")
+        lines.append(f"- {_clip(dr.get('title', ''), 90)}: {_clip(dr.get('action', ''), 260)}")
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")

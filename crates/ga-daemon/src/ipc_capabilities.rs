@@ -174,8 +174,18 @@ pub fn try_handle_capabilities(
         }
         ("GET", "/capabilities/skillopt/history") => {
             let limit = qparam(query, "limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(20).clamp(1, 100);
-            let runs = crate::skillopt_runner::list_skillopt_runs(&state.data_dir, limit);
+            let runs = crate::skillopt_io::list_skillopt_runs(&state.data_dir, limit);
             Some(write_json(stream, 200, json!({"count": runs.len(), "runs": runs})))
+        }
+        ("POST", "/capabilities/skillopt/ablate") => {
+            let cfg: crate::skillopt_io::SkillAblationConfig = match serde_json::from_slice(body) {
+                Ok(c) => c,
+                Err(e) => return Some(write_json(stream, 400, json!({"error": format!("invalid SkillAblationConfig: {e}")}))),
+            };
+            match crate::skillopt_io::run_skillopt_rule_ablation(&state.data_dir, &cfg) {
+                Ok(rep) => Some(write_json(stream, 200, serde_json::to_value(rep).unwrap_or_default())),
+                Err(e) => Some(write_json(stream, 400, json!({"error": e}))),
+            }
         }
         ("POST", "/capabilities/refresh") => {
             let t0 = Instant::now();
