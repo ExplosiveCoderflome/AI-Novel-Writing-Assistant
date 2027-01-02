@@ -127,6 +127,29 @@ function toUndoReceiptSummary(
   };
 }
 
+function applicationState(payload: StoredApplyUndoPayload, proposalId: string): "adopted" | "undone" | "unavailable" {
+  if (!payload.secondDraftUndoEntries?.some((entry) => entry.proposalId === proposalId)) return "unavailable";
+  return payload.secondDraftUndoneProposalIds?.includes(proposalId) ? "undone" : "adopted";
+}
+
+/** Read only the scoped, explicitly referenced receipts. Do not infer undos from the recent session list. */
+export async function getSecondDraftApplicationStates(
+  novelId: string, applications: ReadonlyArray<{ snapshotId: string; proposalId: string }>,
+) {
+  const ids = new Map(applications.map((app) => [app.snapshotId, app.proposalId]));
+  const states = new Map<string, ReturnType<typeof applicationState>>();
+  if (!ids.size) return states;
+  const rows = await prisma.novelSnapshot.findMany({
+    where: { novelId, id: { in: [...ids.keys()] }, triggerType: SECOND_DRAFT_APPLY_TRIGGER },
+    select: { id: true, snapshotData: true },
+  });
+  for (const row of rows) {
+    const proposalId = ids.get(row.id)!;
+    states.set(proposalId, applicationState(JSON.parse(row.snapshotData), proposalId));
+  }
+  return states;
+}
+
 /** Project one recorded adoption, including an undo made outside its original source page. */
 export async function getSecondDraftApplication(novelId: string, snapshotId: string, proposalId: string) {
   const row = await prisma.novelSnapshot.findFirst({
@@ -135,10 +158,8 @@ export async function getSecondDraftApplication(novelId: string, snapshotId: str
   });
   if (!row) return { state: "unavailable" as const };
   const payload = JSON.parse(row.snapshotData) as StoredApplyUndoPayload;
-  if (!payload.secondDraftUndoEntries?.some((entry) => entry.proposalId === proposalId)) {
-    return { state: "unavailable" as const };
-  }
-  if (payload.secondDraftUndoneProposalIds?.includes(proposalId)) return { state: "undone" as const };
+  const state = applicationState(payload, proposalId);
+  if (state !== "adopted") return { state } as const;
   const receipt = parseUndoReceiptFromSnapshot({ novelId, snapshotId, ...row });
   if (!receipt) return { state: "unavailable" as const };
   return { state: "adopted" as const, receipt: toUndoReceiptSummary(receipt, row.createdAt) };

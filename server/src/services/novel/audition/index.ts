@@ -8,6 +8,7 @@ import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
 export { getPassage } from "./adoption";
 export { listTrials } from "./store";
+export { getAuditionInsights } from "./insights";
 
 type Store = Awaited<ReturnType<typeof loadTrial>>;
 const active = new Map<string, AbortController>();
@@ -94,7 +95,7 @@ async function start(novelId: string, store: Store, command: AuditionStart, disc
 function publicView(view: AuditionView): AuditionView {
   if (view.state !== "blind" && view.state !== "running") return view;
   const { chapterId, chapterOrder, question } = view.source;
-  return { ...view, source: { chapterId, chapterOrder, question, note: "" } };
+  return { ...view, source: { chapterId, chapterOrder, question, task: view.source.task, note: "" } };
 }
 
 export async function actOnTrial(
@@ -128,6 +129,28 @@ async function executeCommand(
     case "forget":
       await store.forget();
       return null;
+    case "bookmark":
+      if (view.state === "blind") conflict();
+      view.revisit = command.revisit;
+      await store.save();
+      return withAdoption(novelId, data);
+    case "amend": {
+      if (view.state === "blind" || view.state === "saved") conflict();
+      if (command.decision) {
+        if (!view.outcome) conflict();
+        // Once a model identity is known, a changed decision can never become a blind vote again.
+        if (view.outcome.vote !== command.decision.vote) view.voteChanged = true;
+        Object.assign(view.outcome, command.decision);
+      }
+      view.source.note = command.note;
+      view.editingMinutes = command.editingMinutes ?? undefined;
+      view.bill = command.bill ?? undefined;
+      await store.save();
+      return withAdoption(novelId, data);
+    }
+    case "rework":
+      if (view.state === "blind" || command.question === view.question) conflict();
+      return repeat(novelId, data, command.question);
     case "retry":
       if (view.state === "blind" || view.state === "saved") conflict();
       return repeat(novelId, data);

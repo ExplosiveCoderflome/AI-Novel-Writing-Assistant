@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { StoryBranchSession } from "@ai-novel/shared/types/novel";
-import type { AuditionCommand, AuditionSource, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { auditionTasks, type AuditionCommand, type AuditionSource, type AuditionTask, type AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
 import { changeModelAudition, getModelAudition, listModelAuditions } from "@/api/novel/modelAudition";
 import { undoNovelSecondDraftReceipt } from "@/api/novel";
 import { toast } from "@/components/ui/toast";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { SceneAdoption } from "./SceneAdoption";
+import { AuditionInsightsPanel } from "./AuditionInsightsPanel";
+import { AuditionRecord, NewBrief } from "./AuditionRecord";
 import { AuditionSetup } from "./AuditionSetup";
 import { BlindScenes, ReceiptLine } from "./BlindScenes";
 
@@ -27,10 +29,18 @@ function CaptureTask({ chapter, question, session, preferredBranchId, save, busy
 }) {
   const { t } = useTranslation("directorNext");
   const [note, setNote] = useState("");
+  const [task, setTask] = useState<AuditionTask>("scene");
   const [rejected, setRejected] = useState<string[]>([]);
   return (
     <div className="space-y-3">
       <p>{t("readerStudio.audition.captureHint")}</p>
+      <div className="space-y-1">
+        <p className="font-medium">{t("readerStudio.audition.taskLabel")}</p>
+        <Select aria-label={t("readerStudio.audition.taskLabel")} value={task} disabled={busy}
+          onValueChange={(next) => setTask(auditionTasks.find((item) => item === next) ?? task)}
+          options={auditionTasks.map((item) => ({ value: item, label: t(`readerStudio.audition.task.${item}`) }))}
+        />
+      </div>
       {session && session.routes.map((route) => (
         <label key={route.branchId} className="flex items-start gap-2">
           {route.branchId === preferredBranchId ? (
@@ -50,7 +60,7 @@ function CaptureTask({ chapter, question, session, preferredBranchId, save, busy
         aria-label={t("readerStudio.audition.note")} placeholder={t("readerStudio.audition.note")} />
       <Button size="sm" variant="outline" disabled={busy || !chapter || !question || question.length > 1600}
         onClick={() => chapter && save({
-          chapterId: chapter.id, chapterOrder: chapter.order, question, note,
+          chapterId: chapter.id, chapterOrder: chapter.order, question, note, task,
           selection: session && session.forkChapterId === chapter.id ? {
             baselineHash: session.baselineChapterHash,
             routes: session.routes.map((route) => ({
@@ -70,7 +80,8 @@ function FrozenTask({ view }: { view: AuditionView }) {
   const { source } = view;
   return (
     <>
-      <p className="font-medium">{t("readerStudio.audition.frozen", { order: view.chapterOrder, language: view.language })}</p>
+      <p className="font-medium">{t("readerStudio.audition.frozen", { order: view.chapterOrder, language: view.language })} · {t(`readerStudio.audition.task.${source.task ?? "scene"}`)}</p>
+      {view.reworked && <p className="text-muted-foreground">{t("readerStudio.audition.excludedRework")}</p>}
       <p className="whitespace-pre-wrap break-words">{view.question}</p>
       <details open={view.state === "saved"}>
         <summary className="cursor-pointer text-muted-foreground">
@@ -166,6 +177,7 @@ export function SceneAudition(props: Props) {
       {open && (
         <div className="space-y-3">
           <p className="text-muted-foreground">{t("readerStudio.audition.summary")}</p>
+          {!!entries.data?.length && !running && view?.state !== "blind" && <AuditionInsightsPanel novelId={novelId} />}
           <Select aria-label={t("readerStudio.audition.history")} value={current}
             disabled={action.isPending || stop.isPending || undo.isPending} onValueChange={(id) => {
               setCurrent(id); setForgetting(false); action.reset(); stop.reset(); undo.reset();
@@ -175,8 +187,10 @@ export function SceneAudition(props: Props) {
               ...(entries.data ?? []).map((row) => ({
                 value: row.id,
                 label: [
+                  ...(row.revisit ? [t("readerStudio.audition.bookmarked")] : []),
                   new Date(row.createdAt).toLocaleString(i18n.language),
                   t(`readerStudio.audition.state.${row.id === view?.id ? view.state : row.state}`),
+                  ...(row.reworked ? [t("readerStudio.audition.reworked")] : []),
                   row.question.slice(0, 50),
                 ].join(" · "),
               })),
@@ -208,6 +222,7 @@ export function SceneAudition(props: Props) {
               {view.state === "saved" && <AuditionSetup view={view} busy={busy} start={action.mutate} />}
               {view.candidates && <BlindScenes view={view} busy={busy}
                 onVote={(vote, reason) => action.mutate({ action: "vote", id: view.id, version: view.version, vote, reason })} />}
+              {view.voteChanged && <p className="text-muted-foreground">{t("readerStudio.audition.notBlind")}</p>}
               {view.outcome && (
                 <SceneAdoption key={view.version + String(action.isError)} novelId={novelId} view={view} busy={busy}
                   adopt={action.mutate} undo={() => undo.mutate(view)} />
@@ -218,11 +233,21 @@ export function SceneAudition(props: Props) {
                   {view.unsuccessful?.map((receipt, index) => <ReceiptLine key={index} receipt={receipt} />)}
                 </div>
               )}
+              {view.state !== "saved" && view.state !== "blind" && (
+                <AuditionRecord key={view.version} view={view} busy={busy} submit={action.mutate} />
+              )}
+              {view.state !== "blind" && <NewBrief view={view} busy={busy} submit={action.mutate} />}
               <div className="flex flex-wrap items-center gap-2">
                 {view.state !== "saved" && view.state !== "blind" && (
                   <Button size="sm" disabled={busy} variant="outline"
                     onClick={() => action.mutate({ action: "retry", id: view.id, version: view.version })}>
-                    {t("readerStudio.audition.again")}
+                    {t(view.reworked ? "readerStudio.audition.againNew" : "readerStudio.audition.again")}
+                  </Button>
+                )}
+                {view.state !== "blind" && (
+                  <Button size="sm" variant="ghost" disabled={busy} aria-pressed={!!view.revisit}
+                    onClick={() => action.mutate({ action: "bookmark", id: view.id, version: view.version, revisit: !view.revisit })}>
+                    {t(view.revisit ? "readerStudio.audition.unbookmark" : "readerStudio.audition.bookmark")}
                   </Button>
                 )}
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(!forgetting)}>

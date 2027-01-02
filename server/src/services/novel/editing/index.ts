@@ -14,6 +14,7 @@ export {
   readSecondDraftPendingSession,
   listSecondDraftUndoableReceipts,
   getSecondDraftApplication,
+  getSecondDraftApplicationStates,
   getSecondDraftSessionView,
   recordSecondDraftApplyOnSession,
   enqueueRevisionIssueIntoSecondDraftSession,

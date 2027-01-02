@@ -103,6 +103,12 @@ test("personal model audition uses sealed text, bounded independent requests and
     return response(req.model, req.model === targets[0].model ? prose[0] : prose[1], mode === "limit" ? "length" : "stop");
   });
 
+  const report = async () => {
+    const res = await fetch(root + "/insights");
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    return (await res.json()).data;
+  };
   const saved = await post({ action: "save", source });
   assert.equal(saved.state, "saved");
   assert.equal(saved.source.selection.routes[1].decision, "unmarked");
@@ -134,6 +140,12 @@ test("personal model audition uses sealed text, bounded independent requests and
   }
   assert.equal(payloads.length, 0);
   assert.equal((await fetch(root + "/" + blind.id + "/passage")).status, 409);
+  const anonymous = await report();
+  assert.equal(anonymous.tasks[0].waiting, 1);
+  assert.deepEqual(anonymous.tasks[0].models, []);
+  assert.equal(anonymous.tasks[0].cost.finished, 0);
+  assert.doesNotMatch(JSON.stringify(anonymous), /writer-one|writer-two|private-note|cold-reader|掌柜/);
+  await post({ action: "amend", ...ref(blind), note: "", editingMinutes: 3, bill: null }, 409);
   const reload = await (await fetch(root + "/" + blind.id)).json();
   assert.deepEqual(reload.data, blind);
   assert.doesNotMatch(JSON.stringify([blind, reload, await (await fetch(root)).json()]), /writer-one|writer-two|cold-reader|elapsedMs|hidden-candidate|private-note|hidden-original/);
@@ -237,7 +249,71 @@ test("personal model audition uses sealed text, bounded independent requests and
   assert.equal(reverted.adoption.state, "undone");
   assert.equal(reverted.outcome.vote, "tie");
   assert.equal(calls.length, 9);
-  await act({ action: "forget", ...ref(reverted) });
+  const originalStats = (await report()).tasks[0];
+  assert.equal(originalStats.valid, 2);
+  assert.equal(originalStats.distinct, 1);
+  assert.equal(originalStats.failed, 4);
+  assert.equal(originalStats.cost.finished, 6);
+  assert.ok(originalStats.models.every((row) => row.ties === 1 && row.neither === 1));
+  const modelB = result.outcome.writers[1].actual.model;
+  assert.equal(originalStats.models.find((row) => row.model === modelB).undone, 1);
+  const second = await post({ ...adopt, ...ref(reverted), candidate: "a" });
+  const reappliedStats = (await report()).tasks[0];
+  assert.equal(reappliedStats.models.find((row) => row.model === modelB).undone, 1);
+  assert.equal(reappliedStats.models.find((row) => row.model !== modelB).adopted, 1);
+  assert.equal(reappliedStats.cost.perRetained, undefined);
+  const amend = (view, vote) => ({
+    action: "amend", ...ref(view), decision: { vote, reason: "corrected" }, note: "private-note",
+    editingMinutes: 4, bill: { currency: "CNY", micros: 50000 },
+  });
+  const noted = await post(amend(second, "tie"));
+  assert.equal(noted.voteChanged, undefined);
+  await post(amend(second, "a"), 409);
+  await post({ ...amend(noted, "a"), editingMinutes: -1 }, 400);
+  const amended = await post(amend(noted, "a"));
+  const withdrawn = await post(amend(amended, "withdrawn"));
+  assert.equal(withdrawn.adoption.state, "adopted");
+  assert.equal(await readNext(), "开头。" + blind.candidates[0] + "结尾。");
+  const restoredChoice = await post(amend(withdrawn, "tie"));
+  assert.equal(restoredChoice.voteChanged, true);
+  const amendedStats = (await report()).tasks[0];
+  assert.equal(amendedStats.amended, 1);
+  assert.equal(amendedStats.valid, 1);
+  assert.equal(amendedStats.cost.minutes, 4);
+  assert.equal(amendedStats.cost.totals.CNY, 50000);
+  assert.ok(amendedStats.models.every((row) => row.ties === 0));
+  const undoAgain = await undoSecondDraftReceipt({ novelId: book, receipt: restoredChoice.adoption.receipt });
+  assert.equal(undoAgain.restoredProposalIds.length, 1);
+  const afterSecondUndo = (await report()).tasks[0];
+  assert.ok(afterSecondUndo.models.every((row) => row.undone === 1));
+
+  const pinned = await post({ action: "bookmark", ...ref(negative), revisit: true });
+  assert.equal(pinned.revisit, true);
+  await post({ action: "bookmark", ...ref(negative), revisit: false }, 409);
+  const question = "补充线索：掌柜是他们的长兄。";
+  const newBrief = await post({ action: "rework", ...ref(pinned), question });
+  assert.equal(newBrief.reworked, true);
+  assert.equal(newBrief.excerpt, excerpt);
+  assert.equal(newBrief.source.note, "");
+  assert.equal(newBrief.source.selection, undefined);
+  assert.equal(calls.length, 9);
+  await post({ ...start(newBrief), reworked: false }, 400);
+  const draft = await post(start(newBrief));
+  assert.deepEqual(calls[9].messages, calls[10].messages);
+  assert.match(JSON.stringify(calls[9].messages), /掌柜是他们的长兄/);
+  assert.doesNotMatch(JSON.stringify(calls[9].messages), /hidden-|private-|corrected|new-secret|结尾/);
+  const newVote = await post({ action: "vote", ...ref(draft), vote: "b", reason: "" });
+  const newRetry = await post({ action: "retry", ...ref(newVote) });
+  assert.equal(newRetry.reworked, true);
+  assert.equal(newRetry.question, question);
+  const history = (await (await fetch(root)).json()).data;
+  assert.equal(history[0].id, pinned.id);
+  assert.deepEqual(history.filter((entry) => entry.revisit).map((entry) => entry.id), [pinned.id]);
+  assert.equal((await post({ action: "bookmark", ...ref(pinned), revisit: false })).revisit, false);
+  assert.equal((await report()).reworked, 2);
+  assert.deepEqual((await report()).tasks[0], afterSecondUndo);
+  await act({ action: "forget", ...ref(restoredChoice) });
+  assert.equal((await report()).tasks[0].amended, 0);
   await assert.rejects(getTrial(book, result.id), { statusCode: 409 });
 
   // Ordinary requests must still use the independent saved routes and respect the history setting.
@@ -247,7 +323,7 @@ test("personal model audition uses sealed text, bounded independent requests and
     const stream = await llm.stream("ordinary " + taskType);
     for await (const chunk of stream) assert.ok(chunk);
   }
-  assert.deepEqual(calls.slice(9).map((call) => call.model), tasks.map((task) => "ordinary-" + task));
+  assert.deepEqual(calls.slice(11).map((call) => call.model), tasks.map((task) => "ordinary-" + task));
   assert.equal(payloads.length, 3);
   // A normal registered prompt (unlike a bare SDK stream) opens a public live session.
   const { runStructuredPrompt } = require("../dist/prompting/core/promptRunner");

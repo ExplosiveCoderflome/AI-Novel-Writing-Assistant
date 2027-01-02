@@ -6,7 +6,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { computeExactProseHash, computeProseHash } from "../context";
 
-const triggerType = "model_audition";
+export const triggerType = "model_audition";
 type Answers = Omit<NonNullable<AuditionView["outcome"]>, "reason" | "vote">;
 
 export interface RecordData {
@@ -15,6 +15,7 @@ export interface RecordData {
   startedAt?: number;
   sealed?: Answers;
   progress?: AuditionReceipt[];
+  pastUndone?: Array<"a" | "b">;
   applied?: { candidate: "a" | "b"; snapshotId: string; proposalId: string };
 }
 
@@ -24,8 +25,8 @@ export function conflict(): never {
   });
 }
 
-function entry({ id, version, state, createdAt, question, chapterOrder }: AuditionView): AuditionEntry {
-  return { id, version, state, createdAt, question, chapterOrder };
+function entry({ id, version, state, createdAt, question, chapterOrder, reworked, revisit }: AuditionView): AuditionEntry {
+  return { id, version, state, createdAt, question, chapterOrder, reworked, revisit };
 }
 
 function encode(data: RecordData) {
@@ -36,7 +37,8 @@ export async function listTrials(novelId: string) {
   const rows = await prisma.novelSnapshot.findMany({
     where: { novelId, triggerType }, select: { label: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-  return rows.map((row) => entry(JSON.parse(row.label!)));
+  return rows.map((row) => entry(JSON.parse(row.label!)))
+    .sort((a, b) => Number(!!b.revisit) - Number(!!a.revisit));
 }
 
 async function insert(novelId: string, data: RecordData) {
@@ -71,11 +73,14 @@ export async function capture(novelId: string, source: AuditionSource) {
   });
 }
 
-export function repeat(novelId: string, data: RecordData) {
-  const { source, language, excerpt, clipped } = data.view;
+export function repeat(novelId: string, data: RecordData, newQuestion?: string) {
+  const { source, language, excerpt, clipped, reworked } = data.view;
+  const next: AuditionSource = newQuestion ? {
+    chapterId: source.chapterId, chapterOrder: source.chapterOrder, task: source.task, question: newQuestion, note: "",
+  } : source;
   return insert(novelId, {
     forkHash: data.forkHash,
-    view: { ...initial(source), language, excerpt, clipped },
+    view: { ...initial(next), language, excerpt, clipped, reworked: newQuestion ? true : reworked },
   });
 }
 

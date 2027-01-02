@@ -76,6 +76,8 @@ export async function adoptScene(
       });
       const next = await tx.chapter.findFirst({ where: { novelId, id: chapterId, order: chapterOrder }, select: { id: true } });
       if (!fork || !next || computeExactProseHash(fork.content) !== forkHash) conflict();
+      // currentPassage only allows re-application after the previous receipt was undone.
+      if (data.applied) (data.pastUndone ??= []).push(data.applied.candidate);
       data.applied = { candidate, snapshotId, proposalId };
       await store.save(tx);
     },

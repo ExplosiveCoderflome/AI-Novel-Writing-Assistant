@@ -9,10 +9,14 @@ export const auditionTargetSchema = z.object({
   model: z.string().trim().min(1).max(300),
 }).strict();
 
+export const auditionTasks = ["scene", "dialogue", "conflict", "suspense", "emotion"] as const;
+export type AuditionTask = typeof auditionTasks[number];
+const question = z.string().trim().min(1).max(1600);
 export const auditionSourceSchema = z.object({
   chapterId: id,
   chapterOrder: z.number().int().positive(),
-  question: z.string().trim().min(1).max(1600),
+  question,
+  task: z.enum(auditionTasks).optional(),
   note,
   // Only explicitly marked options count as preferences or rejections.
   selection: z.object({
@@ -29,6 +33,12 @@ export const auditionSourceSchema = z.object({
 export const auditionBallots = ["a", "b", "tie", "neither", "skip"] as const;
 export const auditionLimits = [512, 1024, 2048] as const;
 const revision = { id, version: id };
+export const auditionCurrencies = ["CNY", "USD"] as const;
+const bill = z.object({
+  currency: z.enum(auditionCurrencies),
+  micros: z.number().int().nonnegative().max(1_000_000_000_000),
+}).strict();
+export type AuditionBill = z.infer<typeof bill>;
 export const auditionCommandSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save"), source: auditionSourceSchema }).strict(),
   z.object({
@@ -46,6 +56,16 @@ export const auditionCommandSchema = z.discriminatedUnion("action", [
   }).strict(),
   z.object({ action: z.literal("cancel"), ...revision }).strict(),
   z.object({ action: z.literal("retry"), ...revision }).strict(),
+  z.object({ action: z.literal("bookmark"), ...revision, revisit: z.boolean() }).strict(),
+  z.object({ action: z.literal("rework"), ...revision, question }).strict(),
+  z.object({
+    action: z.literal("amend"), ...revision, note,
+    decision: z.object({
+      vote: z.enum([...auditionBallots, "withdrawn"]), reason: note,
+    }).strict().optional(),
+    editingMinutes: z.number().int().min(0).max(100000).nullable(),
+    bill: bill.nullable(),
+  }).strict(),
   z.object({ action: z.literal("forget"), ...revision }).strict(),
 ]);
 
@@ -65,6 +85,8 @@ export interface AuditionReceipt {
 }
 
 export interface AuditionEntry {
+  reworked?: boolean;
+  revisit?: boolean;
   id: string;
   version: string;
   createdAt: string;
@@ -91,6 +113,9 @@ export interface AuditionView extends AuditionEntry {
     receipt?: SecondDraftUndoReceiptSummary;
   };
   warnings?: UiMessage[];
+  editingMinutes?: number;
+  bill?: AuditionBill;
+  voteChanged?: boolean;
   source: AuditionSource;
   excerpt: string;
   language: string;
@@ -98,10 +123,48 @@ export interface AuditionView extends AuditionEntry {
   outputLimit?: number;
   candidates?: [string, string];
   outcome?: {
-    vote: AuditionVote;
+    vote: AuditionVote | "withdrawn";
     reason: string;
     writers: [AuditionReceipt, AuditionReceipt];
     readings?: Array<{ quote: string; observation: string; receipt: AuditionReceipt }>;
   };
   unsuccessful?: AuditionReceipt[];
+}
+
+export interface AuditionModelSummary extends AuditionTarget {
+  wins: number;
+  ties: number;
+  losses: number;
+  neither: number;
+  adopted: number;
+  undone: number;
+}
+
+export interface AuditionTaskSummary {
+  task: AuditionTask;
+  valid: number;
+  distinct: number;
+  firstChapter?: number;
+  lastChapter?: number;
+  skipped: number;
+  amended: number;
+  failed: number;
+  waiting: number;
+  cost: {
+    finished: number;
+    tokens: number;
+    unknownUsage: number;
+    minutes: number;
+    timed: number;
+    bills: number;
+    totals: Partial<Record<AuditionBill["currency"], number>>;
+    perRetained?: AuditionBill;
+  };
+  unavailable: number;
+  models: AuditionModelSummary[];
+}
+
+export interface AuditionInsights {
+  tasks: AuditionTaskSummary[];
+  reworked: number;
 }
