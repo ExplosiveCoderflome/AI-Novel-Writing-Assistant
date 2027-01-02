@@ -11,6 +11,7 @@ export const INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES = [
   "author_memory_history",
   "model_audition",
   "model_audition_plan",
+  "model_audition_rechallenge",
 ] as const;
 
 export type InternalNovelSnapshotTriggerType = typeof INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES[number];

@@ -3,6 +3,7 @@ import type { AuditionCommand, AuditionEntry, AuditionView } from "@ai-novel/sha
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n";
 import { LaterClues, type ChosenClue, type ClueChapter } from "./LaterClues";
+import { RechallengeReview } from "./RechallengeReview";
 import { ReceiptLine } from "./BlindScenes";
 
 interface Navigation {
@@ -142,6 +143,10 @@ export function SceneChallenges({ view, entries, open, submit, busy, novelId, ch
             <p className="whitespace-pre-wrap break-words text-base leading-8">{view.draft.text}</p>
             <ReceiptLine receipt={view.draft.receipt} />
           </article>
+        )}
+        {view.rechallengeId && view.draft && (
+          <RechallengeReview key={view.id} novelId={novelId} view={view} busy={busy} submit={submit}
+            previous={original?.state === "revealed" ? original.id : undefined} />
         )}
         {original && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => open(original.id)}>
