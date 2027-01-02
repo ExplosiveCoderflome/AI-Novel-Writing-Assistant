@@ -10,7 +10,6 @@ import AiButton from "@/components/common/AiButton";
 import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { useLLMStore } from "@/store/llmStore";
 import TitleSuggestionList from "@/pages/titles/components/TitleSuggestionList";
 
 interface NovelTitleWorkshopProps {
@@ -30,18 +29,13 @@ export default function NovelTitleWorkshop({
   onApplyTitle,
 }: NovelTitleWorkshopProps) {
   useUiTranslation("novelTitleWorkshop");
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [selectedTitle, setSelectedTitle] = useState(currentTitle);
   const [suggestions, setSuggestions] = useState<TitleFactorySuggestion[]>([]);
 
   const generateMutation = useMutation({
     mutationFn: () => generateNovelTitles(novelId, {
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
       count: DEFAULT_NOVEL_TITLE_COUNT,
-      maxTokens: llm.maxTokens,
     }),
     onSuccess: (response) => {
       const next = [...(response.data?.titles ?? [])].sort((left, right) => right.clickRate - left.clickRate);

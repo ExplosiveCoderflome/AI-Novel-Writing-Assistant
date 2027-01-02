@@ -7,16 +7,30 @@ test("title workshop binds suggestions to the source book and confirms a title-o
     "export { default as Panel } from './pages/titles/components/TitleFactoryPanel';",
     "export { toast } from './components/ui/toast';",
     "export { apiClient } from './api/client';",
+    "export { useLLMStore } from './store/llmStore';",
   ], { visual: true });
   const { act, createElement: h } = require("react");
   const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
   const root = require("react-dom/client").createRoot(document.getElementById("root"));
-  const cache = new QueryClient({ defaultOptions: { mutations: { gcTime: 0 } } });
+  const cache = new QueryClient({ defaultOptions: {
+    queries: { retry: false, gcTime: 0 },
+    mutations: { gcTime: 0 },
+  } });
+  c.useLLMStore.getState().setSelection({ provider: "deepseek", model: "writer-only", temperature: 0.7 });
   const books = [{ id: "a", title: "甲书" }, { id: "b", title: "乙书" }];
   const success = t.mock.method(c.toast, "success", () => {});
   const requests = [];
   const wait = Promise.withResolvers();
   c.apiClient.defaults.adapter = async config => {
+    if (config.method === "get") {
+      const data = config.url === "/settings/api-keys"
+        ? [{ provider: "kimi", name: "Kimi", isConfigured: true, isActive: true, currentModel: "planner-only" }]
+        : config.url === "/llm/model-routes"
+          ? { effectiveRoutes: [{ taskType: "planner", provider: "kimi", model: "planner-only" }] }
+          : undefined;
+      assert.ok(data, "unexpected GET " + config.url);
+      return { config, status: 200, headers: {}, data: { success: true, data } };
+    }
     requests.push([config.method, config.url, JSON.parse(config.data)]);
     if (requests.length === 1) await wait.promise;
     const data = { titles: [{ title: "梅雨的来信", style: "literary", clickRate: 78, angle: "重逢", reason: "旧友" }] };
@@ -40,6 +54,10 @@ test("title workshop binds suggestions to the source book and confirms a title-o
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }));
     await click("生成标题");
+    assert.match(document.querySelector('[data-testid="active-route-model-pill"]').textContent, /planner-only/);
+    for (const key of ["provider", "model", "temperature", "maxTokens"]) {
+      assert.equal(requests[0][2][key], undefined, "title requests must not override the planner route: " + key);
+    }
     assert.equal(requests[0][2].titleStyle, "温情");
     assert.equal(requests[0][2].titleAvoid, "不写凶案");
     await choose("乙书");
