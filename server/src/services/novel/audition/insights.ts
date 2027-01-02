@@ -1,5 +1,5 @@
 import {
-  auditionTasks, type AuditionBill, type AuditionInsights, type AuditionModelSummary,
+  auditionTasks, type AuditionBill, type AuditionModelSummary,
   type AuditionTarget, type AuditionTask, type AuditionTaskSummary, type AuditionView,
 } from "@ai-novel/shared/types/novel/modelAudition";
 import { prisma } from "../../../db/prisma";
@@ -7,6 +7,7 @@ import { computeExactProseHash } from "../context";
 import { getSecondDraftApplicationStates } from "../editing";
 import { triggerType, type RecordData } from "./store";
 import { sameModel } from "./trial";
+import { DirectComparisons } from "./recommendations/evidence";
 
 type ApplicationStates = Awaited<ReturnType<typeof getSecondDraftApplicationStates>>;
 
@@ -46,7 +47,9 @@ function countCost(view: AuditionView, cost: AuditionTaskSummary["cost"]) {
   }
 }
 
-function countTrial(group: ReturnType<typeof groupFor>, data: RecordData, states: ApplicationStates) {
+function countTrial(
+  group: ReturnType<typeof groupFor>, data: RecordData, states: ApplicationStates, comparisons: DirectComparisons,
+) {
   const { report, modelFor, questions } = group;
   const { view } = data;
   if (view.state === "saved" || view.state === "running" || view.state === "blind") {
@@ -89,6 +92,7 @@ function countTrial(group: ReturnType<typeof groupFor>, data: RecordData, states
     report.skipped++;
     return;
   }
+  comparisons.add(data, first.actual, second.actual, data.applied && states.get(data.applied.proposalId));
   report.valid++;
   report.firstChapter = Math.min(report.firstChapter ?? view.chapterOrder, view.chapterOrder);
   report.lastChapter = Math.max(report.lastChapter ?? view.chapterOrder, view.chapterOrder);
@@ -115,7 +119,8 @@ function summarize({ report, models, questions }: ReturnType<typeof groupFor>) {
   return report;
 }
 
-export async function getAuditionInsights(novelId: string): Promise<AuditionInsights> {
+export async function collectAuditionInsights(novelId: string) {
+  const comparisons = new DirectComparisons();
   const groups = new Map<AuditionTask, ReturnType<typeof groupFor>>();
   let reworked = 0;
   let lastId: string | undefined;
@@ -137,7 +142,7 @@ export async function getAuditionInsights(novelId: string): Promise<AuditionInsi
       const task = data.view.source.task ?? "scene";
       const group = groups.get(task) ?? groupFor(task);
       groups.set(task, group);
-      countTrial(group, data, states);
+      countTrial(group, data, states, comparisons);
     }
     lastId = rows[rows.length - 1].id;
     if (rows.length < 32) break;
@@ -146,5 +151,5 @@ export async function getAuditionInsights(novelId: string): Promise<AuditionInsi
     const group = groups.get(task);
     return group ? [summarize(group)] : [];
   });
-  return { tasks, reworked };
+  return { tasks, reworked, pairs: comparisons.pairs() };
 }

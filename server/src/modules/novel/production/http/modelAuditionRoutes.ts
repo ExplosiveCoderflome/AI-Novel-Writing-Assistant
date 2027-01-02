@@ -1,9 +1,9 @@
 import type { Router } from "express";
 import { z } from "zod";
-import { auditionCommandSchema, type AuditionCommand } from "@ai-novel/shared/types/novel/modelAudition";
+import { auditionCommandSchema, requestRecommendationSchema, type AuditionCommand, type RequestRecommendation } from "@ai-novel/shared/types/novel/modelAudition";
 import { createResponseAbortController } from "../../../../llm/streaming";
 import { validate } from "../../../../middleware/validate";
-import { actOnTrial, getAuditionInsights, getPassage, getTrial, listTrials } from "../../../../services/novel/audition";
+import { actOnTrial, getAuditionInsights, getPassage, getTrial, listTrials, recommendWritingModels } from "../../../../services/novel/audition";
 
 const params = z.object({ id: z.string().trim().min(1) });
 
@@ -20,6 +20,17 @@ export function registerModelAuditionRoutes(router: Router) {
       const data = await getAuditionInsights(String(req.params.id));
       res.set("Cache-Control", "no-store").json({ success: true, data });
     } catch (error) { next(error); }
+  });
+  router.post(path + "/recommendations", validate({ params, body: requestRecommendationSchema }), async (req, res, next) => {
+    const connection = createResponseAbortController(res);
+    try {
+      const data = await recommendWritingModels(String(req.params.id), req.body as RequestRecommendation, connection.signal);
+      if (!connection.isClosed()) res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    } finally {
+      connection.dispose();
+    }
   });
   router.get(path + "/:trialId", validate({ params: params.extend({ trialId: z.string().uuid() }) }), async (req, res, next) => {
     try {

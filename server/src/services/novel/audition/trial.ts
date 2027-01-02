@@ -32,8 +32,11 @@ class TrialStop extends Error {
   constructor(readonly status: AuditionReceipt["status"]) { super(status); }
 }
 
-async function boundedCall<T>(
-  input: TrialInput,
+export async function boundedCall<T>(
+  input: Omit<TrialInput, "task"> & {
+    task: Pick<SealedTask, "novelId" | "language">;
+    stage?: "model_audition_plan";
+  },
   invoke: (options: PromptExecutionOptions) => Promise<PromptRunResult<T>>,
 ): Promise<{ receipt: AuditionReceipt; output?: T }> {
   const { task, target, limit, signal } = input;
@@ -50,7 +53,7 @@ async function boundedCall<T>(
     remaining: () => 1 - receipt.attempts,
   };
   const options: PromptExecutionOptions = {
-    ...target, novelId: task.novelId, writingLanguage: task.language, stage: "model_audition",
+    ...target, novelId: task.novelId, writingLanguage: task.language, stage: input.stage ?? "model_audition",
     temperature: 0.65, reasoningEnabled: false, maxTokens: limit, signal, timeoutMs: 90_000,
     structuredTransportRetryCount: 0, disableAutomaticOutputBudgetRetry: true,
   };

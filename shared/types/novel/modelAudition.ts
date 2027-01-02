@@ -164,7 +164,47 @@ export interface AuditionTaskSummary {
   models: AuditionModelSummary[];
 }
 
+export const minimumComparisonBriefs = 3;
+export const recommendationOutputLimit = 1024;
+export const requestRecommendationSchema = z.object({
+  confirmed: z.literal(true),
+  revision: z.string().min(1).max(128),
+}).strict();
+export type RequestRecommendation = z.infer<typeof requestRecommendationSchema>;
+
+export interface AuditionSuggestion {
+  task: AuditionTask;
+  preferred: AuditionTarget;
+  alternative: AuditionTarget;
+  basis: "preference" | "retained";
+  outputLimit: AuditionStart["outputLimit"];
+  distinct: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  neither: number;
+  mixed: number;
+  retained: number;
+  alternativeRetained: number;
+  undone: number;
+  alternativeUndone: number;
+}
+
+export interface AuditionRecommendations {
+  revision: string;
+  planner?: AuditionTarget;
+  generatedAt?: string;
+  stale: boolean;
+  tasks: Array<{
+    task: AuditionTask;
+    state: "insufficient" | "unavailable" | "inconclusive" | "ready" | "abstained" | "recommended";
+    distinct: number;
+    suggestion?: AuditionSuggestion;
+  }>;
+}
+
 export interface AuditionInsights {
+  recommendations?: AuditionRecommendations;
   tasks: AuditionTaskSummary[];
   reworked: number;
 }

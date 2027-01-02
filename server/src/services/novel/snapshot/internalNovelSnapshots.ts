@@ -7,6 +7,7 @@ export const INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES = [
   "second_draft_session",
   "second_draft_apply",
   "model_audition",
+  "model_audition_plan",
 ] as const;
 
 export type InternalNovelSnapshotTriggerType = typeof INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES[number];

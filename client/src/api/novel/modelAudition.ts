@@ -1,5 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import type { AuditionCommand, AuditionEntry, AuditionInsights, AuditionPassage, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import type { AuditionCommand, AuditionEntry, AuditionInsights, AuditionPassage, AuditionView, RequestRecommendation } from "@ai-novel/shared/types/novel/modelAudition";
 import { apiClient } from "../client";
 
 function url(novelId: string) {
@@ -16,6 +16,14 @@ export async function getAuditionInsights(novelId: string) {
   const { data } = await apiClient.get<ApiResponse<AuditionInsights>>(`${url(novelId)}/insights`, {
     errorPresentation: "inline",
   });
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function recommendWritingModels(novelId: string, request: RequestRecommendation) {
+  const { data } = await apiClient.post<ApiResponse<AuditionInsights>>(
+    `${url(novelId)}/recommendations`, request, { timeout: 105_000, errorPresentation: "inline" },
+  );
   if (!data.success || !data.data) throw new Error(data.error);
   return data.data;
 }

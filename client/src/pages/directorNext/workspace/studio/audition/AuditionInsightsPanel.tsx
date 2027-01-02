@@ -5,6 +5,7 @@ import { getAuditionInsights } from "@/api/novel/modelAudition";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { presentErrorMessage, useTranslation } from "@/i18n";
+import { ModelRecommendations } from "./ModelRecommendations";
 import { useSettingsModal } from "@/pages/settings/settingsModalState";
 
 function TaskReport({ row }: { row: AuditionTaskSummary }) {
@@ -106,6 +107,9 @@ export function AuditionInsightsPanel({ novelId }: { novelId: string }) {
               {tasks.length === 1 && <h4 className="font-semibold">{t(`readerStudio.audition.task.${tasks[0].task}`)}</h4>}
               {row && <TaskReport key={row.task} row={row} />}
               {reworked > 0 && <p className="text-muted-foreground">{t("readerStudio.audition.reworkCount", { count: reworked })}</p>}
+              {summary.data?.recommendations && (
+                <ModelRecommendations novelId={novelId} plan={summary.data.recommendations} />
+              )}
               {!!row?.valid && (
                 <Button size="sm" variant="outline" onClick={() => openSettings({ tab: "routing", taskType: "writer" })}>
                   {t("readerStudio.audition.settings")}
