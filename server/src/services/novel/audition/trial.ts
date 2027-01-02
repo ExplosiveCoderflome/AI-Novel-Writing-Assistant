@@ -14,6 +14,8 @@ export interface SealedTask {
   language: WritingLanguage;
   excerpt: string;
   question: string;
+  guidance?: string;
+  avoid?: string;
   chapterOrder: number;
 }
 
@@ -107,9 +109,9 @@ export async function boundedCall<T>(
 }
 
 export function writeScene(input: TrialInput) {
-  const { excerpt, question } = input.task;
+  const { excerpt, question, guidance, avoid } = input.task;
   return boundedCall(input, (options) => runTextPrompt({
-    asset: auditionScenePrompt, promptInput: { excerpt, question }, options,
+    asset: auditionScenePrompt, promptInput: { excerpt, question, guidance, avoid }, options,
   }));
 }
 

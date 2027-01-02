@@ -16,7 +16,9 @@ export async function withAdoption(novelId: string, data: RecordData): Promise<A
 
 async function currentPassage(novelId: string, data: RecordData) {
   const { view } = data;
-  if (view.state !== "revealed" || !view.candidates) conflict();
+  if (view.challengeOf) {
+    if (view.state !== "drafted" || !view.draft) conflict();
+  } else if (view.state !== "revealed" || !view.candidates) conflict();
   if (data.applied && (await withAdoption(novelId, data)).adoption?.state !== "undone") conflict();
   const chapters = await prisma.chapter.findMany({
     where: { novelId, order: { in: [view.chapterOrder, view.chapterOrder + 1] } },
@@ -56,7 +58,8 @@ export async function adoptScene(
   const { candidate, quote } = command;
   if (chapterId !== command.chapterId || targetHash !== command.targetHash || forkHash !== command.forkHash
     || (passage.changedExcerpt && !command.reviewedChangedFork)) conflict();
-  const replacementText = view.candidates?.[candidate === "a" ? 0 : 1];
+  if (view.challengeOf && candidate !== "a") conflict();
+  const replacementText = view.challengeOf ? view.draft?.text : view.candidates?.[candidate === "a" ? 0 : 1];
   if (!replacementText || !quote.trim() || quote === replacementText
     || !content.includes(quote) || content.indexOf(quote) !== content.lastIndexOf(quote)) {
     throw new AppError("Select one distinct passage", 400, undefined, { uiMessage: { key: "serviceErrors:auditionQuote" } });

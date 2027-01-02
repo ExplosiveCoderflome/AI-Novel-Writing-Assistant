@@ -1,9 +1,9 @@
 import { randomInt } from "node:crypto";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
-import type { AuditionCommand, AuditionStart, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import type { AuditionCommand, AuditionStart, AuditionView, ChallengeStart } from "@ai-novel/shared/types/novel/modelAudition";
 import { AppError } from "../../../middleware/errorHandler";
 import { adoptScene, withAdoption } from "./adoption";
-import { capture, conflict, loadTrial, repeat } from "./store";
+import { capture, conflict, loadTrial, repeat, saveChallenge } from "./store";
 import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
 export { getPassage } from "./adoption";
@@ -33,11 +33,11 @@ export async function getTrial(novelId: string, id: string) {
   return publicView(await withAdoption(novelId, store.data));
 }
 
-async function start(novelId: string, store: Store, command: AuditionStart, disconnected: AbortSignal) {
+async function start(novelId: string, store: Store, command: AuditionStart | ChallengeStart, disconnected: AbortSignal) {
   const { data } = store;
   const { view } = data;
-  if (view.state !== "saved") conflict();
-  if (sameModel(...command.targets)) {
+  if (view.state !== "saved" || !command.confirmed || !!view.challengeOf !== (command.action === "solve")) conflict();
+  if (command.action === "start" && sameModel(...command.targets)) {
     throw new AppError("Two distinct models required", 400, undefined, {
       uiMessage: { key: "serviceErrors:auditionSameTarget" },
     });
@@ -47,6 +47,7 @@ async function start(novelId: string, store: Store, command: AuditionStart, disc
   const task: SealedTask = {
     novelId, language: normalizeWritingLanguage(view.language),
     excerpt: view.excerpt, question: view.question, chapterOrder: view.chapterOrder,
+    ...(command.action === "solve" ? { guidance: view.guidance, avoid: view.avoid } : {}),
   };
   view.state = "running";
   view.outputLimit = command.outputLimit;
@@ -56,7 +57,8 @@ async function start(novelId: string, store: Store, command: AuditionStart, disc
   active.set(view.id, controller);
   try {
     const completed: Array<Awaited<ReturnType<typeof writeScene>>> = [];
-    for (const target of command.targets) {
+    const targets = command.action === "solve" ? [command.target] : command.targets;
+    for (const target of targets) {
       if (signal.aborted) break;
       const result = await writeScene({ task, target, limit: command.outputLimit, signal });
       data.progress.push(result.receipt);
@@ -64,8 +66,12 @@ async function start(novelId: string, store: Store, command: AuditionStart, disc
       completed.push(result);
       await store.save();
     }
-    const [a, b] = randomInt(2) ? completed.reverse() : completed;
-    if (a?.output && b?.output && !signal.aborted) {
+    if (command.action === "solve" && completed[0]?.output && !signal.aborted) {
+      view.draft = { text: completed[0].output, receipt: completed[0].receipt };
+      view.state = "drafted";
+    }
+    const [a, b] = command.action === "start" && randomInt(2) ? completed.reverse() : completed;
+    if (command.action === "start" && a?.output && b?.output && !signal.aborted) {
       const candidates: [string, string] = [a.output, b.output];
       const readings = [];
       if (command.reader) {
@@ -132,8 +138,18 @@ async function executeCommand(
     case "forget":
       await store.forget();
       return null;
+    case "challenge":
+      if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
+      return saveChallenge(novelId, data, command.guidance, command.avoid);
+    case "resolve":
+      if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
+      view.resolved = true;
+      view.revisit = false;
+      await store.save();
+      return withAdoption(novelId, data);
     case "bookmark":
-      if (view.state === "blind") conflict();
+      if (view.state === "blind" || view.challengeOf) conflict();
+      if (command.revisit) delete view.resolved;
       view.revisit = command.revisit;
       await store.save();
       return withAdoption(novelId, data);
@@ -152,11 +168,13 @@ async function executeCommand(
       return withAdoption(novelId, data);
     }
     case "rework":
-      if (view.state === "blind" || command.question === view.question) conflict();
+      if (view.challengeOf || view.state === "blind" || command.question === view.question) conflict();
       return repeat(novelId, data, command.question);
     case "retry":
       if (view.state === "blind" || view.state === "saved") conflict();
+      if (view.challengeOf) return saveChallenge(novelId, data, view.guidance ?? "", view.avoid ?? "");
       return repeat(novelId, data);
+    case "solve":
     case "start":
       return start(novelId, store, command, signal);
     case "vote":

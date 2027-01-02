@@ -133,8 +133,9 @@ export async function collectAuditionInsights(novelId: string) {
     if (!rows.length) break;
     const batch = rows.map((row) => JSON.parse(row.snapshotData) as RecordData);
     const states = await getSecondDraftApplicationStates(novelId,
-      batch.flatMap((data) => data.applied && !data.view.reworked ? [data.applied] : []));
+      batch.flatMap((data) => data.applied && !data.view.reworked && !data.view.challengeOf ? [data.applied] : []));
     for (const data of batch) {
+      if (data.view.challengeOf) continue;
       if (data.view.reworked) {
         reworked++;
         continue;

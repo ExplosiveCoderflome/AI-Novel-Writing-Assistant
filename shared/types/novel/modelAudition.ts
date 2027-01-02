@@ -33,6 +33,7 @@ export const auditionSourceSchema = z.object({
 export const auditionBallots = ["a", "b", "tie", "neither", "skip"] as const;
 export const auditionLimits = [512, 1024, 2048] as const;
 const revision = { id, version: id };
+const outputLimit = z.union([z.literal(512), z.literal(1024), z.literal(2048)]);
 export const auditionCurrencies = ["CNY", "USD"] as const;
 const bill = z.object({
   currency: z.enum(auditionCurrencies),
@@ -46,7 +47,12 @@ export const auditionCommandSchema = z.discriminatedUnion("action", [
     confirmed: z.literal(true),
     targets: z.tuple([auditionTargetSchema, auditionTargetSchema]),
     reader: auditionTargetSchema.optional(),
-    outputLimit: z.union([z.literal(512), z.literal(1024), z.literal(2048)]),
+    outputLimit,
+  }).strict(),
+  z.object({ action: z.literal("resolve"), ...revision }).strict(),
+  z.object({ action: z.literal("challenge"), ...revision, guidance: z.string().trim().max(1600), avoid: z.string().trim().max(2400) }).strict(),
+  z.object({
+    action: z.literal("solve"), ...revision, confirmed: z.literal(true), target: auditionTargetSchema, outputLimit,
   }).strict(),
   z.object({ action: z.literal("vote"), ...revision, vote: z.enum(auditionBallots), reason: note }).strict(),
   z.object({
@@ -73,6 +79,7 @@ export type AuditionTarget = z.infer<typeof auditionTargetSchema>;
 export type AuditionSource = z.infer<typeof auditionSourceSchema>;
 export type AuditionCommand = z.infer<typeof auditionCommandSchema>;
 export type AuditionStart = Extract<AuditionCommand, { action: "start" }>;
+export type ChallengeStart = Extract<AuditionCommand, { action: "solve" }>;
 export type AuditionVote = typeof auditionBallots[number];
 
 export interface AuditionReceipt {
@@ -87,12 +94,14 @@ export interface AuditionReceipt {
 export interface AuditionEntry {
   reworked?: boolean;
   revisit?: boolean;
+  resolved?: boolean;
+  challengeOf?: string;
   id: string;
   version: string;
   createdAt: string;
   question: string;
   chapterOrder: number;
-  state: "saved" | "running" | "blind" | "revealed" | "failed" | "cancelled" | "interrupted";
+  state: "saved" | "running" | "blind" | "revealed" | "drafted" | "failed" | "cancelled" | "interrupted";
 }
 
 export type AuditionAdoption = Extract<AuditionCommand, { action: "adopt" }>;
@@ -107,6 +116,9 @@ export interface AuditionPassage {
 }
 
 export interface AuditionView extends AuditionEntry {
+  guidance?: string;
+  avoid?: string;
+  draft?: { text: string; receipt: AuditionReceipt };
   adoption?: {
     candidate: AuditionAdoption["candidate"];
     state: "adopted" | "undone" | "unavailable";

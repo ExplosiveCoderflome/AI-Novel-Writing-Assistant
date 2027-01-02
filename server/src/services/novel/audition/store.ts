@@ -25,8 +25,9 @@ export function conflict(): never {
   });
 }
 
-function entry({ id, version, state, createdAt, question, chapterOrder, reworked, revisit }: AuditionView): AuditionEntry {
-  return { id, version, state, createdAt, question, chapterOrder, reworked, revisit };
+function entry(view: AuditionEntry): AuditionEntry {
+  const { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf } = view;
+  return { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf };
 }
 
 function encode(data: RecordData) {
@@ -69,6 +70,19 @@ export async function capture(novelId: string, source: AuditionSource) {
     view: {
       ...initial(source), language: normalizeWritingLanguage(chapter.novel.writingLanguage),
       excerpt, clipped: excerpt.length < chapter.content.length,
+    },
+  });
+}
+
+/** Keep an independent, reviewable brief. Notes and discarded drafts never follow a link implicitly. */
+export function saveChallenge(novelId: string, data: RecordData, guidance: string, avoid: string) {
+  const { source, language, excerpt, clipped, challengeOf, id } = data.view;
+  const { chapterId, chapterOrder, question, task } = source;
+  return insert(novelId, {
+    forkHash: data.forkHash,
+    view: {
+      ...initial({ chapterId, chapterOrder, question, task, note: "" }),
+      language, excerpt, clipped, challengeOf: challengeOf ?? id, guidance, avoid,
     },
   });
 }

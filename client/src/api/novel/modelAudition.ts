@@ -44,7 +44,7 @@ export async function getAuditionPassage(novelId: string, id: string) {
 
 export async function changeModelAudition(novelId: string, command: AuditionCommand) {
   const { data } = await apiClient.post<ApiResponse<AuditionView | null>>(url(novelId), command, {
-    ...(command.action === "start" ? { timeout: 450_000 } : {}),
+    ...(command.action === "start" || command.action === "solve" ? { timeout: 450_000 } : {}),
     errorPresentation: "inline",
   });
   if (!data.success || (command.action !== "forget" && !data.data)) throw new Error(data.error);
