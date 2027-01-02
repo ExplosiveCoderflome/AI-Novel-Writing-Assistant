@@ -451,6 +451,90 @@ pub fn run_lifecycle_audit(data_dir: &Path, xagent_root: &Path, usage_samples: &
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillHoneRejection {
+    pub ts_utc: String,
+    pub source: String,
+    pub reason: String,
+    pub summary: String,
+}
+
+/// Append a SkillOpt promotion/rejection/ablation verdict to SkillHone (`decision_history.jsonl`).
+pub fn record_skillopt_decision(
+    data_dir: &Path,
+    skill_id: &str,
+    decision: &str,
+    sha256: &str,
+    findings: Vec<String>,
+    rationale: &str,
+) {
+    let _ = append_decision_history(
+        data_dir,
+        &DecisionHistoryEntry {
+            ts_utc: Utc::now().to_rfc3339(),
+            skill_id: skill_id.to_string(),
+            decision: decision.to_string(),
+            skill_sha256: sha256.to_string(),
+            reviewed_by: "auto:skillopt".into(),
+            findings,
+            warnings: Vec::new(),
+            rationale: rationale.to_string(),
+        },
+    );
+}
+
+/// Collect cross-run rejections for `skill_id` from both `decision_history.jsonl`
+/// and prior `.ga-data/skillopt/runs/*/rejected_edits.jsonl` (Rejected-Edit Buffer).
+pub fn read_skillhone_rejections(data_dir: &Path, skill_id: &str, limit: usize) -> Vec<SkillHoneRejection> {
+    let mut out = Vec::new();
+    let sid = skill_id.trim();
+    for ent in read_decision_history(data_dir, 500) {
+        if ent.skill_id == sid
+            && matches!(
+                ent.decision.as_str(),
+                "REJECTED_SIEVE" | "NEEDS_HUMAN_REVIEW" | "SKILLOPT_REJECTED" | "SKILLOPT_NO_PROMOTION"
+            )
+        {
+            out.push(SkillHoneRejection {
+                ts_utc: ent.ts_utc,
+                source: "decision_history".into(),
+                reason: if ent.findings.is_empty() { ent.decision } else { ent.findings.join(",") },
+                summary: ent.rationale,
+            });
+        }
+    }
+    let runs_root = data_dir.join("skillopt").join("runs");
+    if let Ok(rd) = fs::read_dir(&runs_root) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Ok(cfg_raw) = fs::read_to_string(p.join("config.json")) else { continue; };
+            let Ok(cfg_val) = serde_json::from_str::<Value>(&cfg_raw) else { continue; };
+            if cfg_val.get("skill_id").and_then(|v| v.as_str()).unwrap_or("") != sid {
+                continue;
+            }
+            let Ok(rej_raw) = fs::read_to_string(p.join("rejected_edits.jsonl")) else { continue; };
+            for line in rej_raw.lines() {
+                let Ok(v) = serde_json::from_str::<Value>(line) else { continue; };
+                let reason = v.get("reason").and_then(|x| x.as_str()).unwrap_or("rejected").to_string();
+                let ops = v.get("edits").and_then(|x| x.as_array()).map(|arr| {
+                    arr.iter().filter_map(|e| e.get("text").and_then(|t| t.as_str())).take(2).collect::<Vec<_>>().join(" | ")
+                }).unwrap_or_default();
+                out.push(SkillHoneRejection {
+                    ts_utc: v.get("ts_utc").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    source: "skillopt_run".into(),
+                    reason,
+                    summary: ops.chars().take(160).collect(),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.ts_utc.cmp(&b.ts_utc));
+    if out.len() > limit {
+        out.drain(0..out.len() - limit);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

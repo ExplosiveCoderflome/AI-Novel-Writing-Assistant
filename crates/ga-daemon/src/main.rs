@@ -62,6 +62,7 @@ mod security_win32;
 mod seed_loop;
 mod seed_loop_ops;
 mod skillopt;
+mod skillopt_io;
 mod skillopt_runner;
 mod web_research;
 
@@ -118,8 +119,8 @@ fn main() {
         "ip-bundle" | "ip-verify" | "ip-restore" => {
             ip_sovereignty::run_ip_cli(cmd, &args[1..], capability_catalog::DEFAULT_XAGENT_ROOT);
         }
-        "skillopt" | "skillopt-status" => {
-            skillopt_runner::run_skillopt_cli(cmd, &args[1..]);
+        "skillopt" | "skillopt-status" | "skillopt-ablate" => {
+            skillopt_io::run_skillopt_cli(cmd, &args[1..]);
         }
         "context-stress-test" => run_context_stress_test_cli(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
@@ -667,6 +668,7 @@ fn print_usage() {
            ga-daemon serve [--repo-root <dir>] [--data-dir <dir>] [--listen 127.0.0.1:18790]\n\
            ga-daemon evolve --target <rel> --scope <spec> --dev-cmd <cmd> --blind-cmd <cmd> --baseline <f64> [--live-agy | --proposal-file <path>] [--promote]\n\
            ga-daemon skillopt --config <path> [--data-dir <dir>]\n\
+           ga-daemon skillopt-ablate --config <path> [--data-dir <dir>]\n\
            ga-daemon skillopt-status [--data-dir <dir>] [--run-id <id>]\n\
            ga-daemon --simulate-crash",
         env!("CARGO_PKG_VERSION")
