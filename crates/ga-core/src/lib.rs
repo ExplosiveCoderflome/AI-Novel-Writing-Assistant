@@ -10,6 +10,7 @@
 pub mod constitution;
 pub mod context;
 pub mod durable;
+pub mod ecosystem;
 pub mod fsm;
 pub mod ledger;
 pub mod memory;

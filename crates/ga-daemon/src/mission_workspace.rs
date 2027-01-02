@@ -25,16 +25,17 @@ pub fn aliases_file(data_dir: &Path) -> PathBuf {
 }
 
 fn default_aliases(repo_root: &Path) -> Vec<WorkspaceAlias> {
+    let xagent_root = PathBuf::from(crate::ecosystem_topology::resolve_xagent_root());
     vec![
         WorkspaceAlias {
             alias: "xagent".into(),
-            path: r"C:\Users\lilin\xagent\kb".into(),
+            path: xagent_root.join("kb").display().to_string(),
             mode: "ro".into(),
             description: "Personal xagent knowledge base (read-only)".into(),
         },
         WorkspaceAlias {
             alias: "xagent-repo".into(),
-            path: r"C:\Users\lilin\xagent".into(),
+            path: xagent_root.display().to_string(),
             mode: "branch".into(),
             description: "xagent book-to-expert & Z-Library pipeline repository (persistent feat/* branch)".into(),
         },
@@ -46,19 +47,19 @@ fn default_aliases(repo_root: &Path) -> Vec<WorkspaceAlias> {
         },
         WorkspaceAlias {
             alias: "z-qa".into(),
-            path: r"C:\Users\lilin\z-cache\repos\QA".into(),
+            path: crate::ecosystem_topology::resolve_qa_cache_root(),
             mode: "ro".into(),
             description: "Local cached QA monorepo (read-only)".into(),
         },
         WorkspaceAlias {
             alias: "z-cats".into(),
-            path: r"C:\Users\lilin\z-cache\repos\ca-ts".into(),
+            path: crate::ecosystem_topology::resolve_cats_cache_root(),
             mode: "ro".into(),
             description: "Local cached ca-ts repo (read-only)".into(),
         },
         WorkspaceAlias {
             alias: "z-ontology".into(),
-            path: r"C:\Users\lilin\z-cache\repos\OntologyAgent".into(),
+            path: crate::ecosystem_topology::resolve_ontology_cache_root(),
             mode: "ro".into(),
             description: "Local cached OntologyAgent repo (read-only)".into(),
         },

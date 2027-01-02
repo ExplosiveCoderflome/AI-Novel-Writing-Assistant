@@ -546,7 +546,9 @@ pub fn run_ip_cli(cmd: &str, args: &[String], default_xagent: &str) {
         "ip-bundle" => {
             let data_dir = flag("--data-dir").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".ga-data"));
             let xa = flag("--xagent-root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(default_xagent));
-            let br = flag("--brain-root").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Users\lilin\my-agent-brain"));
+            let br = flag("--brain-root")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(crate::ecosystem_topology::resolve_brain_root()));
             let dest = flag("--dest").map(PathBuf::from).unwrap_or_else(|| data_dir.join("ip_bundles"));
             match create_ip_bundle(&data_dir, &xa, &br, &dest, pw.as_bytes()) {
                 Ok(man) => println!("{}", serde_json::to_string_pretty(&man).unwrap_or_default()),

@@ -18,6 +18,9 @@ mod context_stress;
 mod csa_bridge;
 mod decision_boundary;
 mod decision_feedback;
+mod ecosystem_handoffs;
+mod ecosystem_rsi;
+mod ecosystem_topology;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;
@@ -117,7 +120,7 @@ fn main() {
         "backup-export-key" => run_backup_export_key(&args[1..]),
         "backup-restore" => run_backup_restore(&args[1..]),
         "ip-bundle" | "ip-verify" | "ip-restore" => {
-            ip_sovereignty::run_ip_cli(cmd, &args[1..], capability_catalog::DEFAULT_XAGENT_ROOT);
+            ip_sovereignty::run_ip_cli(cmd, &args[1..], &capability_catalog::default_xagent_root());
         }
         "skillopt" | "skillopt-status" | "skillopt-ablate" => {
             skillopt_io::run_skillopt_cli(cmd, &args[1..]);
@@ -529,7 +532,7 @@ fn run_rsi_verify_flywheel(args: &[String]) {
 fn run_kb_index(args: &[String]) {
     let xagent_dir = flag_value(args, "--xagent-dir")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\lilin\xagent\kb"));
+        .unwrap_or_else(|| PathBuf::from(ecosystem_topology::resolve_xagent_root()).join("kb"));
     let data_dir = flag_value(args, "--data-dir")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".ga-data"));

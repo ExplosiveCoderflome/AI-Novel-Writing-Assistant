@@ -10,6 +10,7 @@ This directory hosts canonical specifications, operational runbooks, living wiki
 | [`design.md`](../design.md) | Architecture & design specification: Mermaid topology, 6-layer + L3 design, crate/module map, SQLite/ledger schema, Windows sandboxes, `GAIPV2`, `SkillOpt`, IPC routes |
 | [`docs/testing.md`](./testing.md) | Testing & verification guide: Separation of Powers, Rust/Go/Python unit tests, mutation guards, red-team, privacy 50, Phase 1–4 / IP / `SkillOpt` E2E |
 | [`docs/deployment.md`](./deployment.md) | Deployment & operations runbook: host prerequisites, build, AppContainer Python setup, detached `ga-tray` launch, upgrades, backups, `GAIPV2` migration, troubleshooting |
+| [`docs/architecture/ecosystem-rsi-design.md`](./architecture/ecosystem-rsi-design.md) | Dual-Zone 8-repo RSI & Heuristic Learning architecture (Account A local vs Account B SMB `Z:\` drop-box protocol) |
 | [`docs/wiki/features.md`](./wiki/features.md) | Living Feature Directory (generated from `web/features.json`) |
 | [`docs/wiki/architecture-baseline.md`](./wiki/architecture-baseline.md) | Long-term architecture baseline & complete release lineage (`v1.0` -> `v2.18.1`) |
 | [`roadmap.md`](../roadmap.md) | Stage 0–4 completion & post-Stage 4 roadmap |

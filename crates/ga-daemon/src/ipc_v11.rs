@@ -144,7 +144,9 @@ pub fn try_handle_v11(
                 let _ = writeln!(f, "{}", entry);
             }
             if !override_cat.is_empty() {
-                let ov_path = PathBuf::from(r"C:\Users\lilin\xagent\data\manual_overrides.json");
+                let ov_path = PathBuf::from(crate::ecosystem_topology::resolve_xagent_root())
+                    .join("data")
+                    .join("manual_overrides.json");
                 let mut map: Value = std::fs::read_to_string(&ov_path)
                     .ok()
                     .and_then(|s| serde_json::from_str(&s).ok())
@@ -188,7 +190,7 @@ pub fn try_handle_v11(
                 .get("xagent_dir")
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(r"C:\Users\lilin\xagent\kb"));
+                .unwrap_or_else(|| PathBuf::from(crate::ecosystem_topology::resolve_xagent_root()).join("kb"));
             match LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
                 .and_then(|i| i.sync_markdown_root(&dir))
             {

@@ -1,6 +1,7 @@
-//! Loose-coupled Rust daemon bridge to `C:\Users\lilin\my-agent-brain` via
-//! `scripts/ga_brain_bridge.py` (preserves MacBook/work-laptop P2P sync and
-//! independent zero-knowledge backups without modifying `my-agent-brain`).
+//! Loose-coupled Rust daemon bridge to `my-agent-brain` (resolved via
+//! `ecosystem_topology::resolve_brain_root()`) and `scripts/ga_brain_bridge.py`
+//! (preserves MacBook/work-laptop P2P sync and independent zero-knowledge backups
+//! without modifying `my-agent-brain`).
 
 use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
@@ -12,7 +13,9 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
-pub const DEFAULT_BRAIN_ROOT: &str = r"C:\Users\lilin\my-agent-brain";
+pub fn default_brain_root() -> String {
+    crate::ecosystem_topology::resolve_brain_root()
+}
 
 fn notified_keys() -> &'static Mutex<HashSet<String>> {
     static SET: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -20,10 +23,11 @@ fn notified_keys() -> &'static Mutex<HashSet<String>> {
 }
 
 pub fn brain_repo_exists(cfg_val: Option<&Value>) -> bool {
+    let fallback = default_brain_root();
     let root = cfg_val
         .and_then(|c| c.get("brain_root"))
         .and_then(|v| v.as_str())
-        .unwrap_or(DEFAULT_BRAIN_ROOT);
+        .unwrap_or(&fallback);
     Path::new(root).join("brain.py").is_file()
 }
 
@@ -72,7 +76,7 @@ pub fn get_brain_status(state: &ControlState) -> Value {
     let args = vec![
         "status".into(),
         "--brain-root".into(),
-        DEFAULT_BRAIN_ROOT.into(),
+        default_brain_root(),
     ];
     run_bridge_subcommand(state, &args)
 }
@@ -212,10 +216,11 @@ fn push_new_alerts_and_proposal(state: &ControlState, status: &Value) {
 }
 
 pub fn run_brain_sync_job(state: &ControlState, cfg_val: &Value, dry_run: bool) -> Value {
+    let fallback = default_brain_root();
     let root = cfg_val
         .get("brain_root")
         .and_then(|v| v.as_str())
-        .unwrap_or(DEFAULT_BRAIN_ROOT);
+        .unwrap_or(&fallback);
     let mut args = vec!["sync".into(), "--brain-root".into(), root.into()];
     if dry_run {
         args.push("--dry-run".into());
@@ -244,10 +249,11 @@ pub fn run_brain_sync_job(state: &ControlState, cfg_val: &Value, dry_run: bool) 
 }
 
 pub fn run_brain_dream_job(state: &ControlState, cfg_val: &Value, dry_run: bool) -> Value {
+    let fallback = default_brain_root();
     let root = cfg_val
         .get("brain_root")
         .and_then(|v| v.as_str())
-        .unwrap_or(DEFAULT_BRAIN_ROOT);
+        .unwrap_or(&fallback);
     let mut args = vec!["dream".into(), "--brain-root".into(), root.into()];
     if dry_run {
         args.push("--dry-run".into());
@@ -294,7 +300,7 @@ pub fn handle_brain_review(state: &ControlState, payload: &Value) -> Result<Valu
     let args = vec![
         "review".into(),
         "--brain-root".into(),
-        DEFAULT_BRAIN_ROOT.into(),
+        default_brain_root(),
         "--proposal-id".into(),
         pid.into(),
         "--decision".into(),
@@ -344,7 +350,7 @@ pub fn handle_brain_export_lesson(state: &ControlState, payload: &Value) -> Resu
     let mut args = vec![
         "export-card".into(),
         "--brain-root".into(),
-        DEFAULT_BRAIN_ROOT.into(),
+        default_brain_root(),
         "--title".into(),
         title.into(),
         "--rule".into(),
