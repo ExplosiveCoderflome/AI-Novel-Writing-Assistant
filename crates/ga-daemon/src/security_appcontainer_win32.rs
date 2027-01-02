@@ -389,6 +389,13 @@ mod imp {
 
 pub use imp::spawn_appcontainer_in_hardened_job;
 
+/// Return the GA-managed read-only embeddable Python executable for Tier 2 AppContainer capsules.
+#[allow(dead_code)]
+pub fn appcontainer_python_exe(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let exe = data_dir.join("runtimes").join("python-embed").join("python.exe");
+    exe.is_file().then_some(exe)
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -435,5 +442,54 @@ mod tests {
             Duration::from_secs(10),
         ).expect("ping in appcontainer");
         assert_ne!(net_try.exit_code, Some(0), "Zero-cap AppContainer MUST NOT reach network");
+    }
+
+    #[test]
+    fn appcontainer_runs_embeddable_python_with_read_and_network_isolation() {
+        let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join(".ga-data");
+        let Some(py_exe) = appcontainer_python_exe(&data_dir) else {
+            eprintln!("skipping embeddable python AppContainer test (runtime not provisioned)");
+            return;
+        };
+        let py_dir = py_exe.parent().unwrap();
+        let sysroot = std::env::var("SYSTEMROOT").unwrap_or_else(|_| r"C:\Windows".into());
+        let env = vec![
+            ("SYSTEMROOT".into(), sysroot.clone()),
+            ("WINDIR".into(), sysroot.clone()),
+            ("SYSTEMDRIVE".into(), std::env::var("SYSTEMDRIVE").unwrap_or_else(|_| "C:".into())),
+            ("PATH".into(), format!(r"{};{sysroot}\System32", py_dir.display())),
+        ];
+        let ok = spawn_appcontainer_in_hardened_job(
+            &py_exe.display().to_string(),
+            &["-I".into(), "-c".into(), "print('AC_PY_OK:' + str(6 * 7))".into()],
+            Some(py_dir),
+            &env,
+            Duration::from_secs(15),
+        ).expect("embeddable python compute in appcontainer");
+        assert!(ok.token_is_appcontainer, "expected TokenIsAppContainer == 1");
+        assert_eq!(ok.exit_code, Some(0), "stderr={}", ok.stderr);
+        assert!(ok.stdout.contains("AC_PY_OK:42"), "stdout={}", ok.stdout);
+
+        let canary = std::env::temp_dir().join(format!("ga-ac-py-secret-{}.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&canary, "PY_AC_CANARY").unwrap();
+        let probe_read = format!("open(r'{}', 'r').read()", canary.display());
+        let read_try = spawn_appcontainer_in_hardened_job(
+            &py_exe.display().to_string(),
+            &["-I".into(), "-c".into(), probe_read],
+            Some(py_dir),
+            &env,
+            Duration::from_secs(10),
+        ).expect("embeddable python read probe");
+        let _ = std::fs::remove_file(&canary);
+        assert_ne!(read_try.exit_code, Some(0), "AppContainer Python MUST NOT read Medium-IL file");
+
+        let net_try = spawn_appcontainer_in_hardened_job(
+            &py_exe.display().to_string(),
+            &["-I".into(), "-c".into(), "import socket; socket.create_connection(('1.1.1.1', 443), 2)".into()],
+            Some(py_dir),
+            &env,
+            Duration::from_secs(10),
+        ).expect("embeddable python net probe");
+        assert_ne!(net_try.exit_code, Some(0), "AppContainer Python MUST NOT reach network");
     }
 }
