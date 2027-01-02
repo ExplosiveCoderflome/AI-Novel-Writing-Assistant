@@ -5,13 +5,14 @@
 //! artifacts under `.ga-data/skillopt/runs/<run_id>/` and records a hash-chained
 //! `FlightRecorder` entry upon completion.
 
+use crate::capability_lifecycle::{read_skillhone_rejections, SkillHoneRejection};
 use crate::skillopt::{
     apply_bounded_edits, clip_str, compute_edit_budget, estimate_tokens, evaluate_validation_gate,
     parse_skill_markdown, render_skill_markdown, sha256_hex, AblationEntry, ArchivedRuleRecord,
     EvalSplitResult, RejectedEditRecord, SkillEditOp, SkillOptConfig,
 };
+use crate::skillopt_io::write_skillopt_report;
 use chrono::Utc;
-use ga_core::ledger::FlightRecorder;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::{self, OpenOptions};
@@ -78,7 +79,7 @@ pub fn assert_loopback_url(url: &str) -> Result<(), String> {
     }
 }
 
-fn append_jsonl<T: Serialize>(path: &Path, entry: &T) -> Result<(), String> {
+pub(crate) fn append_jsonl<T: Serialize>(path: &Path, entry: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
     }
@@ -159,12 +160,13 @@ fn run_subprocess_json(cmd_vec: &[String], stdin_payload: &Value, timeout_secs: 
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn invoke_evaluator(
-    cfg: &SkillOptConfig,
+pub(crate) fn invoke_evaluator_cmd(
+    evaluator_cmd: &[String],
     candidate_path: &Path,
     split: &str,
     case_ids: &[String],
     work_dir: &Path,
+    timeout_secs: u64,
 ) -> Result<EvalSplitResult, String> {
     fs::create_dir_all(work_dir).map_err(|e| format!("mkdir work_dir: {e}"))?;
     let payload = json!({
@@ -173,7 +175,7 @@ fn invoke_evaluator(
         "case_ids": case_ids,
         "work_dir": work_dir.display().to_string(),
     });
-    let stdout = run_subprocess_json(&cfg.evaluator_cmd, &payload, cfg.evaluator_timeout_secs)?;
+    let stdout = run_subprocess_json(evaluator_cmd, &payload, timeout_secs)?;
     let raw_json = extract_json_object(&stdout)
         .ok_or_else(|| format!("evaluator_non_json_output: {}", clip_str(&stdout, 200)))?;
     let parsed: EvalSplitResult = serde_json::from_str(&raw_json)
@@ -184,11 +186,22 @@ fn invoke_evaluator(
     Ok(parsed)
 }
 
+fn invoke_evaluator(
+    cfg: &SkillOptConfig,
+    candidate_path: &Path,
+    split: &str,
+    case_ids: &[String],
+    work_dir: &Path,
+) -> Result<EvalSplitResult, String> {
+    invoke_evaluator_cmd(&cfg.evaluator_cmd, candidate_path, split, case_ids, work_dir, cfg.evaluator_timeout_secs)
+}
+
 fn build_reflection_prompt(
     cfg: &SkillOptConfig,
     numbered_skill: &str,
     train: &EvalSplitResult,
     rejected: &[RejectedEditRecord],
+    prior_skillhone: &[SkillHoneRejection],
     meta_skill: &str,
     edit_budget: usize,
     slow_mode: bool,
@@ -210,6 +223,9 @@ Use ONLY anonymized diagnostics. Keep rules crisp, concrete, verifiable, and non
         ));
     }
     let mut rej_lines = String::new();
+    for pr in prior_skillhone.iter().rev().take(8).rev() {
+        rej_lines.push_str(&format!("- [prior:{}] reason={} summary={}\n", pr.source, pr.reason, clip_str(&pr.summary, 100)));
+    }
     for r in rejected.iter().rev().take(12).rev() {
         let ops = r.edits.iter().map(|e| e.summary()).collect::<Vec<_>>().join(" | ");
         rej_lines.push_str(&format!("- e{}s{} reason={} ops=[{}]\n", r.epoch, r.step, r.reason, ops));
@@ -250,6 +266,7 @@ fn propose_edits(
     base_md: &str,
     train: &EvalSplitResult,
     rejected: &[RejectedEditRecord],
+    prior_skillhone: &[SkillHoneRejection],
     meta_skill: &str,
     edit_budget: usize,
     epoch: usize,
@@ -266,6 +283,7 @@ fn propose_edits(
             "numbered_skill": numbered,
             "train": train,
             "rejected_count": rejected.len(),
+            "prior_skillhone_rejections": prior_skillhone,
             "meta_skill": meta_skill,
         });
         let out = run_subprocess_json(&["python".into(), script.clone()], &payload, 30)?;
@@ -274,7 +292,7 @@ fn propose_edits(
     }
 
     assert_loopback_url(&cfg.ollama_url)?;
-    let (sys, user) = build_reflection_prompt(cfg, &numbered, train, rejected, meta_skill, edit_budget, slow_mode);
+    let (sys, user) = build_reflection_prompt(cfg, &numbered, train, rejected, prior_skillhone, meta_skill, edit_budget, slow_mode);
     let url = format!("{}/api/chat", cfg.ollama_url.trim_end_matches('/'));
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(cfg.optimizer_timeout_secs.max(30)))
@@ -380,6 +398,7 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
     let mut best_train = seed_train.clone();
     let mut best_val = seed_val.clone();
     let mut rejected: Vec<RejectedEditRecord> = Vec::new();
+    let prior_skillhone = read_skillhone_rejections(data_dir, &cfg.skill_id, 15);
     let mut accepted_summaries: Vec<String> = Vec::new();
     let mut all_ablations: Vec<AblationEntry> = Vec::new();
     let mut accepted_steps = 0usize;
@@ -395,7 +414,7 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
         let budget = compute_edit_budget(epoch, cfg.epochs, cfg.lr_max_edits, cfg.lr_min_edits, &cfg.lr_schedule);
         for step in 0..cfg.steps_per_epoch {
             let ts = Utc::now().to_rfc3339();
-            let prop = match propose_edits(cfg, &best_md, &best_train, &rejected, &meta_skill, budget, epoch, step, false) {
+            let prop = match propose_edits(cfg, &best_md, &best_train, &rejected, &prior_skillhone, &meta_skill, budget, epoch, step, false) {
                 Ok(p) => p,
                 Err(e) => {
                     rejected_steps += 1;
@@ -564,7 +583,7 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
 
         // Slow / Meta Epoch Update
         if cfg.enable_slow_update {
-            if let Ok(slow_prop) = propose_edits(cfg, &best_md, &best_train, &rejected, &meta_skill, 1, epoch, 99, true) {
+            if let Ok(slow_prop) = propose_edits(cfg, &best_md, &best_train, &rejected, &prior_skillhone, &meta_skill, 1, epoch, 99, true) {
                 let ts = Utc::now().to_rfc3339();
                 if let Ok((slow_md, slow_arch)) = apply_bounded_edits(
                     &best_md, &slow_prop.edits, 1, cfg.max_skill_bytes, cfg.max_skill_tokens, epoch, 99, &ts,
@@ -623,106 +642,6 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
         archived_rules_count: archived_count,
         slow_updates_applied,
     };
-    fs::write(run_dir.join("report.json"), serde_json::to_string_pretty(&report).unwrap_or_default())
-        .map_err(|e| e.to_string())?;
-    let mut md_rep = format!(
-        "# SkillOpt Run Report — `{}` (`{}`)\n\n\
-- Optimizer: `{}` | Held-Out Val: **{:.2} → {:.2} ({:+.2})**\n\
-- Train: {:.2} → {:.2} | Size: {} B (~{} tok) → {} B (~{} tok)\n\
-- Accepted: {} | Rejected: {} | LOO-Ablated: {} | Archived: {} | Slow Updates: {}\n\
-- Best Skill SHA-256: `{}`\n\n\
-## Held-Out Validation Cases\n| Case | Seed | Best | Delta |\n| :--- | :---: | :---: | :---: |\n",
-        report.run_id, report.skill_id, report.optimizer_model,
-        report.seed_val_score, report.best_val_score, report.val_delta,
-        report.seed_train_score, report.best_train_score,
-        report.seed_bytes, report.seed_tokens, report.best_bytes, report.best_tokens,
-        report.accepted_steps, report.rejected_steps, report.ablated_rules,
-        report.archived_rules_count, report.slow_updates_applied, report.best_skill_sha256
-    );
-    for (cid, s_score) in &report.seed_val_cases {
-        let b_score = report.best_val_cases.iter().find(|(k, _)| k == cid).map(|(_, v)| *v).unwrap_or(0.0);
-        md_rep.push_str(&format!("| `{cid}` | {s_score:.2} | {b_score:.2} | {:+.2} |\n", b_score - s_score));
-    }
-    fs::write(run_dir.join("report.md"), md_rep).map_err(|e| e.to_string())?;
-
-    let ledger_path = data_dir.join("flight_recorder.jsonl");
-    if let Ok(mut rec) = FlightRecorder::open(&ledger_path) {
-        let _ = rec.append(
-            &report.run_id,
-            "skillopt_run_completed",
-            "skillopt_runner",
-            json!({
-                "skill_id": report.skill_id,
-                "seed_val": report.seed_val_score,
-                "best_val": report.best_val_score,
-                "val_delta": report.val_delta,
-                "accepted": report.accepted_steps,
-                "rejected": report.rejected_steps,
-                "ablated": report.ablated_rules,
-                "best_sha256": report.best_skill_sha256,
-            }),
-        );
-    }
+    write_skillopt_report(data_dir, &run_dir, &report)?;
     Ok(report)
-}
-
-pub fn list_skillopt_runs(data_dir: &Path, limit: usize) -> Vec<SkillOptReport> {
-    let root = skillopt_runs_root(data_dir);
-    let Ok(rd) = fs::read_dir(&root) else { return Vec::new(); };
-    let mut reports = Vec::new();
-    for ent in rd.flatten() {
-        let rp = ent.path().join("report.json");
-        if let Ok(raw) = fs::read_to_string(&rp) {
-            if let Ok(rep) = serde_json::from_str::<SkillOptReport>(&raw) {
-                reports.push(rep);
-            }
-        }
-    }
-    reports.sort_by(|a, b| b.completed_at_utc.cmp(&a.completed_at_utc));
-    reports.truncate(limit.max(1));
-    reports
-}
-
-pub fn run_skillopt_cli(cmd: &str, args: &[String]) {
-    let flag = |name: &str| -> Option<String> {
-        let mut i = 0;
-        while i < args.len() {
-            if args[i] == name { return args.get(i + 1).cloned(); }
-            if let Some(rest) = args[i].strip_prefix(&format!("{name}=")) { return Some(rest.to_string()); }
-            i += 1;
-        }
-        None
-    };
-    let data_dir = flag("--data-dir").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".ga-data"));
-    if cmd == "skillopt-status" {
-        let runs = list_skillopt_runs(&data_dir, 20);
-        if let Some(rid) = flag("--run-id") {
-            match runs.into_iter().find(|r| r.run_id == rid) {
-                Some(r) => println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()),
-                None => { eprintln!("run_id not found: {rid}"); std::process::exit(1); }
-            }
-        } else {
-            println!("{}", serde_json::to_string_pretty(&json!({"count": runs.len(), "runs": runs})).unwrap_or_default());
-        }
-        return;
-    }
-    let Some(cfg_path) = flag("--config") else {
-        eprintln!("--config <path> required");
-        std::process::exit(2);
-    };
-    let raw = fs::read_to_string(&cfg_path).unwrap_or_else(|e| {
-        eprintln!("failed to read config {cfg_path}: {e}");
-        std::process::exit(2);
-    });
-    let cfg: SkillOptConfig = serde_json::from_str(&raw).unwrap_or_else(|e| {
-        eprintln!("invalid SkillOptConfig JSON: {e}");
-        std::process::exit(2);
-    });
-    match run_skillopt(&data_dir, &cfg) {
-        Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
-        Err(e) => {
-            eprintln!("skillopt error: {e}");
-            std::process::exit(1);
-        }
-    }
 }

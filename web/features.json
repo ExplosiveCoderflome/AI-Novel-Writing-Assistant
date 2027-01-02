@@ -1211,23 +1211,29 @@
       "name_zh": "通用离线 SkillOpt 技能优化器（零退化门禁与留一消融）",
       "summary": "Domain-agnostic offline optimizer inspired by microsoft/SkillOpt (arXiv:2605.23904 + SkillOpt-Sleep) that treats SKILL.md rules as bounded trainable parameters over pluggable evaluators, combining immutable locked sections, cosine/linear textual LR budgets, Rejected-Edit Buffer reflection, Coach meta-skill updates, held-out gate_no_regression validation, and leave-one-out edit ablation.",
       "summary_zh": "通用离线技能提纯引擎：把 SKILL.md 规则当作有界可训练参数，锁定诚信红线不可改，按学习率步长限量增删改，注入历史被拒编辑记忆，用留出集零退化门禁和留一消融剔除废话，全程本机 4090 离线零外泄运行。",
-      "how_to_use": "Run ga-daemon skillopt --config <cfg.json> [--data-dir <dir>] or POST /capabilities/skillopt/run; inspect runs via ga-daemon skillopt-status or GET /capabilities/skillopt/history.",
-      "how_to_use_zh": "运行 ga-daemon skillopt --config <配置.json> 或调用 /capabilities/skillopt/run，可用 scripts/eval_p0_skillopt_cats.py 一键在 xagent 咨询/AWS 技能与 ca-ts 基准上跑通闭环。",
+      "how_to_use": "Run ga-daemon skillopt --config <cfg.json> [--data-dir <dir>], ga-daemon skillopt-ablate --config <cfg.json>, or POST /capabilities/skillopt/run | /ablate; inspect runs via ga-daemon skillopt-status or GET /capabilities/skillopt/history.",
+      "how_to_use_zh": "运行 ga-daemon skillopt / skillopt-ablate 或调用 /capabilities/skillopt/run | /ablate；SkillHone 会跨轮自动回喂历史被拒编辑，并用 AblationPruner 软归档零收益规则。",
       "triggers": [
         "ga-daemon skillopt",
+        "ga-daemon skillopt-ablate",
         "ga-daemon skillopt-status",
         "POST /capabilities/skillopt/run",
+        "POST /capabilities/skillopt/ablate",
         "GET /capabilities/skillopt/history"
       ],
       "endpoints": [
         "POST /capabilities/skillopt/run",
+        "POST /capabilities/skillopt/ablate",
         "GET /capabilities/skillopt/history"
       ],
       "files": [
         "crates/ga-daemon/src/skillopt.rs",
+        "crates/ga-daemon/src/skillopt_io.rs",
         "crates/ga-daemon/src/skillopt_runner.rs",
+        "crates/ga-daemon/src/capability_lifecycle.rs",
         "scripts/skillopt_cats_eval.py",
-        "scripts/eval_p0_skillopt_cats.py"
+        "scripts/eval_p0_skillopt_cats.py",
+        "scripts/eval_p1_skillhone_ablation.py"
       ]
     }
   ]
