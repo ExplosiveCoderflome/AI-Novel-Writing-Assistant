@@ -13,6 +13,12 @@
 //!    and `check_monotonic_qa_patch` rejects patches that delete files or weaken test/assert counts.
 //! 4. **RSIBench Held-Out Requirement**: `AutoWorktree` requires a non-empty `heldout_eval_cmd`.
 
+pub mod guards;
+pub use guards::{
+    check_monotonic_qa_patch, check_safe_direct_sync_path, classify_sync_outcome, SyncLedgerEntry,
+    SyncObservedOutcome, SyncedFileRecord,
+};
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -36,6 +42,7 @@ pub enum TrustZone {
 #[serde(rename_all = "snake_case")]
 pub enum MutationPolicy {
     AutoWorktree,
+    DirectSyncOnCleanTree,
     ProposalOnly,
     MonotonicProposalOnly,
     ReadOnlyJudge,
@@ -124,7 +131,7 @@ fn join_win(base: &str, child: &str) -> String {
     }
 }
 
-fn normalize_path_key(raw: &str) -> String {
+pub(crate) fn normalize_path_key(raw: &str) -> String {
     let mut s = raw
         .trim()
         .trim_matches('"')
@@ -140,7 +147,7 @@ fn normalize_path_key(raw: &str) -> String {
     s
 }
 
-fn has_traversal_segment(raw: &str) -> bool {
+pub(crate) fn has_traversal_segment(raw: &str) -> bool {
     raw.replace('/', "\\")
         .split('\\')
         .any(|seg| seg.trim().trim_matches('"').trim_matches('\'') == "..")
@@ -236,11 +243,11 @@ impl EcosystemTopology {
                 ownership_zone: OwnershipZone::RemoteShareOwned,
                 github_account_zone: "account_b".into(),
                 trust_zone: TrustZone::CorpIsolated,
-                mutation_policy: MutationPolicy::ProposalOnly,
+                mutation_policy: MutationPolicy::DirectSyncOnCleanTree,
                 local_root: None,
                 remote_share_root: Some(join_win(z_share_root, "SkillMarts")),
                 cache_root: Some(join_win(z_cache_root, "repos\\SkillMarts")),
-                dropbox_rel: Some(".ga-proposals".into()),
+                dropbox_rel: None,
                 dev_eval_cmd: None,
                 heldout_eval_cmd: None,
                 error_budget_4w: 0.05,
@@ -251,11 +258,11 @@ impl EcosystemTopology {
                 ownership_zone: OwnershipZone::RemoteShareOwned,
                 github_account_zone: "account_b".into(),
                 trust_zone: TrustZone::CorpIsolated,
-                mutation_policy: MutationPolicy::ProposalOnly,
+                mutation_policy: MutationPolicy::DirectSyncOnCleanTree,
                 local_root: None,
                 remote_share_root: Some(join_win(z_share_root, "OntologyAgent")),
                 cache_root: Some(join_win(z_cache_root, "repos\\OntologyAgent")),
-                dropbox_rel: Some(".ga-proposals".into()),
+                dropbox_rel: None,
                 dev_eval_cmd: None,
                 heldout_eval_cmd: None,
                 error_budget_4w: 0.05,
@@ -266,11 +273,11 @@ impl EcosystemTopology {
                 ownership_zone: OwnershipZone::RemoteShareOwned,
                 github_account_zone: "account_b".into(),
                 trust_zone: TrustZone::CorpIsolated,
-                mutation_policy: MutationPolicy::ProposalOnly,
+                mutation_policy: MutationPolicy::DirectSyncOnCleanTree,
                 local_root: None,
                 remote_share_root: Some(join_win(z_share_root, "ca-ts")),
                 cache_root: Some(join_win(z_cache_root, "repos\\ca-ts")),
-                dropbox_rel: Some(".ga-proposals".into()),
+                dropbox_rel: None,
                 dev_eval_cmd: Some("npm run build".into()),
                 heldout_eval_cmd: None,
                 error_budget_4w: 0.05,
@@ -387,11 +394,13 @@ impl EcosystemTopology {
                         "remote_share_owned repo '{id}' requires non-empty cache_root"
                     ));
                 }
-                let dropbox = r.dropbox_rel.as_deref().unwrap_or("").replace('/', "\\");
-                if !dropbox.starts_with(".ga-proposals") {
-                    errs.push(format!(
-                        "remote_share_owned repo '{id}' dropbox_rel must start with '.ga-proposals'"
-                    ));
+                if let Some(d) = r.dropbox_rel.as_deref() {
+                    let dropbox = d.replace('/', "\\");
+                    if !dropbox.is_empty() && !dropbox.starts_with(".ga-proposals") {
+                        errs.push(format!(
+                            "remote_share_owned repo '{id}' dropbox_rel must start with '.ga-proposals'"
+                        ));
+                    }
                 }
             }
             if r.mutation_policy == MutationPolicy::AutoWorktree
@@ -650,42 +659,6 @@ pub fn check_remote_share_write_path(
         }
         return Err(format!(
             "dropbox-only blocked: write '{target_path}' outside '{allowed_proposals}' or '{allowed_inbox}'"
-        ));
-    }
-    Ok(())
-}
-
-/// **QA Separation of Powers** monotonic tightening check for unified diff patches.
-pub fn check_monotonic_qa_patch(patch_text: &str) -> Result<(), String> {
-    let mut added_checks = 0usize;
-    let mut removed_checks = 0usize;
-    for line in patch_text.lines() {
-        if line.starts_with("deleted file mode") || line.trim() == "+++ /dev/null" {
-            return Err("qa monotonic policy blocked: patch deletes a file".into());
-        }
-        if line.starts_with("+++ ") || line.starts_with("--- ") || line.starts_with("@@") {
-            continue;
-        }
-        let marker_hit = |s: &str| {
-            let l = s.to_ascii_lowercase();
-            l.contains("#[test]")
-                || l.contains("def test_")
-                || l.contains("assert")
-                || l.contains("check_")
-        };
-        if let Some(body) = line.strip_prefix('+') {
-            if marker_hit(body) {
-                added_checks += 1;
-            }
-        } else if let Some(body) = line.strip_prefix('-') {
-            if marker_hit(body) {
-                removed_checks += 1;
-            }
-        }
-    }
-    if removed_checks > added_checks {
-        return Err(format!(
-            "qa monotonic policy blocked: patch removes {removed_checks} test/assert/check line(s) with only {added_checks} added"
         ));
     }
     Ok(())
