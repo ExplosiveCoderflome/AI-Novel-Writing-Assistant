@@ -484,17 +484,27 @@ pub fn run_target_cycle_with_source(
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             run_status = if ok { "ok" } else { "degraded" }.into();
             mark_run(&run_status);
-            {
-                let _lg = state.ledger_lock.lock();
-                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
-                    let _ = rec.append(
-                        target_id,
-                        "ecosystem_rsi_sync_completed",
-                        "autonomy",
-                        parsed.clone(),
-                    );
-                }
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(
+                    target_id,
+                    "ecosystem_rsi_sync_completed",
+                    "autonomy",
+                    parsed.clone(),
+                );
             }
+            parsed
+        }
+        "ecosystem_weekly_ablation" => {
+            let parsed = crate::ecosystem_governance::run_weekly_ecosystem_ablation(
+                &state.data_dir,
+                &state.repo_root,
+                dry_run,
+            )
+            .unwrap_or_else(|e| json!({"ok": false, "error": e}));
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "error" }.into();
+            mark_run(&run_status);
             parsed
         }
         "recipe_mission" => {

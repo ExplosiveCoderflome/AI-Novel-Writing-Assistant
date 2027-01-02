@@ -54,6 +54,8 @@ pub struct SkillOptReport {
     pub ablated_rules: usize,
     pub archived_rules_count: usize,
     pub slow_updates_applied: usize,
+    #[serde(default)]
+    pub ruler_si_early_stops: usize,
 }
 
 pub fn skillopt_runs_root(data_dir: &Path) -> PathBuf {
@@ -406,6 +408,7 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
     let mut ablated_rules = 0usize;
     let mut archived_count = 0usize;
     let mut slow_updates_applied = 0usize;
+    let mut ruler_si_early_stops = 0usize;
 
     let mut meta_skill = build_meta_skill(0, &best_val, best_md.len(), &accepted_summaries, &rejected, 0);
     fs::write(&meta_path, &meta_skill).map_err(|e| e.to_string())?;
@@ -477,8 +480,26 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
                 continue;
             }
 
-            let cand_val = match invoke_evaluator(cfg, &snap_path, "val", &cfg.val_cases, &eval_work.join(format!("e{epoch}s{step}_val"))) {
-                Ok(r) => r,
+            let cand_val = match crate::skillopt_io::eval_val_with_ruler_si(
+                cfg, &snap_path, &best_val, &eval_work.join(format!("e{epoch}s{step}_val")),
+            ) {
+                Ok(Ok(r)) => r,
+                Ok(Err(early_reason)) => {
+                    rejected_steps += 1;
+                    ruler_si_early_stops += 1;
+                    let rec = RejectedEditRecord {
+                        ts_utc: ts.clone(), epoch, step, edits: prop.edits, reason: early_reason.clone(),
+                        train_score: cand_train.aggregate_score, val_score: None, best_val_score: best_val.aggregate_score,
+                    };
+                    append_jsonl(&rejected_path, &rec)?;
+                    append_jsonl(&history_path, &json!({
+                        "ts_utc": ts, "phase": "step", "epoch": epoch, "step": step, "lr_budget": budget,
+                        "train_score": cand_train.aggregate_score, "val_score": Value::Null,
+                        "bytes": cand_md.len(), "verdict": "REJECT_RULER_SI", "reason": early_reason
+                    }))?;
+                    rejected.push(rec);
+                    continue;
+                }
                 Err(e) => {
                     rejected_steps += 1;
                     let rec = RejectedEditRecord {
@@ -641,6 +662,7 @@ pub fn run_skillopt(data_dir: &Path, cfg: &SkillOptConfig) -> Result<SkillOptRep
         ablated_rules,
         archived_rules_count: archived_count,
         slow_updates_applied,
+        ruler_si_early_stops,
     };
     write_skillopt_report(data_dir, &run_dir, &report)?;
     Ok(report)
