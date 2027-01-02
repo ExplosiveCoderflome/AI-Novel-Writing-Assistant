@@ -218,8 +218,8 @@ export async function createAntiAiRule(payload: {
   severity: AntiAiRule["severity"];
   description: string;
   detectPatterns?: string[];
-  rewriteSuggestion?: string;
-  promptInstruction?: string;
+  rewriteSuggestion?: string | null;
+  promptInstruction?: string | null;
   autoRewrite?: boolean;
   enabled?: boolean;
   globalBaselineEnabled?: boolean;
@@ -229,14 +229,13 @@ export async function createAntiAiRule(payload: {
 }
 
 export async function updateAntiAiRule(id: string, payload: Partial<{
-  key: string;
   name: string;
   type: AntiAiRule["type"];
   severity: AntiAiRule["severity"];
   description: string;
   detectPatterns: string[];
-  rewriteSuggestion: string;
-  promptInstruction: string;
+  rewriteSuggestion: string | null;
+  promptInstruction: string | null;
   autoRewrite: boolean;
   enabled: boolean;
   globalBaselineEnabled: boolean;

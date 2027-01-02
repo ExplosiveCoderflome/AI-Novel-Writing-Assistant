@@ -177,7 +177,7 @@ export default function AntiAiRulesPage() {
         return;
       }
       setForm({
-        key: result.draft.key,
+        key: editingRule?.key ?? result.draft.key,
         name: result.draft.name,
         type: result.draft.type,
         severity: result.draft.severity,
@@ -265,7 +265,8 @@ export default function AntiAiRulesPage() {
       return;
     }
     if (editingRule) {
-      updateMutation.mutate({ id: editingRule.id, payload });
+      const { key: _key, ...changes } = payload;
+      updateMutation.mutate({ id: editingRule.id, payload: changes });
       return;
     }
     createMutation.mutate(payload);
@@ -315,7 +316,7 @@ export default function AntiAiRulesPage() {
         <AntiAiRuleList
           rules={filteredRules}
           loading={rulesQuery.isLoading}
-          error={rulesQuery.isError ? "规则加载失败，请重新加载。" : undefined}
+          error={rulesQuery.isError ? uiI18n.t("rulesLoadFailed", { ns: "antiAiRules" }) : undefined}
           onRetry={() => { void rulesQuery.refetch(); }}
           filter={filter}
           isSaving={isSaving}
@@ -332,7 +333,7 @@ export default function AntiAiRulesPage() {
             styleProfileId={previewStyleProfileId}
             effective={effective}
             loading={effectiveQuery.isFetching}
-            error={effectiveQuery.isError ? "生效规则加载失败，请重新加载后测试。" : undefined}
+            error={effectiveQuery.isError ? uiI18n.t("effectiveLoadFailed", { ns: "antiAiRules" }) : undefined}
             onRetry={() => { void effectiveQuery.refetch(); }}
             onStyleProfileChange={setPreviewStyleProfileId}
           />

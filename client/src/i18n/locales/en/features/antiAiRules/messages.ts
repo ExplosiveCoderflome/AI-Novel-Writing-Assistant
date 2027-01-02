@@ -1,4 +1,11 @@
 export default {
+  "styleOnly": "Style-specific",
+  "disabled": "Disabled",
+  "stableKey": "The rule key cannot be changed after creation.",
+  "rulesLoadFailed": "Could not load rules. Reload the list.",
+  "effectiveLoadFailed": "Could not load the active rules. Reload them before testing.",
+  "emptyGlobal": "No global defaults.",
+  "emptySpecific": "No additional style-specific rules apply.",
   "antiAiRulesTitle": "Anti-AI Rules",
   "antiAiRulesSubtitle": "Reduce template feel and preserve character voice. Choose generation rules, then test the effect with a passage of manuscript.",
   "effectTest": "Effect Test",

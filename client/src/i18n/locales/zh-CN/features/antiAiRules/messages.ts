@@ -1,4 +1,11 @@
 export default {
+  "styleOnly": "写法专属可用",
+  "disabled": "已停用",
+  "stableKey": "创建后不能修改规则标识。",
+  "rulesLoadFailed": "规则加载失败，请重新加载。",
+  "effectiveLoadFailed": "生效规则加载失败，请重新加载后测试。",
+  "emptyGlobal": "没有全局默认规则。",
+  "emptySpecific": "此范围未叠加写法专属规则。",
   "antiAiRulesTitle": "反 AI 规则",
   "antiAiRulesSubtitle": "减少模板感，保留人物口吻。选择生成规则，再用一段正文试试效果。",
   "effectTest": "效果测试",

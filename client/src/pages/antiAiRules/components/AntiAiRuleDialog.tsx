@@ -79,9 +79,11 @@ export default function AntiAiRuleDialog(props: AntiAiRuleDialogProps) {
               <span className="font-medium">{uiI18n.t("ruleKey", {ns: "antiAiRules"})}</span>
               <Input
                 value={props.form.key}
+                readOnly={Boolean(props.editingRule)}
                 placeholder={uiI18n.t("ruleKeyPlaceholder", {ns: "antiAiRules"})}
                 onChange={(event) => props.onFormChange({ key: event.target.value })}
               />
+              <span className="block text-xs text-muted-foreground">{uiI18n.t("stableKey", { ns: "antiAiRules" })}</span>
             </label>
             <label className="space-y-1.5 text-sm">
               <span className="font-medium">{uiI18n.t("ruleName", {ns: "antiAiRules"})}</span>

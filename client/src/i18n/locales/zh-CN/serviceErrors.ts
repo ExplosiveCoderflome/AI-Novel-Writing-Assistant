@@ -1,4 +1,6 @@
 export default {
+  "antiAiRuleKeyTaken": "规则标识已存在，请换一个标识。",
+  "antiAiRuleNotFound": "找不到这条规则，请刷新列表后重试。",
   "auditionAdviceInvalid": "模型建议缺少有效依据，未保存。请核对试写小结后再试。",
   "auditionAdviceStale": "可用模型或试写证据有变化，请刷新小结，重新核对。",
   "auditionAdviceBusy": "本书的建议正在生成，请稍后刷新试写小结。",

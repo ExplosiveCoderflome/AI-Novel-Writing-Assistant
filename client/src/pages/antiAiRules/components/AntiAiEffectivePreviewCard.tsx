@@ -44,8 +44,8 @@ export default function AntiAiEffectivePreviewCard(props: AntiAiEffectivePreview
             <span className="flex items-center gap-1">{uiI18n.t("viewRules", {ns: "antiAiRules"})}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none" /></span>
           </summary>
           <div className="mt-3 max-h-64 space-y-4 overflow-y-auto rounded-lg bg-muted/30 p-3">
-            <EffectiveRuleList title={uiI18n.t("globalDefaultRules", {ns: "antiAiRules"})} rules={props.effective.globalBaselineRules} empty="没有全局默认规则。" />
-            <EffectiveRuleList title={uiI18n.t("profileSpecificRules", {ns: "antiAiRules"})} rules={props.effective.styleSpecificRules} empty="此范围未叠加写法专属规则。" />
+            <EffectiveRuleList title={uiI18n.t("globalDefaultRules", {ns: "antiAiRules"})} rules={props.effective.globalBaselineRules} empty={uiI18n.t("emptyGlobal", { ns: "antiAiRules" })} />
+            <EffectiveRuleList title={uiI18n.t("profileSpecificRules", {ns: "antiAiRules"})} rules={props.effective.styleSpecificRules} empty={uiI18n.t("emptySpecific", { ns: "antiAiRules" })} />
           </div>
         </details>
       ) : null}

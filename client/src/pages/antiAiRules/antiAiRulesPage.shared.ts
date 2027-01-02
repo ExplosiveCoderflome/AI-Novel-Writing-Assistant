@@ -30,17 +30,17 @@ export const emptyForm: RuleFormState = {
   autoRewrite: false,
 };
 
-export const typeLabels: Record<AntiAiRule["type"], string> = {
-  forbidden: "禁用",
-  risk: "风险",
-  encourage: "鼓励",
-};
+export const typeLabels = {
+  forbidden: "typeForbidden",
+  risk: "typeRisk",
+  encourage: "typeEncourage",
+} as const satisfies Record<AntiAiRule["type"], string>;
 
-export const severityLabels: Record<AntiAiRule["severity"], string> = {
-  low: "低",
-  medium: "中",
-  high: "高",
-};
+export const severityLabels = {
+  low: "severityLow",
+  medium: "severityMedium",
+  high: "severityHigh",
+} as const satisfies Record<AntiAiRule["severity"], string>;
 
 export function ruleToForm(rule: AntiAiRule): RuleFormState {
   return {
@@ -73,8 +73,8 @@ export function buildPayload(form: RuleFormState) {
     severity: form.severity,
     description: form.description.trim(),
     detectPatterns: parsePatternText(form.detectPatternsText),
-    promptInstruction: form.promptInstruction.trim() || undefined,
-    rewriteSuggestion: form.rewriteSuggestion.trim() || undefined,
+    promptInstruction: form.promptInstruction.trim() || null,
+    rewriteSuggestion: form.rewriteSuggestion.trim() || null,
     enabled: form.enabled,
     globalBaselineEnabled: form.globalBaselineEnabled,
     autoRewrite: form.autoRewrite,

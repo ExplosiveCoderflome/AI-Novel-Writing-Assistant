@@ -24,10 +24,10 @@ interface AntiAiRuleListProps {
 }
 
 const filters = [
-  ["all", "全部"],
-  ["global", "全局默认"],
-  ["style", "写法专属可用"],
-  ["disabled", "已停用"],
+  ["all", "allRules"],
+  ["global", "globalDefault"],
+  ["style", "styleOnly"],
+  ["disabled", "disabled"],
 ] as const;
 
 export default function AntiAiRuleList(props: AntiAiRuleListProps) {
@@ -57,7 +57,7 @@ export default function AntiAiRuleList(props: AntiAiRuleListProps) {
               aria-pressed={props.filter === value}
               className={cn("h-8 text-xs text-muted-foreground", props.filter === value && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")}
               onClick={() => props.onFilterChange(value)}>
-              {label}
+              {uiI18n.t(label, { ns: "antiAiRules" })}
             </Button>
           ))}
         </div>
@@ -86,7 +86,12 @@ export default function AntiAiRuleList(props: AntiAiRuleListProps) {
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0 flex-1 basis-48">
                   <h3 className="break-words text-base font-semibold leading-6">{rule.name}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground"><UiText namespace="antiAiRules" messageKey="typeAndAlertLevel" values={{value1: (typeLabels[rule.type]), value2: (severityLabels[rule.severity])}} /></p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    <UiText namespace="antiAiRules" messageKey="typeAndAlertLevel" values={{
+                      value1: uiI18n.t(typeLabels[rule.type], { ns: "antiAiRules" }),
+                      value2: uiI18n.t(severityLabels[rule.severity], { ns: "antiAiRules" }),
+                    }} />
+                  </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <Button type="button" variant="ghost" size="sm" aria-pressed={isTesting}
