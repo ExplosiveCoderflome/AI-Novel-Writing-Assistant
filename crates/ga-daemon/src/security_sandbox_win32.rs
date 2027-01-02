@@ -382,6 +382,7 @@ pub use imp::spawn_low_il_in_hardened_job;
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn low_il_child_can_write_scratch_and_is_kernel_blocked_on_medium_il_parent() {

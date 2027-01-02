@@ -124,6 +124,44 @@ pub fn try_handle_capabilities(
             }
             Some(write_json(stream, 200, json!({"approval_token": serde_json::to_string(&tok).unwrap_or_default(), "payload_sha256": payload_sha, "expires_at_unix": expires})))
         }
+        ("POST", "/capabilities/intake/submit") => {
+            let req: crate::capability_lifecycle::IntakeCandidateRequest = match serde_json::from_slice(body) {
+                Ok(r) => r,
+                Err(e) => return Some(write_json(stream, 400, json!({"error": format!("invalid intake request: {e}")}))),
+            };
+            let sm = PathBuf::from(std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into()));
+            let verdict = crate::capability_lifecycle::submit_intake_candidate(&state.data_dir, &sm, &req);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(&verdict.id, "capability_intake", "capability_lifecycle", json!({"decision": verdict.decision, "findings": verdict.findings}));
+                }
+            }
+            Some(write_json(stream, 200, serde_json::to_value(verdict).unwrap_or_default()))
+        }
+        ("POST", "/capabilities/lifecycle/audit") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let xa = PathBuf::from(std::env::var("GA_XAGENT_ROOT").unwrap_or_else(|_| DEFAULT_XAGENT_ROOT.into()));
+            let samples: Vec<crate::capability_lifecycle::UsageSample> = val
+                .get("usage_samples")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            let rep = crate::capability_lifecycle::run_lifecycle_audit(&state.data_dir, &xa, &samples);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append("lifecycle-audit", "capability_lifecycle_audit", "capability_lifecycle", json!({"hotspots": rep["hotspots"].as_array().map(|a| a.len()).unwrap_or(0), "stale_flagged": rep["stale_flagged"].as_array().map(|a| a.len()).unwrap_or(0)}));
+                }
+            }
+            Some(write_json(stream, 200, rep))
+        }
+        ("GET", "/capabilities/lifecycle/history") => {
+            let limit = qparam(query, "limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(50).clamp(1, 200);
+            let entries = crate::capability_lifecycle::read_decision_history(&state.data_dir, limit);
+            let staged = crate::capability_lifecycle::count_staged_intake(&state.data_dir);
+            Some(write_json(stream, 200, json!({"count": entries.len(), "staged_count": staged, "recent_entries": entries})))
+        }
         ("POST", "/capabilities/refresh") => {
             let t0 = Instant::now();
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
