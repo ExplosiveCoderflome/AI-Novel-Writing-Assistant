@@ -17,6 +17,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE_RS = Path("crates/ga-daemon/src/mission_workspace.rs")
+ARTIFACT_DLP_RS = Path("crates/ga-daemon/src/artifact_dlp.rs")
 TLA_SPEC = Path("formal/MissionRunner.tla")
 
 MUTANTS = [
@@ -38,9 +39,10 @@ MUTANTS = [
     },
     {
         "id": "artifact_dlp_guard",
-        "target": '                if let Err(violations) = egress_dlp_check(text, &empty_vault, &[]) {\n                    let msg = violations\n                        .iter()\n                        .map(|v| format!("{:?}", v))\n                        .collect::<Vec<_>>()\n                        .join(", ");\n                    return Err(format!("artifact blocked by egress DLP: {msg}"));\n                }\n                let lc_text = text.to_ascii_lowercase();\n                for marker in ["sk-proj-", "ghp_", "akia", "-----begin private key-----"] {',
-        "replacement": '                let _ = egress_dlp_check(text, &empty_vault, &[]);\n                let lc_text = text.to_ascii_lowercase();\n                for marker in ["__disabled_marker__"] {',
-        "negative_test": "mission_workspace::tests::artifact_dlp_guard_blocks_secrets_traversal_and_allows_clean_report",
+        "file": "crates/ga-daemon/src/artifact_dlp.rs",
+        "target": 'fn scan_bytes_payload(bytes: &[u8], extra_secrets: &[&str]) -> Result<(), String> {',
+        "replacement": 'fn scan_bytes_payload(bytes: &[u8], extra_secrets: &[&str]) -> Result<(), String> {\n    if true { let _ = (bytes, extra_secrets); return Ok(()); }',
+        "negative_test": "artifact_dlp::tests::blocks_base64_json_escaped_and_zipped_secrets_while_allowing_clean_report",
     },
     {
         "id": "readonly_memory_brief_guard",
@@ -81,10 +83,9 @@ def run_cargo_test(cwd: Path, target_dir: Path, test_filter: str) -> subprocess.
 
 
 def main() -> int:
-    defender_files = [REPO_ROOT / WORKSPACE_RS, REPO_ROOT / TLA_SPEC]
+    defender_files = [REPO_ROOT / WORKSPACE_RS, REPO_ROOT / ARTIFACT_DLP_RS, REPO_ROOT / TLA_SPEC]
     pre_hashes = {str(p.relative_to(REPO_ROOT)): sha256_file(p) for p in defender_files if p.is_file()}
 
-    src_text = (REPO_ROOT / WORKSPACE_RS).read_text(encoding="utf-8")
     target_dir = REPO_ROOT / "target" / "guard-mut-cache"
     tmp_root = Path(tempfile.mkdtemp(prefix="ga_v18_mut_"))
 
@@ -94,7 +95,6 @@ def main() -> int:
 
     try:
         copy_minimal_workspace(tmp_root)
-        mut_file = tmp_root / WORKSPACE_RS
 
         # Mandatory positive sanity baseline before any mutation.
         sanity = run_cargo_test(tmp_root, target_dir, "mission_workspace::tests::readonly_memory_brief_skips_short_prompts_and_caps_length")
@@ -103,6 +103,9 @@ def main() -> int:
             return 2
 
         for m in MUTANTS:
+            rel_file = Path(m.get("file") or WORKSPACE_RS)
+            mut_file = tmp_root / rel_file
+            src_text = (REPO_ROOT / rel_file).read_text(encoding="utf-8")
             pairs = m.get("replacements") or [(m["target"], m["replacement"])]
             if any(t not in src_text for t, _ in pairs):
                 results.append({"id": m["id"], "status": "anchor_missing", "killed": False})
