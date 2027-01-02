@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import {
   learnedObservationSchema,
   type AuthorEditObservation,
@@ -9,6 +10,10 @@ import {
 import { prisma } from "../../../../db/prisma";
 
 export const observationTrigger = "author_memory_observation";
+export const storedObservation = learnedObservationSchema.extend({
+  sources: z.array(z.object({ id: z.string(), digest: z.string() })).max(18).optional(),
+});
+type Sources = NonNullable<z.infer<typeof storedObservation>["sources"]>;
 type Proposal = AuthorPreferenceExtractionModelOutput["candidates"][number];
 type Example = AuthorPreferenceCandidate["supportingExamples"][number];
 
@@ -52,7 +57,10 @@ function carriesOriginalText(proposal: Proposal, observations: AuthorEditObserva
   return false;
 }
 
-export async function recordObservations(novelId: string, observations: AuthorEditObservation[], proposals: Proposal[]) {
+export async function recordObservations(
+  novelId: string, observations: AuthorEditObservation[], proposals: Proposal[],
+  history?: { sources: Map<string, Sources>; db: Pick<typeof prisma, "novelSnapshot"> },
+) {
   const candidates: AuthorPreferenceCandidate[] = [];
   const seen = new Set<string>();
   for (const proposal of proposals) {
@@ -74,12 +82,13 @@ export async function recordObservations(novelId: string, observations: AuthorEd
     const id = "learn-" + createHash("sha256").update(JSON.stringify([novelId, ruleStatement])).digest("hex");
     if (seen.has(id)) continue;
     seen.add(id);
-    const payload = learnedObservationSchema.parse({
+    const payload = storedObservation.parse({
+      sources: history && evidence.flatMap((obs) => history.sources.get(obs.observationId)!),
       title, ruleStatement, dimension, memoryKind,
       evidence: evidence.map(({ chapterOrder, signalSource }) => ({ chapterOrder, source: signalSource })),
     });
     // A dismissed or consumed record is a tombstone. Never refresh it into another proposal.
-    const row = await prisma.novelSnapshot.upsert({
+    const row = await (history?.db ?? prisma).novelSnapshot.upsert({
       where: { id }, update: {},
       create: { id, novelId, triggerType: observationTrigger, label: "pending", snapshotData: JSON.stringify(payload) },
       select: { novelId: true, label: true, triggerType: true, snapshotData: true },
@@ -96,7 +105,8 @@ export async function listObservations(): Promise<LearnedObservation[]> {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
     select: { id: true, novelId: true, novel: { select: { title: true } }, snapshotData: true },
   });
-  return rows.map(({ id, novelId, novel, snapshotData }) => ({
-    id, novelId, novelTitle: novel.title, ...learnedObservationSchema.parse(JSON.parse(snapshotData)),
-  }));
+  return rows.map(({ id, novelId, novel, snapshotData }) => {
+    const { sources: _privateReferences, ...item } = storedObservation.parse(JSON.parse(snapshotData));
+    return { id, novelId, novelTitle: novel.title, ...item };
+  });
 }

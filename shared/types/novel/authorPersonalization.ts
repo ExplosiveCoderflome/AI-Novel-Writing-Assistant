@@ -28,6 +28,9 @@ export type AuthorEditSignalSource =
   | "active_approval"
   | "rejected_suggestion"
   | "route_choice"
+  | "trial_vote"
+  | "trial_adopted"
+  | "challenge_adopted"
   | "model_auto_repair"
   | "passive_retention";
 
@@ -136,13 +139,28 @@ export const learnedObservationSchema = z.object({
   ruleStatement: z.string().trim().min(1).max(600),
   evidence: z.array(z.object({
     chapterOrder: z.number().int().positive(),
-    source: z.enum(["active_edit", "active_approval", "rejected_suggestion", "route_choice"]),
+    source: z.enum(["active_edit", "active_approval", "rejected_suggestion", "route_choice", "trial_vote", "trial_adopted", "challenge_adopted"]),
   }).strict()).min(2).max(6),
 }).strict();
 
 export type LearnedObservation = z.infer<typeof learnedObservationSchema> & {
   id: string; novelId: string; novelTitle: string;
 };
+
+export const historyReviewLimit = 1536;
+export const historyReviewRequest = z.object({
+  revision: z.string().min(1).max(128), confirmed: z.literal(true), limit: z.literal(historyReviewLimit),
+}).strict();
+export type HistoryReviewRequest = z.infer<typeof historyReviewRequest>;
+export interface HistoryPreview {
+  revision: string;
+  state: "insufficient" | "busy" | "unavailable" | "ready" | "reviewed";
+  planner?: { model: string; provider: string };
+  pairs: Array<{
+    source: "trial_vote" | "trial_adopted" | "challenge_adopted";
+    chapterOrder: number; beforeText: string; afterText: string;
+  }>;
+}
 
 const learningKey = {
   id: z.string().trim().min(1).max(160),

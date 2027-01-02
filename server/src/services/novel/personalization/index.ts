@@ -1,3 +1,4 @@
+export { learnHistory, previewHistory } from "./learning/history";
 export { listObservations } from "./learning/observations";
 export { decideObservation } from "./learning/decisions";
 export {

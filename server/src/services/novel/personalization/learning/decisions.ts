@@ -1,15 +1,15 @@
 import {
-  learnedObservationSchema,
   type LearningDecision,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { confirmAuthorPreference } from "../AuthorPersonalizationService";
 import { saveConfirmedPreferenceToPersonalMemory } from "../authorPreferenceManagement";
-import { observationTrigger } from "./observations";
+import { observationTrigger, storedObservation } from "./observations";
+import { computeExactProseHash } from "../../context";
 
 function changed(): never {
-  throw new AppError("Observation already reviewed", 409, {
+  throw new AppError("Observation already reviewed", 409, undefined, {
     uiMessage: { key: "serviceErrors:authorMemoryChanged" },
   });
 }
@@ -21,7 +21,17 @@ export async function decideObservation(input: LearningDecision) {
       const where = { id, novelId, triggerType: observationTrigger, label: "pending" };
       const row = await db.novelSnapshot.findFirst({ where, select: { snapshotData: true } });
       if (!row) changed();
-      const observation = learnedObservationSchema.parse(JSON.parse(row.snapshotData));
+      const observation = storedObservation.parse(JSON.parse(row.snapshotData));
+      if (input.action === "confirm" && observation.sources) {
+        const records = await db.novelSnapshot.findMany({
+          where: { novelId, id: { in: observation.sources.map((item) => item.id) } },
+          select: { id: true, snapshotData: true },
+        });
+        const current = new Map(records.map((item) => [item.id, computeExactProseHash(item.snapshotData)]));
+        if (observation.sources.some((item) => current.get(item.id) !== item.digest)) {
+          throw new AppError("Trial evidence changed", 409, undefined, { uiMessage: { key: "serviceErrors:memoryHistoryStale" } });
+        }
+      }
       const claim = await db.novelSnapshot.updateMany({
         where: { ...where, ...row },
         data: { label: input.action === "dismiss" ? "dismissed" : "confirmed", snapshotData: "{}" },

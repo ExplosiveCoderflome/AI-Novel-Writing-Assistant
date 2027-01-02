@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { HistoryLearning } from "./HistoryLearning";
 import { Sparkles } from "lucide-react";
 import { inferPersonalMemoryKind, type LearnedObservation, type LearningDecision } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { decideMemoryObservation, listMemoryObservations } from "@/api/authorMemory";
@@ -98,6 +99,7 @@ export function MemoryObservations({ autoUse }: { autoUse: boolean }) {
             {t("authorMemory.learning.more", { total: items.length - 2 })}
           </Button>}
         </>}
+      <HistoryLearning />
     </section>
   );
 }

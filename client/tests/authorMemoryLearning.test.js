@@ -33,6 +33,14 @@ test("review learned choices, resize either surface and carry the draft into the
       data = { version: 1, defaultInheritForNovels: false, rules: [], writingIdentity: "", personalRedLines: [] };
     } else if (config.method === "get" && config.url.endsWith("/observations")) {
       data = pending;
+    } else if (config.url === "/author-memory/history") {
+      data = [{ id: "history", title: "历史记录" }];
+    } else if (config.url === "/author-memory/history/history" && config.method === "get") {
+      data = { state: "ready", revision: "r1", planner: { provider: "local", model: "review-model" },
+        pairs: [1, 2].map((chapterOrder) => ({ source: "trial_vote", chapterOrder, beforeText: "old text", afterText: "kept text" })) };
+    } else if (config.url === "/author-memory/history/history") {
+      writes.push(JSON.parse(config.data));
+      data = { count: 0, tokens: 580 };
     } else if (config.method === "post") {
       const command = JSON.parse(config.data);
       writes.push(command);
@@ -112,6 +120,16 @@ test("review learned choices, resize either surface and carry the draft into the
     await act(async () => separator().dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true })));
     assert.equal(localStorage.getItem(key), null);
     assert.ok(document.body.textContent.includes(en.learning.empty));
+    await click(en.learning.history);
+    await click(en.learning.preview);
+    assert.match(document.body.textContent, /review-model/);
+    assert.match(document.body.textContent, /kept text/);
+    assert.equal(writes.length, 3);
+    await click(en.learning.analyze);
+    assert.deepEqual(writes[3], { revision: "r1", confirmed: true, limit: 1536 });
+    assert.match(document.body.textContent, /580/);
+    assert.ok(document.body.textContent.includes(en.learning.abstain));
+    assert.ok(!button(en.learning.analyze));
     assert.doesNotMatch(document.body.textContent, /authorMemory\./);
   } finally {
     api.defaults.adapter = original;

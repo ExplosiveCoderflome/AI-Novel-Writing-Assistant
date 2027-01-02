@@ -996,6 +996,8 @@ export default {
   "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
   "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
   "personalAuthorPreferenceNotFound": "This personal preference was not found. It may have been deleted.",
+  "memoryHistoryStale": "Trials, retained edits or the model changed. Preview again and dismiss outdated suggestions.",
+  "memoryHistoryFailed": "The review did not finish. Check model settings and preview again. It will not retry automatically.",
   "authorMemoryChanged": "Your writing memory changed elsewhere. Copy unsaved edits, then refresh and review before saving.",
   "authorMemoryDuplicate": "This memory already exists. Edit the text before saving.",
   "authorMemoryRestoreAmbiguous": "Some duplicate entries could not be matched to local memories. Your memories are unchanged. Review the duplicates before restoring.",

@@ -7,6 +7,9 @@ import { adoptScene, withAdoption } from "./adoption";
 import { capture, conflict, loadTrial, repeat, saveChallenge } from "./store";
 import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
+export { collectLearningPairs, trialBooks } from "./memoryEvidence";
+export { activePlanner } from "./recommendations/catalog";
+export { boundedCall } from "./trial";
 export { previewClues, scanClues } from "./laterClues";
 export { getPassage } from "./adoption";
 export { listTrials } from "./store";

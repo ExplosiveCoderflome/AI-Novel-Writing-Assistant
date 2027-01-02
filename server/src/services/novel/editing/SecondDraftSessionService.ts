@@ -156,6 +156,28 @@ export async function getSecondDraftApplicationStates(
   return states;
 }
 
+/** Read only the original, uniquely located replacement from a surviving audition receipt. */
+export async function getRetainedSceneEdit(novelId: string, snapshotId: string, proposalId: string, replacement: string) {
+  const row = await prisma.novelSnapshot.findFirst({
+    where: { novelId, id: snapshotId, triggerType: SECOND_DRAFT_APPLY_TRIGGER },
+    select: { snapshotData: true, createdAt: true },
+  });
+  if (!row || !replacement.trim()) return;
+  const receipt = parseUndoReceiptFromSnapshot({ novelId, snapshotId, ...row });
+  const entry = receipt?.entries.find((item) => item.proposalId === proposalId);
+  if (!entry) return;
+  const { beforeContent, afterContent, chapterOrder } = entry;
+  const start = afterContent.indexOf(replacement);
+  if (start < 0 || afterContent.lastIndexOf(replacement) !== start) return;
+  const left = afterContent.slice(0, start);
+  const right = afterContent.slice(start + replacement.length);
+  if (!beforeContent.startsWith(left) || !beforeContent.endsWith(right)
+    || beforeContent.length <= left.length + right.length) return;
+  const original = beforeContent.slice(start, beforeContent.length - right.length);
+  if (!original.trim() || original === replacement) return;
+  return { original, chapterOrder, digest: computeExactProseHash(row.snapshotData) };
+}
+
 /** Project one recorded adoption, including an undo made outside its original source page. */
 export async function getSecondDraftApplication(novelId: string, snapshotId: string, proposalId: string) {
   const row = await prisma.novelSnapshot.findFirst({

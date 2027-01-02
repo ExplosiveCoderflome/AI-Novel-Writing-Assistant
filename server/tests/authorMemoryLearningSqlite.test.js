@@ -160,3 +160,129 @@ test("long-term confirmation from the inbox never enables inheritance or exports
   assert.equal((await memory.getNovelPersonalPreferencePolicy("learning-editor")).inheritMode, "enabled");
   assert.equal((await memory.getNovelPersonalPreferencePolicy(novelId)).inheritMode, "default");
 });
+
+test("trial history only sends reviewed pairs, validates retained rewrites, supersedes repeated briefs and stops replay", async (t) => {
+  const novelId = "trial-learning";
+  const proxy = require("../dist/services/settings/modelProxy");
+  const target = (name) => ({ provider: "private-writer", model: name });
+  const receipt = (model) => ({ actual: target(model), target: target(model), status: "complete", attempts: 1 });
+  const writers = [receipt("first"), receipt("second")];
+  const trial = (id, overrides = {}, extra = {}) => ({
+    id, novelId, triggerType: "model_audition",
+    snapshotData: JSON.stringify({
+      view: {
+        id, version: "v1", state: "revealed", chapterOrder: 6, language: "zh", outputLimit: 1024,
+        question: "hidden-question-" + id, excerpt: "hidden-excerpt", source: { chapterId: "ch", note: "hidden-note" },
+        candidates: ["kept-" + id, "other-" + id], outcome: { vote: "a", reason: "hidden-reason", writers },
+        ...overrides,
+      }, ...extra,
+    }),
+  });
+  await prisma.novel.create({ data: { id: novelId, title: "hidden-title" } });
+  await prisma.aPIKey.create({ data: { provider: "openai", model: "adviser", key: "fixture", baseURL: "http://127.0.0.1:1/v1" } });
+  await prisma.modelRouteConfig.create({ data: { taskType: "planner", provider: "openai", model: "adviser" } });
+  const applied = { candidate: "a", snapshotId: "history-receipt", proposalId: "prop" };
+  const payload = { secondDraftUndoEntries: [{
+    proposalId: "prop", chapterId: "chapter-7", chapterOrder: 7,
+    beforeContent: "hidden-prefix-original-passage-hidden-postfix",
+    afterContent: "hidden-prefix-selected-rewrite-hidden-postfix",
+  }] };
+  const rewrite = {
+    state: "drafted", challengeOf: "origin", question: "hidden-question-origin", candidates: undefined, outcome: undefined,
+    draft: { text: "selected-rewrite", receipt: writers[0] }, avoid: "hidden-avoid", guidance: "hidden-guidance",
+  };
+  await prisma.novelSnapshot.createMany({ data: [
+    trial("changed", { voteChanged: true }), trial("closed", { state: "blind" }),
+    trial("amended", { reworked: true }), trial("withdrawn", { outcome: { vote: "withdrawn", writers } }),
+    trial("tied", { outcome: { vote: "tie", writers } }), trial("orphan", { ...rewrite, challengeOf: "missing" }, { applied }),
+    trial("origin", { state: "saved", outcome: undefined }), trial("unadopted", rewrite),
+    trial("kept"), trial("duplicate", { question: "hidden-question-kept" }),
+  ] });
+  const calls = [];
+  let mutate;
+  let invalid = false;
+  t.mock.method(proxy, "modelFetch", async (_url, init) => {
+    calls.push(JSON.parse(init.body));
+    if (mutate) await mutate();
+    const content = invalid ? "{}" : JSON.stringify({ candidates: [{ ...proposed, ruleStatement: "用对话中的停顿传达犹疑。" }] });
+    const chunks = [
+      { choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 500, completion_tokens: 80, total_tokens: 580 } },
+    ];
+    return new Response(chunks.map((chunk) => "data: " + JSON.stringify({ id: "test", model: "adviser", ...chunk }) + "\n\n").join("")
+      + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/memory", routes);
+  app.use(errorHandler);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => server.close());
+  const base = "http://127.0.0.1:" + server.address().port + "/memory/history";
+  const url = base + "/" + novelId;
+  const preview = async () => (await (await fetch(url)).json()).data;
+  const send = (request) => fetch(url, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
+  });
+  assert.deepEqual((await (await fetch(base)).json()).data, [{ id: novelId, title: "hidden-title" }]);
+  assert.equal((await preview()).state, "insufficient");
+  await prisma.novelSnapshot.createMany({ data: [
+    trial("rechallenge", rewrite, { applied }),
+    { id: applied.snapshotId, novelId, triggerType: "second_draft_apply", snapshotData: JSON.stringify(payload) },
+  ] });
+  const first = await preview();
+  assert.equal(first.state, "ready");
+  assert.deepEqual(first.pairs.map((item) => item.source).sort(), ["challenge_adopted", "trial_vote"]);
+  assert.doesNotMatch(JSON.stringify(first), /hidden-|private-writer/);
+  const request = { confirmed: true, limit: 1536, revision: first.revision };
+  assert.equal((await send({ ...request, confirmed: false })).status, 400);
+  assert.equal((await send({ ...request, revision: "stale" })).status, 409);
+  assert.equal(calls.length, 0);
+  const responses = await Promise.all([send(request), send(request)]);
+  const outcomes = await Promise.all(responses.map((res) => res.json()));
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409], JSON.stringify(outcomes));
+  assert.equal(calls.length, 1);
+  const transcript = JSON.stringify(calls[0]);
+  assert.match(transcript, /original-passage/);
+  assert.match(transcript, /selected-rewrite/);
+  assert.doesNotMatch(transcript, /hidden-|private-writer|trial-learning/);
+  assert.equal((await preview()).state, "reviewed");
+  assert.equal((await send(request)).status, 409);
+  assert.equal(calls.length, 1);
+  const suggestion = (await memory.listObservations()).find((item) => item.novelId === novelId);
+  assert.ok(suggestion);
+  assert.doesNotMatch(JSON.stringify(suggestion), /original-passage|selected-rewrite|digest|history-receipt/);
+  const undo = () => prisma.novelSnapshot.update({
+    where: { id: applied.snapshotId }, data: { snapshotData: JSON.stringify({ ...payload, secondDraftUndoneProposalIds: ["prop"] }) },
+  });
+  await undo();
+  assert.equal((await preview()).state, "insufficient");
+  await assert.rejects(memory.decideObservation({ novelId, id: suggestion.id, action: "confirm", scope: "book" }),
+    (error) => error.statusCode === 409);
+  assert.equal(await prisma.creativeDecision.count({ where: { novelId } }), 0);
+  await memory.decideObservation({ novelId, id: suggestion.id, action: "dismiss" });
+  await prisma.novelSnapshot.update({ where: { id: applied.snapshotId }, data: { snapshotData: JSON.stringify(payload) } });
+  await prisma.novelSnapshot.create({ data: trial("new-pair") });
+  const next = await preview();
+  mutate = undo;
+  assert.equal((await send({ ...request, revision: next.revision })).status, 409);
+  assert.equal(calls.length, 2);
+  assert.equal((await memory.listObservations()).some((row) => row.novelId === novelId), false);
+  mutate = undefined;
+  const previous = await preview();
+  await prisma.aPIKey.updateMany({ where: { provider: "openai" }, data: { baseURL: "http://127.0.0.1:2/v1" } });
+  assert.equal((await send({ ...request, revision: previous.revision })).status, 409);
+  const fresh = await preview();
+  assert.equal(fresh.state, "ready");
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(memory.learnHistory(novelId, { ...request, revision: fresh.revision }, cancelled.signal));
+  assert.equal(calls.length, 2);
+  invalid = true;
+  const failed = await send({ ...request, revision: fresh.revision });
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).uiMessage.key, "serviceErrors:memoryHistoryFailed");
+  assert.equal((await send({ ...request, revision: fresh.revision })).status, 409);
+  assert.equal(calls.length, 3);
+});
