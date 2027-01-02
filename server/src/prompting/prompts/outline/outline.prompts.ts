@@ -159,6 +159,7 @@ type InitialInput = {
   genre?: string;
   audience?: string;
   rough: boolean;
+  authorMemoryText?: string;
   conversationSummary?: string;
   documentAttachments?: PromptDocumentAttachment[];
   imageAttachments?: PromptImageAttachment[];
@@ -189,6 +190,7 @@ export const outlineInitialGenerateV2: PromptAsset<InitialInput & { conversation
     return [new SystemMessage([
       "为作者生成一份可采纳的完整小说初稿。结合创作要求、已保存的大纲、对话中的决定、参考附件及上一份提案，把总纲、分卷、首批章节、人物、伏笔和设定直接写入相应字段。近期章节具体，远期可保留粗纲；按故事需要决定数量。",
       "每个节点使用唯一的 clientRef，章节 volumeRef 指向本次生成的卷。", initialCastInstruction,
+      ...(input.authorMemoryText ? ["若输入包含 authorMemoryText，请自然融入作者的长期故事品味与表达偏好，但始终优先服从本次明确创作要求。"] : []),
     ].join("\n")), buildHumanMessageWithAttachments(JSON.stringify(payload), imageAttachments)];
   },
 };

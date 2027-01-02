@@ -122,13 +122,19 @@ return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(def
     const button=(label,scope=document)=>{const node=[...scope.querySelectorAll("button")].find(row=>row.textContent===label||row.textContent.trim().startsWith(label));assert.ok(node,label);return node;};
     const card=label=>{const node=[...document.querySelectorAll("h3")].find(row=>row.textContent.startsWith(label));assert.ok(node,label);return node.closest(".bg-card");};
     const openResilienceTab=async()=>{await click(button(h.copy("tabs.resilience")));};
+    const openAdvancedRoutes=async()=>{
+      await click(button(h.copy("modelManagement.routeSetupMode.tasksTab")));
+      const details=document.querySelector('[data-testid="advanced-all-routes-details"]');
+      assert.ok(details,"expected advanced routes details");
+      await h.flush(()=>{details.open=true;});
+    };
     const expandRow=async(rowCard)=>{const toggle=rowCard.querySelector('button[aria-expanded]');if(toggle&&toggle.getAttribute("aria-expanded")==="false")await click(toggle);};
     const expandStructuredAdvanced=async(structuredCard)=>{const toggle=structuredCard.querySelector('button[aria-expanded]');if(toggle&&toggle.getAttribute("aria-expanded")==="false")await click(toggle);};
     const click=node=>h.flush(()=>node.click()),type=(node,value)=>h.flush(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(node,value);node.dispatchEvent(new Event("input",{bubbles:true}));});
     const select=(node,value)=>h.flush(()=>{node.value=value;node.dispatchEvent(new Event("change",{bubbles:true}));});
     const run=(name,body)=>t.test(name,async()=>{try{await body();assert.ok(h.unchanged());}finally{if(h){await h.cleanup();h=null;}}});
     await run("manual route drafts and protocol adjustments survive locale changes and save unchanged payloads",async()=>{
-      h=await mount("routes");const planner=card(h.label("planner"));await expandRow(planner);const input=planner.querySelector("input"),inputs=planner.querySelectorAll("input"),protocol=planner.querySelectorAll("select")[2];
+      h=await mount("routes");await openAdvancedRoutes();const planner=card(h.label("planner"));await expandRow(planner);const input=planner.querySelector("input"),inputs=planner.querySelectorAll("input"),protocol=planner.querySelectorAll("select")[2];
       assert.equal([...document.querySelectorAll("button")].some(node=>node.textContent.includes(h.copy("saveAllChanges",{value1:""}))),false);
       await type(planner.querySelectorAll("input")[1],"9");assert.ok(planner.textContent.includes("请输入 0 到 2 之间的数字。"));
       await click(button(h.copy("saveRoute"),planner));assert.equal(h.calls.length,0);assert.ok(text().includes("请先改正无效的温度或输出上限，再保存。"));
@@ -142,7 +148,7 @@ return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(def
       assert.ok(text().includes("Saved. This task will use the new route."));const count=h.calls.length;await h.locale("zh-CN");assert.equal(h.calls.length,count);assert.ok(text().includes("保存完成，这个任务会使用新路由。"));
     });
     await run("bulk and fallback settings retain their scopes, null limits and retry clamps",async()=>{
-      h=await mount("routes");const planner=card(h.label("planner"));await expandRow(planner);await click(button(h.copy("routesUseRecommendation"),planner));
+      h=await mount("routes");await openAdvancedRoutes();const planner=card(h.label("planner"));await expandRow(planner);await click(button(h.copy("routesUseRecommendation"),planner));
       assert.equal(planner.querySelectorAll("select")[2].value,"openai_compatible");assert.equal(planner.querySelectorAll("select")[3].value,"json_schema");
       const bulk=card(h.copy("applyAModelToMultipleTasks"));await click(bulk.querySelector('[role="switch"]'));await select(bulk.querySelectorAll("select")[1],"model-other");await click(button(h.copy("quickSwitch.fillDraftsButton",{count:2}),bulk));
       await h.locale("en");assert.equal(h.calls.length,0);assert.ok(text().includes("Model settings filled in for 2 tasks. Save to apply them."));
@@ -352,9 +358,10 @@ return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(def
       assert.ok([...structuredCard.querySelectorAll("input")].some(el=>el.value==="saved-override-model"));
     });
     await run("opening readiness preserves its version, policy and generation gate",async()=>{
-      h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),details=document.querySelector("details");
-      await select(version,"v1");await click(toggle);details.open=true;const generate=button(h.copy("generateDirections"));assert.equal(generate.disabled,true);
-      await h.locale("en");assert.equal(document.querySelector("#opening-director-version"),version);assert.equal(version.value,"v1");assert.equal(document.querySelector('[role="switch"]'),toggle);assert.equal(toggle.getAttribute("aria-checked"),"true");assert.equal(details.open,true);
+      h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),modelPill=document.querySelector('[data-testid="active-route-model-pill"]');
+      assert.ok(modelPill,"expected read-only ActiveRouteModelPill in StageModelRun");
+      await select(version,"v1");await click(toggle);const generate=button(h.copy("generateDirections"));assert.equal(generate.disabled,true);
+      await h.locale("en");assert.equal(document.querySelector("#opening-director-version"),version);assert.equal(version.value,"v1");assert.equal(document.querySelector('[role="switch"]'),toggle);assert.equal(toggle.getAttribute("aria-checked"),"true");
       assert.equal(generate.disabled,true);assert.ok(text().includes("外部中文禁用原因"));assert.ok(!text().includes("优先完成整本书"));assert.equal(h.calls.length,0);
       await h.allow(true);assert.equal(generate.disabled,false);await click(generate);assert.deepEqual(h.selected,[{version:"v1"},{postGenerationStyleReviewEnabled:true},{generate:true}]);
     });

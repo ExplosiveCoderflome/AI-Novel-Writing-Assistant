@@ -63,7 +63,7 @@ test("#562 / #619 / #631 / #527 Quick Wins contracts stay wired", async () => {
 
   // #619: Clear stale providerTestResults on save/switch/delete/remove/reasoning update + token guard
   assert.match(settingsPage, /const clearProviderTestResult =/);
-  assert.match(settingsPage, /deleteCustomProviderMutation[\s\S]{0,300}clearProviderTestResult\(provider\)/);
+  assert.match(settingsPage, /removeProviderMutation[\s\S]{0,200}deleteCustomProvider\(provider\.provider\)/);
   assert.match(settingsPage, /removeProviderMutation[\s\S]{0,400}clearProviderTestResult\(provider\.provider\)/);
   assert.match(settingsPage, /modelControlsMutation[\s\S]{0,1200}variables\.reasoningEnabled !== undefined \|\| variables\.reasoningEffort !== undefined[\s\S]{0,120}clearProviderTestResult\(variables\.provider\)/);
   assert.match(settingsPage, /providerTestTokenRef\.current\[provider\.provider\] !== requestToken/);

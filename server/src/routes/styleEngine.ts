@@ -114,6 +114,13 @@ const antiAiRuleDraftFieldsSchema = z.object({
   globalBaselineEnabled: z.boolean(),
 });
 
+const antiAiRuleFromFeedbackSchema = z.object({
+  aiPattern: z.string().trim().min(2).max(260),
+  preferred: z.string().trim().max(300).optional(),
+  note: z.string().trim().max(240).optional(),
+  globalBaselineEnabled: z.boolean().optional(),
+});
+
 const antiAiRuleAiDraftSchema = z.object({
   mode: z.enum(["create", "improve"]),
   instruction: z.string().trim().min(1),
@@ -374,6 +381,22 @@ router.post("/anti-ai-rules/ai-draft", validate({ body: antiAiRuleAiDraftSchema 
       success: true,
       data,
       message: "反 AI 规则草稿已生成。",
+    } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/anti-ai-rules/from-feedback", validate({ body: antiAiRuleFromFeedbackSchema }), async (req, res, next) => {
+  try {
+    const data = await antiAiRuleService.createRuleFromAuthorFeedback(req.body);
+    res.status(data.created ? 201 : 200).json({
+      success: true,
+      data,
+      message: data.created ? "已加入全局反 AI 规则。" : "已启用相同的全局反 AI 规则。",
+      uiMessage: {
+        key: data.created ? "directorNext:readerStudio.preferences.antiAiRuleAdded" : "directorNext:readerStudio.preferences.antiAiRuleUpdated",
+      },
     } satisfies ApiResponse<typeof data>);
   } catch (error) {
     next(error);

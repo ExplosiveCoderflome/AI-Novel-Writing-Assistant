@@ -19,6 +19,7 @@ export type BookOpeningTrialSceneRawOutput = z.infer<typeof bookOpeningTrialScen
 
 export interface BookOpeningTrialScenePromptInput {
   briefText: string;
+  authorMemoryText?: string;
   scenePrompt?: string;
   pov: BookOpeningTrialPov;
   pacing: BookOpeningTrialPacing;
@@ -75,6 +76,7 @@ export const bookOpeningTrialScenePrompt: PromptAsset<
     const minWords = Math.max(250, input.targetWords - 80);
     const maxWords = Math.min(720, input.targetWords + 120);
 
+    const hasAuthorMemory = Boolean(input.authorMemoryText?.trim());
     const systemContent = isEn
       ? [
         "You are a skilled fiction co-writer producing a short pre-launch TRIAL SCENE so the author can feel the novel's narrative voice, POV, tone, and pacing BEFORE creating the book.",
@@ -86,6 +88,9 @@ export const bookOpeningTrialScenePrompt: PromptAsset<
         "4. Stay faithful to the Book Opening Brief's premise, conflict, mechanics, and tone. Do NOT invent book-breaking world lore or spoil the ending.",
         "5. Never include meta commentary, chapter numbers (like 'Chapter 1'), or JSON/code jargon inside `prose`.",
         "6. Write `voiceSummary`, `pacingSummary`, and `directionNote` in concise, plain English so if the author adopts this trial's feel, downstream planning and drafting can reuse the exact POV, tone, and pacing guidance (without forcing this exact scene to become Chapter 1).",
+        ...(hasAuthorMemory
+          ? ["7. Naturally reflect the author's saved Story Taste and Expression Preferences below as baseline guidance, while always prioritizing the Book Opening Brief and this trial's explicit POV, pacing, and tone parameters."]
+          : []),
       ].join("\n")
       : [
         "你是一位擅长把握网文与出版小说质感的小说试写搭档。你的任务是在作者**正式建书之前**，根据当前开书方案试写一段 **300～600 字的关键场景样段**，让作者直观感受这本书的人称视角、文风语气和叙事节奏。",
@@ -97,7 +102,18 @@ export const bookOpeningTrialScenePrompt: PromptAsset<
         "4. 忠于开书方案的核心设定、冲突气质与适用运行机制，不擅自加超纲外挂或剧透终局。",
         "5. `prose` 中只放纯正的试写场景正文，不要出现「第一章」、元评论、括号注释或任何程序/英文术语。",
         "6. 用简洁通俗的中文填写 `sceneTitle`（8～18 字场景名）、`voiceSummary`（一句话概括这版的人称与文风特点）、`pacingSummary`（一句话概括这版的推进节奏特点）以及 `directionNote`（给后续开书与正文写作的 1～2 句可复用的定调指导，说明应保持的叙事视角、语气和节奏，不强制把本段硬写成第一章）。",
+        ...(hasAuthorMemory
+          ? ["7. 自然贯彻下方「作者长期创作记忆」中的故事品味与表达偏好；如与当前开书方案或本次试写指定的人称、节奏、语气微调冲突，优先服从本次试写要求。"]
+          : []),
       ].join("\n");
+
+    const memoryBlock = hasAuthorMemory
+      ? [
+        isEn ? "=== Author Long-Term Memory ===" : "=== 作者长期创作记忆 ===",
+        input.authorMemoryText!.trim(),
+        "",
+      ]
+      : [];
 
     const previousBlock = input.previousTrialSummaries?.length
       ? [
@@ -124,6 +140,7 @@ export const bookOpeningTrialScenePrompt: PromptAsset<
           ? "Requested Scene / Opening Cut: Pick the most compelling opening conflict beat from the brief's hook and core conflict."
           : "指定试写场景 / 开场切入：请从方案的开篇钩子与核心冲突中，挑一个最有画面感的关键切入瞬间来试写。"),
       "",
+      ...memoryBlock,
       ...previousBlock,
     ].filter((line) => line !== null).join("\n");
 

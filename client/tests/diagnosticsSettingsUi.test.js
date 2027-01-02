@@ -654,11 +654,11 @@ test("ErrorDiagnosticsGuidance resets on context/resetKey changes, ignores stale
   ));
 
   const openDialogBtn = findButton("管理连接");
-  assert.ok(openDialogBtn, `should find button to open provider dialog; found: ${[...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).join(" | ")}`);
+  assert.ok(openDialogBtn, `should find button to open provider detail; found: ${[...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).join(" | ")}`);
   await flush(() => openDialogBtn.click());
 
-  const dialog = document.querySelector('[role="dialog"]');
-  assert.ok(dialog, "provider config dialog should be open");
+  const dialog = document.querySelector('[data-testid="provider-detail-workspace"]');
+  assert.ok(dialog, "provider detail workspace should be open");
   const findDialogButton = (text) => [...dialog.querySelectorAll("button")].find((btn) => btn.textContent?.includes(text));
 
   // First test failure -> send once -> becomes sent & disabled.

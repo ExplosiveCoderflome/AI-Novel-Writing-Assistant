@@ -402,28 +402,28 @@ export default {
   "routesChatConnectionPassed": "普通连通正常{{latency}}",
   "routesChatConnectionFailed": "普通连通失败 · {{error}}",
   "routesMs": " · {{latency}}ms",
-  "routesStoryPlanning": "大纲策划",
-  "routesUnderstandTheWritingGoalAndPlanHowThis": "先理解创作目标，再安排这一段创作该怎样推进。",
-  "routesManuscriptWriting": "主笔写作",
-  "routesGenerateCompleteChapterProse": "生成章节正文，把章节内容完整写出来。",
-  "routesGeneralReview": "通用审校",
-  "routesReviewPlotPacingAndStyleToFindQuality": "检查剧情、节奏和文风，找出草稿里的质量问题。",
-  "routesBasicQuickReview": "基础快审",
-  "routesRunALightweightCheckAfterWritingToAssess": "快速判断章节是否能继续推进，用于正文后的轻量质量检查。",
-  "routesCriticalReview": "严格审校",
-  "routesCheckIssuesAffectingContinuityAcrossTheNovelIncluding": "处理会影响整本连续性的质量检查，适合高风险审校和复检。",
-  "routesChapterRepair": "章节修复",
-  "routesReviseTheManuscriptUsingReviewFindingsSoThe": "根据审校问题修正文稿，让章节回到可继续推进的状态。",
-  "routesRangeReplanning": "窗口重规划",
-  "routesReplanTheGoalsAndContinuityOfAffectedChapters": "当局部修复不能收敛时，重新安排受影响章节的目标和衔接。",
-  "routesStateResolution": "状态解析",
-  "routesAssessChapterStateProposalsToReduceManualConfirmation": "判断章节状态提案是否可信，帮助自动导演减少人工确认。",
-  "routesStorySummary": "剧情摘要",
-  "routesTurnLongChaptersIntoRecapsSummariesAndKey": "把长章节整理成回顾、摘要和关键变化。",
-  "routesFactExtraction": "设定考据",
-  "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "整理设定、时间线和关键事实，减少前后矛盾。",
-  "routesWritingCompanion": "灵感陪写",
-  "routesHandleEverydayConversationsAndPresentResultsThatAre": "处理日常对话，并把结果整理成创作时能直接理解的内容。",
+  "routesStoryPlanning": "策划与规划",
+  "routesUnderstandTheWritingGoalAndPlanHowThis": "开书构思、世界观、角色设定、分卷与章纲规划，以及 AI 改书方案。",
+  "routesManuscriptWriting": "正文写作",
+  "routesGenerateCompleteChapterProse": "生成章节正文、建书前试写与场景扩写。",
+  "routesGeneralReview": "常规审校",
+  "routesReviewPlotPacingAndStyleToFindQuality": "检查剧情、节奏、文风与常规章节质量问题。",
+  "routesBasicQuickReview": "快速初检",
+  "routesRunALightweightCheckAfterWritingToAssess": "正文完成后的轻量速检，快速判断章节是否可继续推进。",
+  "routesCriticalReview": "重大冲突复核",
+  "routesCheckIssuesAffectingContinuityAcrossTheNovelIncluding": "核查影响整本连续性的跨章硬冲突与高风险复检。",
+  "routesChapterRepair": "局部修文",
+  "routesReviseTheManuscriptUsingReviewFindingsSoThe": "按审校结果或改稿意见局部修正章节正文。",
+  "routesRangeReplanning": "范围重规划",
+  "routesReplanTheGoalsAndContinuityOfAffectedChapters": "局部修文无法收敛时重排后续章节目标（默认跟随「策划与规划」）。",
+  "routesStateResolution": "状态同步判定（旧版）",
+  "routesAssessChapterStateProposalsToReduceManualConfirmation": "仅用于旧版自动导演流程的状态提案判定（默认跟随「摘要与整理」）。",
+  "routesStorySummary": "章节摘要",
+  "routesTurnLongChaptersIntoRecapsSummariesAndKey": "把长章节压缩为前情回顾与关键剧情变化。",
+  "routesFactExtraction": "事实与设定提取",
+  "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "沉淀人物状态、时间线与伏笔台账，减少前后矛盾。",
+  "routesWritingCompanion": "日常对话",
+  "routesHandleEverydayConversationsAndPresentResultsThatAre": "处理创作中枢问答、闲聊与快速信息整理。",
   "modelNetworkProxy": "模型网络代理",
   "routeRemoteModelRequestsThroughALocalProxyEmptyUsesThe": "可让远程模型请求经过本机代理。留空使用默认网络，本机与局域网内的地址直接连接。",
   "proxyAddress": "代理地址",
@@ -565,6 +565,28 @@ export default {
   "tabs": {
     "taskRoutes": "任务模型分配",
     "resilience": "降级链与容错策略"
+  },
+  "functionalRouteGroups": {
+    "planning": {
+      "title": "策划与规划",
+      "description": "开书构思、世界观、角色、分卷与章纲规划、AI 改书"
+    },
+    "writing": {
+      "title": "正文写作",
+      "description": "章节正文生成、建书前试写与场景扩写"
+    },
+    "review_repair": {
+      "title": "审校与修文",
+      "description": "章节质量审校、连续性检查、局部修复与精修"
+    },
+    "summary_extraction": {
+      "title": "摘要与整理",
+      "description": "章节摘要、人物状态与伏笔事实提取"
+    },
+    "chat": {
+      "title": "日常对话",
+      "description": "创作中枢日常问答与快速对话协助"
+    }
   },
   "routeGroups": {
     "core": {

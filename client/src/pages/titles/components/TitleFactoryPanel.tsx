@@ -6,12 +6,12 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Settings2, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
 import { generateNovelTitles, updateNovel, type NovelListResponse } from "@/api/novel";
 import { createTitleLibraryEntry, generateTitleIdeas } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import SelectControl from "@/components/common/SelectControl";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { Button } from "@/components/ui/button";
@@ -76,7 +76,6 @@ export default function TitleFactoryPanel({
   const [titleAvoid, setTitleAvoid] = useState("");
   const [rename, setRename] = useState<{ id: string; previous: string; title: string } | null>(null);
   const scope = JSON.stringify([mode, mode === "novel" ? selectedNovelId : null]);
-  const [showModelSettings, setShowModelSettings] = useState(false);
   const [rightView, setRightView] = useState<RightPaneView>(libraryPanel ? "library" : "candidates");
 
   const selectedNovel = useMemo(
@@ -388,20 +387,7 @@ export default function TitleFactoryPanel({
             </Button>
           </div>
 
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
-            onClick={() => setShowModelSettings((value) => !value)}
-          >
-            <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span><UiText namespace="titles" messageKey="model" values={{ provider: llm.provider, model: llm.model }} /></span>
-          </button>
-
-          {showModelSettings ? (
-            <div className="border-t border-border/50 pt-3">
-              <LLMSelector showParameters showBadge={false} />
-            </div>
-          ) : null}
+          <ActiveRouteModelPill taskType="planner" compact />
 
           {generateMutation.error ? (
             <div

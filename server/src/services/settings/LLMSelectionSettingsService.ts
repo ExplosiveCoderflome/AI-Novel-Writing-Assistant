@@ -1,6 +1,8 @@
 import { MAX_MODEL_TOKEN_LIMIT, type LLMProvider } from "@ai-novel/shared/types/llm";
+import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { prisma } from "../../db/prisma";
+import { isPrismaMissingTableError } from "../../db/prismaErrors";
 
 const LLM_SELECTION_SETTING_KEY = "llm.currentSelection";
 const DEFAULT_TEMPERATURE = 0.7;
@@ -69,12 +71,74 @@ function serializeSelection(input: LLMSelectionSettings): string {
   });
 }
 
-export async function getLLMSelectionSettings(db: Pick<typeof prisma, "appSetting"> = prisma): Promise<LLMSelectionSettings | null> {
+type SelectionReadDb = Pick<typeof prisma, "appSetting"> & Partial<Pick<typeof prisma, "modelRouteConfig">>;
+
+export async function getLLMSelectionSettings(
+  db: SelectionReadDb = prisma,
+  options?: { taskType?: ModelRouteTaskType },
+): Promise<LLMSelectionSettings | null> {
   if (isDemoSandbox()) return null;
+  if (options?.taskType && db.modelRouteConfig) {
+    try {
+      const route = await db.modelRouteConfig.findUnique({
+        where: { taskType: options.taskType },
+      });
+      const routeProvider = normalizeProvider(route?.provider);
+      const routeModel = normalizeModel(route?.model);
+      if (route && routeProvider && routeModel) {
+        const maxTokens = normalizeMaxTokens(route.maxTokens ?? undefined);
+        return {
+          provider: routeProvider,
+          model: routeModel,
+          temperature: normalizeTemperature(route.temperature),
+          ...(maxTokens !== undefined ? { maxTokens } : {}),
+        };
+      }
+    } catch (error) {
+      if (!isPrismaMissingTableError(error)) {
+        throw error;
+      }
+    }
+  }
   const record = await db.appSetting.findUnique({
     where: { key: LLM_SELECTION_SETTING_KEY },
   });
   return record ? parseSelectionPayload(record.value) : null;
+}
+
+/**
+ * Keeps `llm.currentSelection` aligned with the primary saved model route (`writer` -> `planner` -> first saved)
+ * so System Settings model routing acts as the single source of truth across all legacy and modern callers.
+ */
+export async function syncPrimaryLLMSelectionFromRoutes(
+  db: Pick<typeof prisma, "modelRouteConfig" | "appSetting"> = prisma,
+): Promise<LLMSelectionSettings | null> {
+  if (isDemoSandbox()) return null;
+  try {
+    const routes = await db.modelRouteConfig.findMany({ orderBy: { taskType: "asc" } });
+    if (routes.length === 0) return null;
+    const byTask = new Map(routes.map((row) => [row.taskType, row]));
+    const primary = byTask.get("writer") ?? byTask.get("planner") ?? routes[0];
+    const provider = normalizeProvider(primary?.provider);
+    const model = normalizeModel(primary?.model);
+    if (!primary || !provider || !model) return null;
+    const maxTokens = normalizeMaxTokens(primary.maxTokens ?? undefined);
+    const settings: LLMSelectionSettings = {
+      provider,
+      model,
+      temperature: normalizeTemperature(primary.temperature),
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+    };
+    await db.appSetting.upsert({
+      where: { key: LLM_SELECTION_SETTING_KEY },
+      update: { value: serializeSelection(settings) },
+      create: { key: LLM_SELECTION_SETTING_KEY, value: serializeSelection(settings) },
+    });
+    return settings;
+  } catch (error) {
+    if (isPrismaMissingTableError(error)) return null;
+    throw error;
+  }
 }
 
 export async function saveLLMSelectionSettings(input: SaveLLMSelectionSettingsInput, options: { initializeOnly?: boolean } = {}): Promise<LLMSelectionSettings> {

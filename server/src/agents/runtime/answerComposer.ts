@@ -1,6 +1,7 @@
 import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import { runTextPrompt } from "../../prompting/core/promptRunner";
 import { runtimeFallbackAnswerPrompt } from "../../prompting/prompts/agent/runtime.prompts";
+import { resolveOptionalAssistantAuthorMemoryForContext } from "../../services/novel/personalization";
 import { listAgentToolDefinitions } from "../toolRegistry";
 import type { StructuredIntent, ToolCall, ToolExecutionContext } from "../types";
 import { isRecord, safeJson, type ToolExecutionResult } from "./runtimeHelpers";
@@ -566,6 +567,11 @@ async function composeFallbackAnswer(
   structuredIntent?: StructuredIntent,
 ): Promise<string> {
   try {
+    const authorMemoryText = await resolveOptionalAssistantAuthorMemoryForContext({
+      novelId: context.novelId,
+      genreName: structuredIntent?.genre ?? null,
+      callerTag: "runtime-fallback-answer",
+    });
     const toolList = listAgentToolDefinitions()
       .map((item) => `- ${item.name}: ${item.description}`)
       .join("\n");
@@ -577,6 +583,7 @@ async function composeFallbackAnswer(
         structuredIntentJson: safeJson(structuredIntent ?? { intent: "unknown" }),
         summary,
         groundingFacts: buildGroundingFacts(results),
+        authorMemoryText: authorMemoryText || undefined,
       },
       options: {
         ...writingTargetOrDefault(context),

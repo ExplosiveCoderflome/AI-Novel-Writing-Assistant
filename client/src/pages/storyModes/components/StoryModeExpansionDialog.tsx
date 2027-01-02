@@ -2,7 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Check, Layers3, Sparkles } from "lucide-react";
 import type { StoryModeOption, StoryModeTreeDraft } from "@/api/storyMode";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import SelectControl from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -72,7 +72,7 @@ export default function StoryModeExpansionDialog({
               <option value="">{uiI18n.t("entireModeLibrary", {ns: "storyModes"})}</option>
               {rootOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
             </SelectControl>
-            <LLMSelector compact={false} showBadge={false} showHelperText={false} className="[&>div:first-child]:grid [&>div:first-child]:grid-cols-1 [&>div:first-child>*]:!w-full" />
+            <ActiveRouteModelPill taskType="planner" compact />
             <label className="space-y-2 text-sm">
               <span className="font-medium">{uiI18n.t("recommendationCount", {ns: "storyModes"})}</span>
               <SelectControl value={count} onChange={(event) => onCountChange(Number(event.target.value))} className="w-full">

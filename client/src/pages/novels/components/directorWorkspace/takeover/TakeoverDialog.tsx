@@ -18,7 +18,7 @@ import {getNovelDetail} from "@/api/novel";
 import {getDirectorWorkspaceHref} from "@/lib/novelRoutes";
 import { queryKeys } from "@/api/queryKeys";
 import { getStyleBindings, getStyleProfiles } from "@/api/styleEngine";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -396,7 +396,7 @@ function LegacyProjectTakeoverDialog({
                 <div className="mt-5 space-y-6">
               <div className="min-w-0 border-t border-border/70 pt-5">
                 <div className="text-sm font-medium text-foreground">{uiI18n.t("modelSettings", {ns: "novelExistingProjectTakeoverDialog"})}</div>
-                <div className="mt-3"><LLMSelector /></div>
+                <div className="mt-3"><ActiveRouteModelPill taskType="writer" /></div>
               </div>
               <div className="min-w-0 border-t border-border/70 pt-5">
                 <div className="text-sm font-medium text-foreground">{uiI18n.t("directorRunMode", {ns: "novelExistingProjectTakeoverDialog"})}</div>

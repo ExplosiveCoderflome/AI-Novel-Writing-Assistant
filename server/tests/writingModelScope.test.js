@@ -8,6 +8,10 @@ const {
   writingTargetOrDefault,
 } = require("../dist/platform/llm/execution/WritingModelScope.js");
 const {
+  getLLMSelectionSettings,
+  syncPrimaryLLMSelectionFromRoutes,
+} = require("../dist/services/settings/LLMSelectionSettingsService.js");
+const {
   withLlmExecutionPolicy,
 } = require("../dist/platform/llm/execution/LLMExecutionScope.js");
 const factory = require("../dist/llm/factory.js");
@@ -493,4 +497,48 @@ test("BookAnalysis and StyleExtraction persist requestWritingModel at creation a
       );
     },
   );
+});
+
+test("System Settings ModelRouteConfig acts as single source of truth when X-Writing-Model is omitted", async () => {
+  // Without X-Writing-Model or explicit provider/model, writingTargetOrDefault defers to ModelRouteConfig instead of hardcoding deepseek
+  assert.deepEqual(writingTargetOrDefault({}), { provider: undefined, model: undefined });
+  assert.deepEqual(writingTargetOrDefault({ model: "custom-model" }), { provider: "deepseek", model: "custom-model" });
+  assert.deepEqual(writingTargetOrDefault({ provider: "openai" }), { provider: "openai", model: undefined });
+
+  const savedSettings = new Map();
+  const savedRoutes = new Map([
+    ["planner", { taskType: "planner", provider: "anthropic", model: "claude-sonnet", temperature: 0.3, maxTokens: null }],
+    ["writer", { taskType: "writer", provider: "deepseek", model: "deepseek-chat", temperature: 0.8, maxTokens: 8192 }],
+  ]);
+  const fakeDb = {
+    modelRouteConfig: {
+      findUnique: async ({ where }) => savedRoutes.get(where.taskType) ?? null,
+      findMany: async () => [...savedRoutes.values()],
+    },
+    appSetting: {
+      findUnique: async ({ where }) => (savedSettings.has(where.key) ? { key: where.key, value: savedSettings.get(where.key) } : null),
+      upsert: async ({ where, update, create }) => {
+        const value = savedSettings.has(where.key) ? update.value : create.value;
+        savedSettings.set(where.key, value);
+        return { key: where.key, value };
+      },
+    },
+  };
+
+  // Syncing routes updates llm.currentSelection to the primary writer route
+  const synced = await syncPrimaryLLMSelectionFromRoutes(fakeDb);
+  assert.deepEqual(synced, { provider: "deepseek", model: "deepseek-chat", temperature: 0.8, maxTokens: 8192 });
+
+  // Task-specific lookup resolves planner -> claude-sonnet and writer -> deepseek-chat, falling back to synced selection for unsaved tasks
+  const plannerTarget = await getLLMSelectionSettings(fakeDb, { taskType: "planner" });
+  assert.equal(plannerTarget.provider, "anthropic");
+  assert.equal(plannerTarget.model, "claude-sonnet");
+
+  const writerTarget = await getLLMSelectionSettings(fakeDb, { taskType: "writer" });
+  assert.equal(writerTarget.provider, "deepseek");
+  assert.equal(writerTarget.model, "deepseek-chat");
+
+  const chatFallback = await getLLMSelectionSettings(fakeDb, { taskType: "chat" });
+  assert.equal(chatFallback.provider, "deepseek");
+  assert.equal(chatFallback.model, "deepseek-chat");
 });

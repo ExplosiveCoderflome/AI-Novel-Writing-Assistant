@@ -1,8 +1,8 @@
 import { useLocation } from "react-router-dom";
 import { useRef, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
-import LLMSelector from "@/components/common/LLMSelector";
-import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { Sparkles } from "lucide-react";
+import { AuthorMemoryDrawer } from "@/pages/authorMemory/AuthorMemoryDrawer";
+import { NavbarModelSettingsTrigger } from "@/pages/settings/models";
 import AppVersionBadge from "@/components/layout/AppVersionBadge";
 import GlobalNavigationMenu from "./navigation/GlobalNavigationMenu";
 import BlgCelebration from "@/components/layout/BlgCelebration";
@@ -31,13 +31,13 @@ interface NavbarProps {
 export default function Navbar(props: NavbarProps) {
   const { t } = useTranslation("navigation");
   const { workspaceNavMode, onWorkspaceNavModeChange } = props;
-  const { openModelSettings } = useCreationSetup();
   const demoSession = useDemoSession();
   const location = useLocation();
   const isHome = location.pathname === "/";
   const showWorkspaceToggle = Boolean(workspaceNavMode && onWorkspaceNavModeChange);
   const useMobileAutoDirectorShell = shouldUseAutoDirectorMobileFullWidthContent(location.pathname);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
+  const [memoryDrawerOpen, setMemoryDrawerOpen] = useState(false);
   const brandClickTimesRef = useRef<number[]>([]);
   const handleBrandClick = () => {
     const now = Date.now();
@@ -87,26 +87,19 @@ export default function Navbar(props: NavbarProps) {
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              title={t("modelSettings")}
-              aria-label={t("modelSettings")}
+              variant={memoryDrawerOpen || location.pathname === "/author-memory" ? "secondary" : "outline"}
+              title={t("authorMemoryHint")}
+              aria-label={t("authorMemory")}
               className="gap-1.5 whitespace-nowrap"
-              onClick={openModelSettings}
+              onClick={() => setMemoryDrawerOpen(true)}
             >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span className="hidden xl:inline">{t("modelSettings")}</span>
+              <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span className="hidden xl:inline">{t("authorMemory")}</span>
             </Button>
-            <div
-              title={t("topModelScopeHint")}
+            <AuthorMemoryDrawer open={memoryDrawerOpen} onOpenChange={setMemoryDrawerOpen} />
+            <NavbarModelSettingsTrigger
               className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}
-            >
-              <LLMSelector
-                compact
-                showBadge={false}
-                showHelperText={false}
-                showCompactTemperature
-              />
-            </div>
+            />
           </>
         ) : null}
       </div>

@@ -38,6 +38,7 @@ export const MOBILE_ROUTE_PATTERNS: MobileRoutePattern[] = [
   { key: "market-radar", pattern: /^\/market-radar\/?$/, title: "热门题材雷达", group: "creation" },
   { key: "tasks", pattern: /^\/tasks\/?$/, title: "任务", group: "tasks" },
   { key: "auto-director-follow-ups", pattern: /^\/auto-director\/follow-ups\/?$/, title: "导演跟进", group: "tasks" },
+  { key: "author-memory", pattern: /^\/author-memory\/?$/, title: "个人创作记忆", group: "more" },
   { key: "knowledge", pattern: /^\/knowledge\/?$/, title: "知识库", group: "more" },
   { key: "genres", pattern: /^\/genres\/?$/, title: "题材基底", group: "more" },
   { key: "story-modes", pattern: /^\/story-modes\/?$/, title: "推进模式", group: "more" },
@@ -81,6 +82,7 @@ const moreNavGroups: MobileNavGroup[] = [
     key: "assets",
     title: "资产库",
     items: [
+      { key: "author-memory", label: "个人创作记忆", to: "/author-memory", group: "more" },
       { key: "knowledge", label: "知识库", to: "/knowledge", group: "more" },
       { key: "genres", label: "题材基底", to: "/genres", group: "more" },
       { key: "story-modes", label: "推进模式", to: "/story-modes", group: "more" },

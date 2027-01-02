@@ -309,8 +309,8 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
       node.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const click = (node) => flush(() => node.click());
-    const card = (prefix) => {
-      const heading = [...document.querySelectorAll("h3")].find((el) => el.textContent.startsWith(prefix));
+    const card = (prefix, scope) => {
+      const heading = [...scope.querySelectorAll("h3")].find((el) => el.textContent.startsWith(prefix));
       assert.ok(heading, `expected card heading starting with ${prefix}`);
       return heading.closest(".bg-card");
     };
@@ -468,8 +468,13 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
       });
       await flush();
 
+      await click(button(runtime.i18n.t("modelManagement.routeSetupMode.tasksTab", { ns: "settingsPages" })));
+      const allRoutes = document.querySelector('[data-testid="advanced-all-routes-details"]');
+      assert.ok(allRoutes, "expected advanced routes details");
+      await click(allRoutes.querySelector("summary"));
+      assert.ok(allRoutes.open);
       const plannerTitle = runtime.i18n.t("routesStoryPlanning", { ns: "settingsPages" });
-      const plannerCard = card(plannerTitle);
+      const plannerCard = card(plannerTitle, allRoutes);
       await click(button(runtime.i18n.t("quickSwitch.advancedParamsButton", { ns: "settingsPages" }), plannerCard));
       const inputs = plannerCard.querySelectorAll("input");
       assert.equal(inputs[0].value, "deepseek-flash", "default model must be prefilled");

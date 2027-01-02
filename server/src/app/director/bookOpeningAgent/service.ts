@@ -35,6 +35,7 @@ import { runBookOpeningObservedTurn } from "./turnTelemetry";
 import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
+import { resolvePreBookAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import { buildBookOpeningHistory } from "./history";
 import {
   buildOpeningTurnPayload,
@@ -217,7 +218,7 @@ export class BookOpeningAgentService {
   async sendMessage(sessionId: string, input: SendBookOpeningMessageInput): Promise<{ turnId: string }> {
     const scopeKey = bookOpeningScopeKey(sessionId);
     const sessionStore = new AssistantSessionStore(this.db);
-    const selection = await getLLMSelectionSettings();
+    const selection = await getLLMSelectionSettings(this.db, { taskType: "planner" });
     const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
     const model = input.model ?? selection?.model;
     if (!provider || !model) {
@@ -303,6 +304,13 @@ export class BookOpeningAgentService {
       },
       async (signal) => {
         const catalog = await loadOpeningCatalog(this.db);
+        const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
+          db: this.db,
+          writingLanguage,
+          genreName: referenceBrief.genreName || null,
+          allowedKinds: ["collaboration", "taste", "craft"],
+          includeGenreTaggedWhenGenreUnknown: true,
+        });
         const windowed = await prepareConversationHistoryWindow({
           db: this.db,
           assistantKind: "book_opening",
@@ -338,6 +346,7 @@ export class BookOpeningAgentService {
                 promptInput: {
                   catalogText,
                   currentBriefText,
+                  authorMemoryText: authorMemoryText || undefined,
                   referenceContextText: referenceContextText || undefined,
                   conversationSummary: windowed.summaryText || undefined,
                   documentAttachments: documents.length > 0 ? documents : undefined,

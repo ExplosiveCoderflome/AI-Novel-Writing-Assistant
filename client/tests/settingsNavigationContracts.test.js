@@ -9,16 +9,23 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = new URL("..", import.meta.url);
 const read = (filePath) => readFile(new URL(filePath, root), "utf8");
 
-test("设置路由通过持久化 SettingsLayout 承载全部子页", async () => {
-  const source = await read("src/router/index.tsx");
-  assert.match(source, /path: "settings",\s*element: <SettingsLayout \/>/);
-  assert.match(source, /index: true, element: <SettingsOverviewPage \/>/);
-  assert.match(source, /path: "models", element: <ModelsSettingsPage \/>/);
-  assert.match(source, /path: "director", element: <DirectorSettingsPage \/>/);
-  assert.match(source, /path: "knowledge", element: <KnowledgeSettingsPage \/>/);
-  assert.match(source, /path: "maintenance", element: <MaintenanceSettingsPage \/>/);
-  assert.match(source, /path: "model-routes", element: <ModelRoutesSettingsPage \/>/);
-  assert.match(source, /path: "appearance", element: <AppearanceSettingsPage \/>/);
+test("设置路由通过 SettingsRouteBridge 兼容桥接打开统一弹窗，顶栏与侧栏不保留旧模型下拉", async () => {
+  const [routerSource, navbarSource, sidebarSource, dialogSource, headersSource] = await Promise.all([
+    read("src/router/index.tsx"),
+    read("src/components/layout/Navbar.tsx"),
+    read("src/components/layout/Sidebar.tsx"),
+    read("src/pages/settings/SystemSettingsDialog.tsx"),
+    read("src/lib/writingModelHeaders.ts"),
+  ]);
+  assert.match(routerSource, /path: "settings",\s*element: <SettingsRouteBridge \/>/);
+  assert.match(routerSource, /path: "settings\/\*",\s*element: <SettingsRouteBridge \/>/);
+  assert.doesNotMatch(navbarSource, /LLMSelector/, "Navbar must no longer render global LLMSelector dropdown");
+  assert.match(navbarSource, /NavbarModelSettingsTrigger/, "Navbar must expose the unified settings trigger");
+  assert.match(sidebarSource, /action: "open_settings"/, "Sidebar settings item must open modal directly");
+  for (const tabId of ["routing", "providers", "director", "appearance", "maintenance"]) {
+    assert.ok(dialogSource.includes(`id: "${tabId}"`), `SystemSettingsDialog must include tab ${tabId}`);
+  }
+  assert.doesNotMatch(headersSource, /useLLMStore/, "writingModelHeaders must not hijack global routing from llmStore");
 });
 
 test("系统导航只保留设置入口，设置页提供稳定二级导航", async () => {

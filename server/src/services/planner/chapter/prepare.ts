@@ -2,8 +2,12 @@ import { buildStateContextBlockFromCanonical } from "../../novel/state/Canonical
 import { mapRowToPlan } from "../../novel/storyMacro/storyMacroPlanPersistence";
 import {
   deriveChapterSceneTags,
-  formatAuthorPreferenceRuleForPrompt,
+  formatResolvedAuthorPreferencesForPrompt,
+  getNovelPersonalPreferencePolicy,
+  getPersonalAuthorMemoryProfile,
+  mergePersonalMemoryIntoResolvedStack,
   resolveEffectiveAuthorPreferencesFromRows,
+  resolveEffectiveCrossBookInheritance,
 } from "../../novel/personalization";
 import { buildDefaultPlanMetadata } from "../plannerPlanMetadata";
 import { buildChapterPlanContextBlocks } from "../plannerContextBlocks";
@@ -267,12 +271,27 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
     chapterMentionText,
   });
   const preferenceCharacterNames = new Map(characters.map((item) => [item.id, item.name]));
-  const effectiveAuthorPreferences = resolveEffectiveAuthorPreferencesFromRows(authorPreferenceRows, {
+  const [personalProfile, novelPolicy] = await Promise.all([
+    getPersonalAuthorMemoryProfile(deps.db as never),
+    getNovelPersonalPreferencePolicy(novelId, deps.db as never),
+  ]);
+  const crossBookOptIn = resolveEffectiveCrossBookInheritance(undefined, novelPolicy, personalProfile);
+  const baseAuthorPreferenceStack = resolveEffectiveAuthorPreferencesFromRows(authorPreferenceRows, {
     novelId,
     chapterOrder: chapter.order,
     characterIds: chapterPreferenceCharacterIds,
     sceneTags: deriveChapterSceneTags(chapter.sceneCards, chapter.targetWordCount),
-  }).effectiveRules.map((rule) => formatAuthorPreferenceRuleForPrompt(rule, { characterNames: preferenceCharacterNames }));
+    crossBookOptIn,
+  });
+  const effectiveAuthorPreferences = formatResolvedAuthorPreferencesForPrompt(
+    mergePersonalMemoryIntoResolvedStack(baseAuthorPreferenceStack, {
+      crossBookOptIn,
+      personalProfile,
+      novelPolicy,
+      novelGenreName: novel.genre?.name ?? null,
+    }),
+    { characterNames: preferenceCharacterNames },
+  );
   const contextBlocks = buildChapterPlanContextBlocks({
     novelTitle: novel.title,
     description: novel.description,

@@ -178,6 +178,8 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../platform/llm/live/LlmLiveBroker": {COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: {subscribe: () => () => {}}},
     });
     const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+      "node:crypto": require("node:crypto"),
+      "@ai-novel/shared/types/agentConversation/turn": require("@ai-novel/shared/types/agentConversation/turn"),
       "../../middleware/errorHandler": errors, "./AgentReplyLive": {agentReplyLive},
       "./http/streamReply": {}, "./discussionHistory": {recentAgentDiscussion: () => []},
     });
@@ -208,6 +210,7 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": {bookOpeningAgentPrompt: {}, selectBookOpeningAgentPrompt: () => ({})},
       "../../../services/settings/LLMSelectionSettingsService": {getLLMSelectionSettings: async () => ({provider: "deepseek", model: "test"})},
       "../../../services/novel/NovelReferenceService": {},
+      "../../../services/novel/personalization": {resolvePreBookAssistantAuthorMemoryText: async () => ""},
       "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./history": history, "./launch": {},
       "../bookGoal": { buildOpeningBriefBookGoalContext: () => "", suggestBookEndingOptionsFromContext: async () => ({ options: [], note: null }) },
       "./reference": {resolveOpeningReferenceBrief: async value => ({brief: value, binding: null})},
@@ -246,6 +249,8 @@ test("relaxed over-length model output completes and persists a clamped brief in
     "../../platform/llm/live/LlmLiveBroker": { COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: { subscribe: () => () => {} } },
   });
   const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+    "node:crypto": require("node:crypto"),
+    "@ai-novel/shared/types/agentConversation/turn": require("@ai-novel/shared/types/agentConversation/turn"),
     "../../middleware/errorHandler": errors, "./AgentReplyLive": { agentReplyLive },
     "./http/streamReply": {}, "./discussionHistory": { recentAgentDiscussion: () => [] },
   });
@@ -294,6 +299,9 @@ test("relaxed over-length model output completes and persists a clamped brief in
       novelReferenceService: {
         buildFramingReferenceFromAnalysisId: async () => "参考书提要",
       },
+    },
+    "../../../services/novel/personalization": {
+      resolvePreBookAssistantAuthorMemoryText: async () => "",
     },
     "./brief": { ...brief, loadOpeningCatalog: async () => ({ genres: [], storyModes: [] }) },
     "./history": history,

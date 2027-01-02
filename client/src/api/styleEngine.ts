@@ -198,6 +198,19 @@ export async function getAntiAiRules() {
   return data;
 }
 
+export async function createAntiAiRuleFromFeedback(payload: {
+  aiPattern: string;
+  preferred?: string;
+  note?: string;
+  globalBaselineEnabled?: boolean;
+}) {
+  const { data } = await apiClient.post<ApiResponse<{ rule: AntiAiRule; created: boolean }>>(
+    "/anti-ai-rules/from-feedback",
+    payload,
+  );
+  return data;
+}
+
 export async function createAntiAiRule(payload: {
   key: string;
   name: string;

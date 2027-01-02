@@ -52,6 +52,8 @@
 #### 修复
 
 - 服务重启后，中断的开书、大纲和改书对话可重新发送。多实例部署会定期复查，仍在其他实例生成的回复会继续保留。
+- 同时编辑创作记忆时会提示保存冲突，避免覆盖其他窗口的修改。原样恢复备份后，本书已屏蔽的偏好仍保持屏蔽。
+- 手动生成章节计划、重规划和审校时按任务使用已分配的模型。修改同一模型的温度或输出上限后，当前页面会同步新设置。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

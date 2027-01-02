@@ -69,11 +69,7 @@ export function useNovelEditChapterRuntime({
   const [reviewActionKind, setReviewActionKind] = useState<ChapterReviewActionKind>(null);
 
   const generateChapterPlanMutation = useMutation({
-    mutationFn: () => generateChapterPlan(novelId, selectedChapterId, {
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
-    }),
+    mutationFn: () => generateChapterPlan(novelId, selectedChapterId),
     onSuccess: async () => {
       setChapterOperationMessage(authorFeedback("planReady"));
       await Promise.all([
@@ -90,9 +86,6 @@ export function useNovelEditChapterRuntime({
       triggerType: "manual",
       sourceIssueIds: openAuditIssueIds,
       windowSize: 3,
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
     }),
     onSuccess: async (response) => {
       const affectedOrders = response.data?.affectedChapterOrders ?? [];
@@ -116,8 +109,6 @@ export function useNovelEditChapterRuntime({
 
   const fullAuditMutation = useMutation({
     mutationFn: () => reviewNovelChapter(novelId, selectedChapterId, {
-      provider: llm.provider,
-      model: llm.model,
       temperature: 0.1,
     }),
     onSuccess: async (response) => {

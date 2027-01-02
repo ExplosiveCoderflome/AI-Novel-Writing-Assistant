@@ -30,7 +30,23 @@ export function requestWritingModel(input?: Target) {
   return current.getStore();
 }
 
-// Preserve the historical default for callers outside an interactive writing request.
-export function writingTargetOrDefault(input: Target) {
-  return requestWritingModel(input) ?? { provider: input.provider ?? "deepseek", model: input.model ?? undefined };
+// Defer to System Settings model routing when no request header or explicit target is supplied;
+// keep legacy "deepseek" default only when a caller specifies a bare model without a provider.
+export function writingTargetOrDefault(input: Target): {
+  provider: LLMProvider | undefined;
+  model: string | undefined;
+} {
+  const fromHeader = requestWritingModel(input);
+  if (fromHeader) {
+    return fromHeader;
+  }
+  const provider = input.provider?.trim() || undefined;
+  const model = input.model?.trim() || undefined;
+  if (!provider && !model) {
+    return { provider: undefined, model: undefined };
+  }
+  return {
+    provider: (provider ?? "deepseek") as LLMProvider,
+    model,
+  };
 }

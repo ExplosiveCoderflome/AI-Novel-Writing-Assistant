@@ -88,6 +88,7 @@ export const queryKeys = {
   genres: {
     all: ["genres"] as const,
   },
+  authorMemory: ["author-memory"] as const,
   drama: {
     projects: ["drama", "projects"] as const,
     project: (id: string) => ["drama", "project", id] as const,

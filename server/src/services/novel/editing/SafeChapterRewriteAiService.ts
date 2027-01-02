@@ -10,7 +10,10 @@ import {
   computeProseHash,
   novelContextReader,
 } from "../context";
-import { resolveEffectiveAuthorPreferences } from "../personalization";
+import {
+  formatResolvedAuthorPreferencesForPrompt,
+  resolveEffectiveAuthorPreferences,
+} from "../personalization";
 import {
   prepareSafeChapterRewriteCandidate,
   resolveSecondDraftImpactAnalyzer,
@@ -106,7 +109,7 @@ export async function generateAiSafeChapterRewrite(input: {
       chapterTitle: chapter.title,
       reason: input.reason.trim() || "整理可读性并改善表达",
       hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
-      authorPreferences: prefsRes.effectiveRules.map((rule) => `${rule.title}：${rule.ruleStatement}`),
+      authorPreferences: formatResolvedAuthorPreferencesForPrompt(prefsRes),
       previousChapterTail: trimChapterTailSnippet(prevNeighbor?.content),
       nextChapterHead: trimChapterHeadSnippet(nextNeighbor?.content),
       chapterContent: previousContent,

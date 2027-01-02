@@ -40,6 +40,7 @@ import {
   listProviderRequestProtocols,
   resolveEffectiveProviderProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
+import { syncPrimaryLLMSelectionFromRoutes } from "../services/settings/LLMSelectionSettingsService";
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
@@ -360,6 +361,7 @@ router.put(
         structuredResponseFormat: body.structuredResponseFormat,
         reasoningEffort: body.reasoningEffort,
       });
+      await syncPrimaryLLMSelectionFromRoutes();
       void probeIfEnabled({ provider: body.provider, model: body.model, requestProtocol: body.requestProtocol }).catch(() => undefined);
       res.status(200).json({
         success: true,
@@ -378,6 +380,7 @@ router.put(
     try {
       const body = req.body as z.infer<typeof modelRouteBatchSchema>;
       await upsertModelRouteConfigs(body.routes.map(({ taskType, ...data }) => ({ taskType, data })));
+      await syncPrimaryLLMSelectionFromRoutes();
       const probed = new Set<string>();
       for (const route of body.routes) {
         const key = `${route.provider}\0${route.model}\0${route.requestProtocol ?? ""}`;
@@ -458,6 +461,7 @@ router.post(
       const data = await applyModelRoutePreset(id, {
         includeStructuredFallback: body.includeStructuredFallback,
       });
+      await syncPrimaryLLMSelectionFromRoutes();
       const probed = new Set<string>();
       for (const route of data.preset.routes) {
         const key = `${route.provider}\0${route.model}\0${route.requestProtocol}`;

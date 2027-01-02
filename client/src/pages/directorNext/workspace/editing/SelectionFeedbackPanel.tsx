@@ -49,13 +49,15 @@ export function SelectionFeedbackPanel({
   onFeedbackNoteChange: (note: string) => void;
   onClearSelection: () => void;
   onRequestRewrite: () => void;
-  onRecordOnly: () => void;
+  onRecordOnly: (options?: { alsoAddAntiAiRule?: boolean; alsoSavePersonalMemory?: boolean }) => void;
   onSelectCandidate: (candidateId: string) => void;
   onApplyCandidate: (candidate: ChapterEditorCandidate, saveContrastPair: boolean) => void;
   onDismissCandidates: () => void;
 }) {
   useUiTranslation("directorNext");
   const [saveContrastOnApply, setSaveContrastOnApply] = useState(true);
+  const [alsoAddAntiAiRule, setAlsoAddAntiAiRule] = useState(false);
+  const [alsoSavePersonalMemory, setAlsoSavePersonalMemory] = useState(false);
   const hasFeedbackSignal = issueTags.length > 0 || feedbackNote.trim().length > 0;
   const activeCandidate = candidates.find((item) => item.id === activeCandidateId) ?? candidates[0] ?? null;
   const busy = rewriting || recordingFeedback || applyingCandidate;
@@ -147,13 +149,42 @@ export function SelectionFeedbackPanel({
                 className="h-8 px-2.5 text-xs"
                 disabled={busy || !hasFeedbackSignal}
                 title={uiI18n.t("proseSaveThisPassageAsAnExampleToAvoid", {ns: "directorNext"})}
-                onClick={onRecordOnly}
+                onClick={() => onRecordOnly(
+                  alsoAddAntiAiRule || alsoSavePersonalMemory
+                    ? { alsoAddAntiAiRule, alsoSavePersonalMemory }
+                    : undefined,
+                )}
               >
                 <BookmarkPlus aria-hidden="true" className="mr-1 size-3.5" />
                 {recordingFeedback ? uiI18n.t("proseSavingPreference", {ns: "directorNext"}) : uiI18n.t("proseRecordAsAnExampleToAvoid", {ns: "directorNext"})}
               </Button>
             </div>
           </div>
+
+          {hasFeedbackSignal ? (
+            <div className="flex flex-wrap items-center gap-3 px-0.5 text-[11px] text-muted-foreground">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground">
+                <input
+                  type="checkbox"
+                  checked={alsoAddAntiAiRule}
+                  disabled={busy}
+                  onChange={(event) => setAlsoAddAntiAiRule(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-primary"
+                />
+                <span>{uiI18n.t("alsoAddToAntiAiRules", { ns: "chapterEditor" })}</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-foreground">
+                <input
+                  type="checkbox"
+                  checked={alsoSavePersonalMemory}
+                  disabled={busy}
+                  onChange={(event) => setAlsoSavePersonalMemory(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-primary"
+                />
+                <span>{uiI18n.t("alsoSaveToPersonalMemory", { ns: "chapterEditor" })}</span>
+              </label>
+            </div>
+          ) : null}
 
           {error ? <p role="alert" className="rounded-md bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">{error}</p> : null}
 

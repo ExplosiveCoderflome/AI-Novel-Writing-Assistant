@@ -3,7 +3,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { BookOpen, GitBranch, Settings2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
@@ -128,15 +128,7 @@ export default function StageModelRun({
           />
         </div>
 
-        <details className="group rounded-2xl border border-border/70 bg-background px-5 py-4">
-          <summary className="cursor-pointer list-none">
-            <div className="text-sm font-medium text-foreground">{uiI18n.t("modelSettings", {ns: "novelSetup"})}</div>
-            <div className={`mt-1 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{uiI18n.t("setTheModelTemperatureAndOutputLimitForCreation", {ns: "novelSetup"})}</div>
-          </summary>
-          <div className="mt-4">
-            <LLMSelector showParameters />
-          </div>
-        </details>
+        <ActiveRouteModelPill taskType="writer" />
 
         <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-background px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>

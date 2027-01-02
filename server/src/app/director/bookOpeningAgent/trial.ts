@@ -26,6 +26,7 @@ import {
   type BookOpeningTrialSceneRawOutput,
 } from "../../../prompting/prompts/novel/director/bookOpeningTrialScene.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
+import { resolvePreBookAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import {
   clampOpeningText,
   formatBookOpeningTurnFailure,
@@ -288,7 +289,7 @@ export async function startOpeningTrialScene(params: {
     throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 聊一轮后再试写场景。", 400, { uiMessage: { key: "serviceErrors:theProposalNeedsATitleOrAOneSentencePremiseDiscuss" } });
   }
 
-  const selection = await getLLMSelectionSettings();
+  const selection = await getLLMSelectionSettings(db, { taskType: "writer" });
   const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
   const model = input.model ?? selection?.model;
   if (!provider || !model) {
@@ -345,10 +346,18 @@ export async function startOpeningTrialScene(params: {
         runBookOpeningObservedTurn(
           { sessionId, turnId: input.requestId, kind: "trial", signal, provider, model },
           () => runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
+            const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
+              db,
+              writingLanguage,
+              genreName: brief.genreName || null,
+              allowedKinds: ["taste", "craft"],
+              includeGenreTaggedWhenGenreUnknown: false,
+            });
             const streamed = await streamStructuredPrompt({
               asset: bookOpeningTrialScenePrompt,
               promptInput: {
                 briefText,
+                authorMemoryText: authorMemoryText || undefined,
                 scenePrompt: meta.scenePrompt || undefined,
                 pov: meta.pov,
                 pacing: meta.pacing,

@@ -1,6 +1,12 @@
 import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getAPIKeySettings, getLLMSelectionSetting, saveLLMSelectionSetting } from "@/api/settings";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import {
+  getAPIKeySettings,
+  getLLMSelectionSetting,
+  getModelRoutes,
+  saveLLMSelectionSetting,
+} from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
 import { resolvePreferredLLMSelection } from "@/lib/llmSelection";
 import { useLLMStore } from "@/store/llmStore";
@@ -27,6 +33,11 @@ function StandardLLMSelectionBootstrap() {
     queryFn: getAPIKeySettings,
     staleTime: 5 * 60 * 1000,
   });
+  const modelRoutesQuery = useQuery({
+    queryKey: queryKeys.settings.modelRoutes,
+    queryFn: getModelRoutes,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const saveSelectionMutation = useMutation({
     mutationFn: saveLLMSelectionSetting,
@@ -35,9 +46,26 @@ function StandardLLMSelectionBootstrap() {
     },
   });
 
+  const primaryRouteSelection = useMemo(() => {
+    const routes = modelRoutesQuery.data?.data?.routes ?? [];
+    if (routes.length === 0) return null;
+    const byTask = new Map(routes.map((row) => [row.taskType, row]));
+    const primary = byTask.get("writer") ?? byTask.get("planner") ?? routes[0];
+    if (!primary?.provider?.trim() || !primary?.model?.trim()) return null;
+    return {
+      provider: primary.provider.trim() as LLMProvider,
+      model: primary.model.trim(),
+      temperature: primary.temperature,
+      ...(typeof primary.maxTokens === "number" && primary.maxTokens >= 256 ? { maxTokens: primary.maxTokens } : {}),
+    };
+  }, [modelRoutesQuery.data?.data?.routes]);
+
   const resolvedSelection = useMemo(() => {
     if (store.hasHydratedSelection) {
       return null;
+    }
+    if (primaryRouteSelection) {
+      return primaryRouteSelection;
     }
     if (!selectionQuery.isSuccess && !selectionQuery.isError) {
       return null;
@@ -61,6 +89,7 @@ function StandardLLMSelectionBootstrap() {
     apiKeySettingsQuery.data?.data,
     apiKeySettingsQuery.isError,
     apiKeySettingsQuery.isSuccess,
+    primaryRouteSelection,
     selectionQuery.data?.data,
     selectionQuery.isError,
     selectionQuery.isSuccess,
@@ -85,6 +114,15 @@ function StandardLLMSelectionBootstrap() {
       saveSelectionMutation.mutate(resolvedSelection);
     }
   }, [resolvedSelection, saveSelectionMutation, selectionQuery.data?.data, store]);
+
+  // Apply new route parameters even when only temperature or the output cap changed.
+  // Depend on the stable setter, not on the values normalized by that setter.
+  const { hasHydratedSelection, setSelection } = store;
+  useEffect(() => {
+    if (hasHydratedSelection && primaryRouteSelection) {
+      setSelection(primaryRouteSelection);
+    }
+  }, [primaryRouteSelection, hasHydratedSelection, setSelection]);
 
   return null;
 }
