@@ -53,6 +53,7 @@ mod secretless_proxy;
 mod security_ops;
 mod security_probes;
 mod security_sandbox;
+mod security_sandbox_win32;
 mod security_sentinel;
 mod security_win32;
 mod seed_loop;

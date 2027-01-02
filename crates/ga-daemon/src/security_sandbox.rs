@@ -32,6 +32,10 @@ pub struct SandboxRunRequest {
     pub timeout_secs: Option<u64>,
     #[serde(default)]
     pub env_placeholders: BTreeMap<String, String>,
+    #[serde(default)]
+    pub require_low_il: bool,
+    #[serde(default)]
+    pub low_il_scratch_dir: Option<String>,
 }
 
 fn read_capped<R: Read + Send + 'static>(mut reader: R) -> std::thread::JoinHandle<String> {
@@ -85,7 +89,7 @@ fn build_scrubbed_env(proxy_url: &str, extras: &BTreeMap<String, String>) -> Vec
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use super::{MAX_ACTIVE_PROCESSES, MAX_PROCESS_MEMORY_BYTES};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{DISABLE_MAX_PRIVILEGE, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY};
@@ -298,78 +302,128 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
         .map(|p| p.listen_addr.clone())
         .unwrap_or_else(|_| DEFAULT_PROXY_LISTEN.to_string());
     let proxy_url = format!("http://{listen}");
-    let env_vars = build_scrubbed_env(&proxy_url, &req.env_placeholders);
+    let mut env_vars = build_scrubbed_env(&proxy_url, &req.env_placeholders);
     let timeout = Duration::from_secs(req.timeout_secs.unwrap_or(15).clamp(1, 60));
 
-    let job = win::HardenedJob::new()?;
+    let use_low_il = req.require_low_il || req.low_il_scratch_dir.is_some();
     let restricted_token_checked = win::check_restricted_token_ready();
-
-    let mut cmd = Command::new(prog);
-    cmd.args(&req.args)
-        .env_clear()
-        .envs(env_vars)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(ref cwd) = req.cwd {
-        if !cwd.trim().is_empty() {
-            cmd.current_dir(cwd);
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
-    let assigned_ok = job.assign_pid(child.id()).is_ok();
-    let stdout_h = child.stdout.take().map(read_capped);
-    let stderr_h = child.stderr.take().map(read_capped);
-
     let start = Instant::now();
-    let mut timed_out = false;
-    let exit_code: Option<i32>;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                exit_code = status.code();
-                break;
-            }
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    timed_out = true;
-                    job.terminate();
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    exit_code = Some(124);
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => {
-                exit_code = None;
-                break;
-            }
-        }
-    }
 
-    let stdout = stdout_h.and_then(|h| h.join().ok()).unwrap_or_default();
-    let stderr = stderr_h.and_then(|h| h.join().ok()).unwrap_or_default();
+    let (sandbox_tier, write_iso, exit_code, timed_out, assigned_ok, job_limits_applied, clipboard_ui_isolated, stdout, stderr) =
+        if use_low_il {
+            let scratch_opt = match req.low_il_scratch_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) => match crate::security_sandbox_win32::set_low_integrity_dir(
+                    std::path::Path::new(raw),
+                    Some(&state.data_dir),
+                ) {
+                    Ok(p) => Some(p),
+                    Err(e) => return Ok((403, json!({"ok": false, "error": e}))),
+                },
+                None => None,
+            };
+            if let Some(ref sc) = scratch_opt {
+                env_vars.retain(|(k, _)| !matches!(k.as_str(), "TEMP" | "TMP"));
+                env_vars.push(("TEMP".into(), sc.display().to_string()));
+                env_vars.push(("TMP".into(), sc.display().to_string()));
+            }
+            let cwd_ref = scratch_opt
+                .as_deref()
+                .or_else(|| req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(std::path::Path::new));
+            match crate::security_sandbox_win32::spawn_low_il_in_hardened_job(
+                prog,
+                &req.args,
+                cwd_ref,
+                &env_vars,
+                timeout,
+            ) {
+                Ok(out) => (
+                    "tier_1_low_il_restricted",
+                    true,
+                    out.exit_code,
+                    out.timed_out,
+                    out.job_assigned,
+                    out.job_limits_applied,
+                    out.clipboard_ui_isolated,
+                    out.stdout,
+                    out.stderr,
+                ),
+                Err(e) => return Ok((403, json!({"ok": false, "error": format!("low-IL sandbox failed closed: {e}")}))),
+            }
+        } else {
+            let job = win::HardenedJob::new()?;
+            let mut cmd = Command::new(prog);
+            cmd.args(&req.args)
+                .env_clear()
+                .envs(env_vars)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            if let Some(ref cwd) = req.cwd {
+                if !cwd.trim().is_empty() {
+                    cmd.current_dir(cwd);
+                }
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            let mut child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
+            let assigned = job.assign_pid(child.id()).is_ok();
+            let stdout_h = child.stdout.take().map(read_capped);
+            let stderr_h = child.stderr.take().map(read_capped);
+            let mut to = false;
+            let ec: Option<i32>;
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => { ec = status.code(); break; }
+                    Ok(None) => {
+                        if start.elapsed() >= timeout {
+                            to = true;
+                            job.terminate();
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            ec = Some(124);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(_) => { ec = None; break; }
+                }
+            }
+            let so = stdout_h.and_then(|h| h.join().ok()).unwrap_or_default();
+            let se = stderr_h.and_then(|h| h.join().ok()).unwrap_or_default();
+            (
+                "tier_3_job_only_trusted",
+                false,
+                ec,
+                to,
+                assigned,
+                job.limits_applied,
+                job.clipboard_ui_isolated,
+                so,
+                se,
+            )
+        };
+
     let run_id = state.sandbox_runs_count.fetch_add(1, Ordering::Relaxed) + 1;
 
     let result = json!({
         "ok": !timed_out && exit_code == Some(0),
         "run_id": run_id,
+        "sandbox_tier": sandbox_tier,
+        "write_isolation": write_iso,
+        "read_isolation": false,
+        "kernel_network_isolation": false,
         "exit_code": exit_code,
         "timed_out": timed_out,
         "duration_ms": start.elapsed().as_millis() as u64,
         "env_scrubbed": true,
         "proxy_url": proxy_url,
         "job_assigned": assigned_ok,
-        "job_limits_applied": job.limits_applied,
-        "clipboard_ui_isolated": job.clipboard_ui_isolated,
+        "job_limits_applied": job_limits_applied,
+        "clipboard_ui_isolated": clipboard_ui_isolated,
         "restricted_token_checked": restricted_token_checked,
         "stdout": stdout,
         "stderr": stderr,
@@ -383,10 +437,12 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
                 "aegis_sandbox",
                 json!({
                     "program": prog,
+                    "sandbox_tier": sandbox_tier,
+                    "write_isolation": write_iso,
                     "exit_code": exit_code,
                     "timed_out": timed_out,
-                    "job_limits_applied": job.limits_applied,
-                    "clipboard_ui_isolated": job.clipboard_ui_isolated,
+                    "job_limits_applied": job_limits_applied,
+                    "clipboard_ui_isolated": clipboard_ui_isolated,
                 }),
             );
         }
