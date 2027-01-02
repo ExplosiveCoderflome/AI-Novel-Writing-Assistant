@@ -256,6 +256,17 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("ecosystem-weekly-ablation") {
+        store
+            .upsert_autonomy_target(
+                "ecosystem-weekly-ablation",
+                "ecosystem_weekly_ablation",
+                &json!({"zero_deletion": true}).to_string(),
+                true,
+                604_800,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

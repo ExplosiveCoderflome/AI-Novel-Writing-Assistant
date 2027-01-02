@@ -190,6 +190,20 @@ pub fn sync_files_to_remote_repo(
     egress_dlp_check(&summary, &VaultMap::default(), &[])
         .map_err(|e| format!("sync summary DLP blocked: {e:?}"))?;
 
+    let p0_override = payload.get("p0_override").and_then(|v| v.as_bool()).unwrap_or(false);
+    crate::ecosystem_governance::check_repo_budget_allows_mutation(
+        data_dir,
+        repo_root,
+        &entry.repo_id,
+        p0_override,
+    )?;
+    if payload.get("enforce_judge_gate").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let jres = crate::ecosystem_governance::evaluate_independent_judges(data_dir, repo_root, payload)?;
+        if jres.get("approved").and_then(|v| v.as_bool()) != Some(true) {
+            return Err(format!("judge_hierarchy_veto: {}", jres["votes"]));
+        }
+    }
+
     let mut staged: Vec<(String, PathBuf, String, String)> = Vec::new();
     for item in files_arr {
         let rel = item
@@ -363,6 +377,31 @@ pub fn observe_remote_git_feedback(data_dir: &Path, repo_root: &Path) -> Result<
                 status: "open".into(),
             };
             let _ = append_heuristic_card(data_dir, &card);
+            let _ = crate::ecosystem_governance::record_repo_budget_event(
+                data_dir,
+                &ga_core::ecosystem::RepoBudgetEvent {
+                    ts_unix: Utc::now().timestamp(),
+                    repo_id: entry.repo_id.clone(),
+                    kind: ga_core::ecosystem::BudgetEventKind::Success,
+                    cost_fraction: 0.0,
+                    brier_prior: None,
+                    succeeded: true,
+                    detail: "accepted_with_human_edits".into(),
+                },
+            );
+        } else if verdict == SyncObservedOutcome::AcceptedExact {
+            let _ = crate::ecosystem_governance::record_repo_budget_event(
+                data_dir,
+                &ga_core::ecosystem::RepoBudgetEvent {
+                    ts_unix: Utc::now().timestamp(),
+                    repo_id: entry.repo_id.clone(),
+                    kind: ga_core::ecosystem::BudgetEventKind::Success,
+                    cost_fraction: 0.0,
+                    brier_prior: None,
+                    succeeded: true,
+                    detail: "accepted_exact".into(),
+                },
+            );
         } else if verdict == SyncObservedOutcome::RejectedReverted {
             record_skillopt_decision(
                 data_dir,
@@ -374,6 +413,18 @@ pub fn observe_remote_git_feedback(data_dir: &Path, repo_root: &Path) -> Result<
                     "Synced batch '{}' on '{}' was reverted on laptop.",
                     entry.sync_id, entry.repo_id
                 ),
+            );
+            let _ = crate::ecosystem_governance::record_repo_budget_event(
+                data_dir,
+                &ga_core::ecosystem::RepoBudgetEvent {
+                    ts_unix: Utc::now().timestamp(),
+                    repo_id: entry.repo_id.clone(),
+                    kind: ga_core::ecosystem::BudgetEventKind::HumanRevert,
+                    cost_fraction: 0.015,
+                    brier_prior: Some(0.8),
+                    succeeded: false,
+                    detail: format!("reverted sync {}", entry.sync_id),
+                },
             );
         }
 

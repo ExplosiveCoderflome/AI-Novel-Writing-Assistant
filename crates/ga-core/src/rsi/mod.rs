@@ -9,6 +9,9 @@
 //! - `JudgeHierarchy`: deterministic-code veto authority over model/human judges (6D)
 //! - `HarnessWeaverCadence`: dual-timescale scope selection gated by `BrierBrake`
 
+pub mod ruler_si;
+pub use ruler_si::{RulerDecision, RulerSiGate};
+
 use crate::scope_guard::MutationScope;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

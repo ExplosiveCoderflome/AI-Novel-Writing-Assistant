@@ -42,6 +42,14 @@ pub struct SkillOptConfig {
     pub gate_edit_ablation: bool,
     #[serde(default = "default_true")]
     pub enable_slow_update: bool,
+    #[serde(default = "default_true")]
+    pub enable_ruler_si_early_stop: bool,
+    #[serde(default = "default_ruler_min_probe")]
+    pub ruler_si_min_probe: usize,
+    #[serde(default = "default_ruler_z")]
+    pub ruler_si_z_threshold: f64,
+    #[serde(default = "default_ruler_noise")]
+    pub ruler_si_noise_floor: f64,
     #[serde(default = "default_opt_model")]
     pub optimizer_model: String,
     #[serde(default = "default_ollama_url")]
@@ -65,6 +73,9 @@ fn default_max_bytes() -> usize { 6_144 }
 fn default_max_tokens() -> usize { 1_536 }
 fn default_true() -> bool { true }
 fn default_eps() -> f64 { 0.05 }
+fn default_ruler_min_probe() -> usize { 2 }
+fn default_ruler_z() -> f64 { 1.645 }
+fn default_ruler_noise() -> f64 { 0.5 }
 fn default_opt_model() -> String { "gemma4:26b".into() }
 fn default_ollama_url() -> String { "http://127.0.0.1:11434".into() }
 fn default_train_drop_limit() -> f64 { 1.5 }
