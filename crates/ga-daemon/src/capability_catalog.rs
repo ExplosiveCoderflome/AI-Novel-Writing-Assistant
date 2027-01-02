@@ -11,8 +11,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_SKILLMARTS_ROOT: &str = r"C:\Users\lilin\z-cache\repos\SkillMarts";
-pub const DEFAULT_XAGENT_ROOT: &str = r"C:\Users\lilin\xagent";
+pub fn default_skillmarts_root() -> String {
+    crate::ecosystem_topology::resolve_skillmarts_root()
+}
+pub fn default_xagent_root() -> String {
+    crate::ecosystem_topology::resolve_xagent_root()
+}
 pub const EMBED_MODEL: &str = "embeddinggemma-2:latest";
 const EMBED_BATCH_SIZE: usize = 32;
 

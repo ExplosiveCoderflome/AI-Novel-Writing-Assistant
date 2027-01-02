@@ -5,7 +5,7 @@
 use crate::capability_bus::ContextModeSandbox;
 use crate::capability_catalog::{
     build_unified_catalog, load_persisted_catalog_and_embeddings, persist_catalog_and_embeddings,
-    CapabilityV1, DEFAULT_SKILLMARTS_ROOT, DEFAULT_XAGENT_ROOT,
+    CapabilityV1, default_skillmarts_root, default_xagent_root,
 };
 use crate::capability_router::{CapabilityRouterEngine, RouteRequest};
 use crate::mcp_gateway_policy::{
@@ -31,7 +31,7 @@ struct WarmXagentChild {
 
 impl WarmXagentChild {
     fn spawn() -> Result<Self, String> {
-        let script = Path::new(DEFAULT_XAGENT_ROOT).join("scripts").join("book_experts_mcp.py");
+        let script = PathBuf::from(default_xagent_root()).join("scripts").join("book_experts_mcp.py");
         if !script.is_file() {
             return Err(format!("xagent MCP script missing: {}", script.display()));
         }
@@ -262,7 +262,7 @@ impl McpGatewayServer {
                 Err(e) => (e, "TRUSTED_LOCAL", true),
             }
         } else if cap.kind == "doc_skill" {
-            let sm_root = std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into());
+            let sm_root = default_skillmarts_root();
             let p = Path::new(&sm_root).join("skills").join(&cap.id).join("SKILL.md");
             match fs::symlink_metadata(&p) {
                 Ok(meta) if ga_core::scope_guard::is_symlink_or_reparse(&meta) => {
@@ -349,8 +349,8 @@ impl McpGatewayServer {
 
 pub fn run_stdio_gateway(data_dir: &Path, workspace_root: &Path, domain_fence: &str) -> i32 {
     let (cat, vecs) = load_persisted_catalog_and_embeddings(data_dir).unwrap_or_else(|| {
-        let sm = PathBuf::from(std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into()));
-        let xa = PathBuf::from(std::env::var("GA_XAGENT_ROOT").unwrap_or_else(|_| DEFAULT_XAGENT_ROOT.into()));
+        let sm = PathBuf::from(default_skillmarts_root());
+        let xa = PathBuf::from(default_xagent_root());
         let c = build_unified_catalog(&sm, &xa);
         let v = persist_catalog_and_embeddings(data_dir, &c, "");
         (c, v)

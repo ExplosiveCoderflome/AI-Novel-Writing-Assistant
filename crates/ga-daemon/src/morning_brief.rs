@@ -3,7 +3,7 @@
 //! Combines:
 //!   1. Read-only Gmail triage via the `gmail-triage-digest` reflex + idempotent
 //!      draft-only reply preparation (`sent: false` strictly enforced; Constitution 3).
-//!   2. Top 5 recent high-signal curated items from `C:\Users\lilin\xagent\data\web_intel_raw.json`.
+//!   2. Top 5 recent high-signal curated items from `xagent/data/web_intel_raw.json`.
 //!   3. Concise runtime, Aegis security score, KB count, gates & brain queue summary.
 //! Writes a full clickable-link Markdown archive under `.ga-data/briefings/` and
 //! delivers both a scannable Telegram summary card and the `.md` attachment.
@@ -21,7 +21,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-const DEFAULT_WEB_INTEL_PATH: &str = r"C:\Users\lilin\xagent\data\web_intel_raw.json";
+fn default_web_intel_path() -> PathBuf {
+    PathBuf::from(crate::ecosystem_topology::resolve_xagent_root())
+        .join("data")
+        .join("web_intel_raw.json")
+}
 const MAX_AUTO_DRAFTS_PER_RUN: usize = 2;
 
 #[derive(Clone, Debug)]
@@ -438,7 +442,7 @@ pub fn run_morning_brief(state: &ControlState, cfg_val: &Value, dry_run: bool) -
         .get("web_intel_path")
         .and_then(|v| v.as_str())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_WEB_INTEL_PATH));
+        .unwrap_or_else(default_web_intel_path);
 
     let store = DurableStore::open(&state.data_dir.join("control.sqlite")).ok();
     let kb_docs = LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))

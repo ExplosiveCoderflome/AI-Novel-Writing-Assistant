@@ -4,8 +4,8 @@
 //! - `POST /capabilities/route`
 
 use crate::capability_catalog::{
-    build_unified_catalog, catalog_dir, load_persisted_catalog_and_embeddings,
-    persist_catalog_and_embeddings, DEFAULT_SKILLMARTS_ROOT, DEFAULT_XAGENT_ROOT,
+    build_unified_catalog, catalog_dir, default_skillmarts_root, default_xagent_root,
+    load_persisted_catalog_and_embeddings, persist_catalog_and_embeddings,
 };
 use crate::capability_router::{CapabilityRouterEngine, RouteRequest};
 use crate::ipc::{write_json, ControlState};
@@ -39,8 +39,8 @@ fn ensure_engine_loaded(state: &ControlState) -> Result<(), String> {
     let built = if let Some((cat, vecs)) = load_persisted_catalog_and_embeddings(&state.data_dir) {
         CapabilityRouterEngine::new(cat, vecs)
     } else {
-        let sm = PathBuf::from(std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into()));
-        let xa = PathBuf::from(std::env::var("GA_XAGENT_ROOT").unwrap_or_else(|_| DEFAULT_XAGENT_ROOT.into()));
+        let sm = PathBuf::from(default_skillmarts_root());
+        let xa = PathBuf::from(default_xagent_root());
         let cat = build_unified_catalog(&sm, &xa);
         let vecs = persist_catalog_and_embeddings(&state.data_dir, &cat, "");
         CapabilityRouterEngine::new(cat, vecs)
@@ -129,7 +129,7 @@ pub fn try_handle_capabilities(
                 Ok(r) => r,
                 Err(e) => return Some(write_json(stream, 400, json!({"error": format!("invalid intake request: {e}")}))),
             };
-            let sm = PathBuf::from(std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into()));
+            let sm = PathBuf::from(default_skillmarts_root());
             let verdict = crate::capability_lifecycle::submit_intake_candidate(&state.data_dir, &sm, &req);
             {
                 let _lg = state.ledger_lock.lock();
@@ -141,7 +141,7 @@ pub fn try_handle_capabilities(
         }
         ("POST", "/capabilities/lifecycle/audit") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
-            let xa = PathBuf::from(std::env::var("GA_XAGENT_ROOT").unwrap_or_else(|_| DEFAULT_XAGENT_ROOT.into()));
+            let xa = PathBuf::from(default_xagent_root());
             let samples: Vec<crate::capability_lifecycle::UsageSample> = val
                 .get("usage_samples")
                 .cloned()
@@ -194,15 +194,13 @@ pub fn try_handle_capabilities(
                 val.get("skillmarts_root")
                     .and_then(|v| v.as_str())
                     .map(ToString::to_string)
-                    .or_else(|| std::env::var("GA_SKILLMARTS_ROOT").ok())
-                    .unwrap_or_else(|| DEFAULT_SKILLMARTS_ROOT.into()),
+                    .unwrap_or_else(default_skillmarts_root),
             );
             let xa = PathBuf::from(
                 val.get("xagent_root")
                     .and_then(|v| v.as_str())
                     .map(ToString::to_string)
-                    .or_else(|| std::env::var("GA_XAGENT_ROOT").ok())
-                    .unwrap_or_else(|| DEFAULT_XAGENT_ROOT.into()),
+                    .unwrap_or_else(default_xagent_root),
             );
             let use_embed = val.get("build_embeddings").and_then(|v| v.as_bool()).unwrap_or(true);
             let cat = build_unified_catalog(&sm, &xa);

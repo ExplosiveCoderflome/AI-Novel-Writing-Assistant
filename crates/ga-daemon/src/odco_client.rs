@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use thiserror::Error;
@@ -290,11 +290,11 @@ pub fn default_odco_transport(rpc_url: Option<String>, stdio_repo: Option<PathBu
     let repo_root = stdio_repo
         .or_else(|| std::env::var("GA_ODCO_REPO").ok().map(PathBuf::from))
         .unwrap_or_else(|| {
-            let local_cache = Path::new(r"C:\Users\lilin\z-cache\repos\OntologyAgent");
+            let local_cache = PathBuf::from(crate::ecosystem_topology::resolve_ontology_cache_root());
             if local_cache.is_dir() {
-                local_cache.to_path_buf()
+                local_cache
             } else {
-                Path::new(r"Z:\OntologyAgent").to_path_buf()
+                crate::ecosystem_topology::default_z_share_root().join("OntologyAgent")
             }
         });
     OdcoTransport::StdioMcp {

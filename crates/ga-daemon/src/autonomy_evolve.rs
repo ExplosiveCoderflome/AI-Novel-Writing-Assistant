@@ -235,10 +235,11 @@ pub fn run_ca_ts_evolve_target(
     cfg_val: &Value,
     dry_run: bool,
 ) -> Result<Value, String> {
+    let default_runner = crate::ecosystem_topology::resolve_cats_runner_root();
     let runner_root = cfg_val
         .get("runner_root")
         .and_then(|v| v.as_str())
-        .unwrap_or(r"Z:\ca-ts\.runner");
+        .unwrap_or(&default_runner);
     let dispatch_action = cfg_val
         .get("dispatch_action")
         .and_then(|v| v.as_str())

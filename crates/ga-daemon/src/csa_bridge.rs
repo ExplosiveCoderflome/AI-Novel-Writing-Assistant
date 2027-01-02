@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const DEFAULT_CSA_REPO: &str = r"C:\Users\lilin\CybersecurityAgent";
 const APPROVAL_TTL_SECS: u64 = 600;
 const MAX_PENDING_APPROVALS: usize = 32;
 
@@ -83,13 +82,7 @@ pub fn resolve_csa_bin() -> Option<PathBuf> {
 }
 
 pub fn resolve_csa_repo() -> PathBuf {
-    if let Ok(custom) = env::var("GA_CSA_REPO") {
-        let p = PathBuf::from(custom.trim());
-        if p.is_dir() {
-            return p;
-        }
-    }
-    PathBuf::from(DEFAULT_CSA_REPO)
+    PathBuf::from(crate::ecosystem_topology::resolve_csa_root())
 }
 
 fn safe_csa_env() -> Vec<(String, String)> {
