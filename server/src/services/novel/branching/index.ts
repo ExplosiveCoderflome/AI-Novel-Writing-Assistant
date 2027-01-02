@@ -1,3 +1,5 @@
+export { applyBranchScene, previewBranchScene, discardBranchDraft, latestBranchDraft } from "./BranchSceneService";
+
 export {
   exploreIsolatedStoryBranches,
   readIsolatedBranchDraftView,

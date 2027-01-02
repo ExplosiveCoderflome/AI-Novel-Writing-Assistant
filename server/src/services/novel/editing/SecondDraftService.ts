@@ -1,4 +1,11 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import {
+  parsePersistedUndoSnapshot,
+  reconstructChapterContent,
+  type PersistedSecondDraftUndoEntry,
+  type StoredSecondDraftSnapshotPayload,
+} from "./secondDraftUndoReplay";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -55,24 +62,6 @@ export function resolveSecondDraftImpactAnalyzer(): ImpactAnalyzerFn {
   return impactAnalyzerForTests ?? analyzeThreeLayerChapterImpact;
 }
 
-interface PersistedSecondDraftUndoEntry extends SecondDraftUndoEntry {
-  beforeAuthorProvenance?: string | null;
-  beforeHumanEditedAt?: string | null;
-  isWholeChapterRewrite?: boolean;
-  targetQuote?: string;
-  replacementText?: string;
-}
-
-interface StoredSecondDraftSnapshotPayload {
-  secondDraftUndoEntries?: PersistedSecondDraftUndoEntry[];
-  secondDraftUndoneProposalIds?: string[];
-  secondDraftUndoReceiptMeta?: {
-    receiptId: string;
-    appliedAt: string;
-  };
-  [key: string]: unknown;
-}
-
 class SecondDraftConcurrentConflictError extends Error {
   constructor(
     readonly conflictedChapterOrder: number,
@@ -97,56 +86,6 @@ class SecondDraftUndoConcurrentConflictError extends Error {
     );
     this.name = "SecondDraftUndoConcurrentConflictError";
   }
-}
-
-function parsePersistedUndoSnapshot(snapshotData: string): {
-  payload: StoredSecondDraftSnapshotPayload;
-  entries: PersistedSecondDraftUndoEntry[];
-  undoneProposalIds: string[];
-} | null {
-  try {
-    const parsed = JSON.parse(snapshotData) as StoredSecondDraftSnapshotPayload;
-    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.secondDraftUndoEntries)) {
-      return null;
-    }
-    const undoneProposalIds = Array.isArray(parsed.secondDraftUndoneProposalIds)
-      ? parsed.secondDraftUndoneProposalIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-      : [];
-    return {
-      payload: parsed,
-      entries: parsed.secondDraftUndoEntries,
-      undoneProposalIds,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function reconstructChapterContent(
-  baselineContent: string,
-  chapterEntries: readonly PersistedSecondDraftUndoEntry[],
-  undoneIds: ReadonlySet<string>,
-): { ok: true; content: string } | { ok: false } {
-  let text = baselineContent;
-  for (const entry of chapterEntries) {
-    if (undoneIds.has(entry.proposalId)) {
-      continue;
-    }
-    if (entry.isWholeChapterRewrite) {
-      text = entry.replacementText ?? "";
-      continue;
-    }
-    const targetQuote = entry.targetQuote ?? "";
-    if (!targetQuote) {
-      return { ok: false };
-    }
-    const idx = text.indexOf(targetQuote);
-    if (idx < 0 || text.indexOf(targetQuote, idx + 1) >= 0) {
-      return { ok: false };
-    }
-    text = `${text.slice(0, idx)}${entry.replacementText ?? ""}${text.slice(idx + targetQuote.length)}`;
-  }
-  return { ok: true, content: text };
 }
 
 /**
@@ -497,6 +436,10 @@ export async function applySecondDraftProposals(input: {
   expectedSessionId?: string;
   expectedPlanId?: string;
   expectedUpdatedAt?: string;
+}, passage?: {
+  offset: number;
+  targetUpdatedAt: string;
+  consumeInTx: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<SecondDraftBatchApplyResult> {
   const excluded = new Set(input.excludeProposalIds ?? []);
   const skippedIds: string[] = Array.from(excluded);
@@ -593,7 +536,8 @@ export async function applySecondDraftProposals(input: {
             && proposal.targetQuote.length > 0
             && (ch.content ?? "") !== proposal.targetQuote,
           );
-          if (initialHash !== proposal.sourceContentHash || exactHashMismatch || wholeChapterExactMismatch) {
+          if (initialHash !== proposal.sourceContentHash || exactHashMismatch || wholeChapterExactMismatch
+            || (passage && ch.updatedAt.toISOString() !== passage.targetUpdatedAt)) {
             const expectedDisplay = exactHashMismatch
               ? proposal.sourceExactContentHash!
               : proposal.sourceContentHash;
@@ -617,8 +561,8 @@ export async function applySecondDraftProposals(input: {
           if (proposal.isWholeChapterRewrite) {
             nextText = proposal.replacementText;
           } else {
-            const idx = currentText.indexOf(proposal.targetQuote);
-            if (idx < 0) {
+            const idx = passage?.offset ?? currentText.indexOf(proposal.targetQuote);
+            if (idx < 0 || !currentText.startsWith(proposal.targetQuote, idx)) {
               failedItems.push({
                 proposalId: proposal.proposalId,
                 chapterOrder: proposal.chapterOrder,
@@ -627,7 +571,7 @@ export async function applySecondDraftProposals(input: {
               });
               continue;
             }
-            if (currentText.indexOf(proposal.targetQuote, idx + 1) >= 0) {
+            if (!passage && currentText.indexOf(proposal.targetQuote, idx + 1) >= 0) {
               failedItems.push({
                 proposalId: proposal.proposalId,
                 chapterOrder: proposal.chapterOrder,
@@ -681,6 +625,7 @@ export async function applySecondDraftProposals(input: {
               : appliedAtIso,
             isWholeChapterRewrite: item.proposal.isWholeChapterRewrite,
             targetQuote: item.proposal.targetQuote,
+            targetOffset: passage?.offset,
             replacementText: item.proposal.replacementText,
           });
           changedChapterOrders.set(orig.order, {
@@ -690,6 +635,7 @@ export async function applySecondDraftProposals(input: {
           });
         }
 
+        if (passage) await passage.consumeInTx(tx);
         await recordSecondDraftApplyInTx(tx, {
           novelId: input.novelId,
           plan: null,
@@ -773,7 +719,7 @@ export async function applySecondDraftProposals(input: {
             chapterId: meta.chapterId,
             newContent: meta.next,
             excludeProposalIds: appliedIds,
-            externalOnly: !wholeChapterRewriteChapterIds.has(meta.chapterId),
+            externalOnly: !passage && !wholeChapterRewriteChapterIds.has(meta.chapterId),
           });
         }
 

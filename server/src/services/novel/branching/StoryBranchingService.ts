@@ -1,3 +1,4 @@
+import { storeBranchDraft } from "./BranchSceneService";
 import { randomUUID } from "node:crypto";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -20,7 +21,7 @@ import {
 
 export const STORY_BRANCH_MERGE_DISABLED_CODE = "STORY_BRANCH_MERGE_DISABLED";
 export const STORY_BRANCH_MERGE_DISABLED_MESSAGE =
-  "剧情推演当前仅开放只读试演与路线对比，为保护正式稿件，暂不支持直接合入章节。";
+  "整条路线不能直接写入正文。请从已保存的试演中选择一段原文，再核对试写内容。";
 export const STORY_BRANCH_MERGE_DISABLED_UI_MESSAGE: UiMessage = {
   key: "serviceErrors:storyBranchMergeDisabled",
 };
@@ -39,6 +40,7 @@ export async function exploreIsolatedStoryBranches(input: {
   authorQuestion: string;
   projectionChapters?: number;
   includeTrialScene?: boolean;
+  saveDraft?: boolean;
   provider?: LLMProvider;
   model?: string;
 }): Promise<StoryBranchSession> {
@@ -52,7 +54,7 @@ export async function exploreIsolatedStoryBranches(input: {
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
     prisma.chapter.findFirst({
       where: { novelId: input.novelId, order: input.forkAfterChapterOrder },
-      select: { id: true, order: true, title: true, content: true },
+      select: { id: true, order: true, title: true, content: true, updatedAt: true },
     }),
     novelContextReader.readCreativeIntent({
       novelId: input.novelId,
@@ -94,9 +96,9 @@ export async function exploreIsolatedStoryBranches(input: {
     },
   });
 
-  const sessionId = `branch-sess-${randomUUID().slice(0, 8)}`;
-  const routes: IsolatedStoryBranchRoute[] = result.output.routes.map((r) => ({
-    branchId: `${sessionId}:${r.routeKey}`,
+  const sessionId = `branch-sess-${randomUUID()}`;
+  const routes: IsolatedStoryBranchRoute[] = result.output.routes.map((r, index) => ({
+    branchId: `${sessionId}:${index}`,
     routeKey: r.routeKey,
     label: r.label,
     summary: r.summary,
@@ -105,10 +107,10 @@ export async function exploreIsolatedStoryBranches(input: {
     requiredEarlierSetups: r.requiredEarlierSetups,
     futureChapterProjections: r.futureChapterProjections,
     endingImpact: r.endingImpact,
-    trialSceneDraft: r.trialSceneDraft ?? null,
+    trialSceneDraft: input.includeTrialScene === false ? null : r.trialSceneDraft ?? null,
   }));
 
-  return {
+  const session: StoryBranchSession = {
     sessionId,
     novelId: input.novelId,
     forkAfterChapterOrder: forkChapter.order,
@@ -119,8 +121,11 @@ export async function exploreIsolatedStoryBranches(input: {
     routes,
     status: "draft",
     mainlineUntouched: true,
+    ...(input.saveDraft ? { savedDraft: true } : {}),
     createdAt: new Date().toISOString(),
   };
+  if (input.saveDraft) await storeBranchDraft(session, forkChapter);
+  return session;
 }
 
 /**
@@ -278,8 +283,8 @@ export async function previewStoryBranchMerge(input: {
 }
 
 /**
- * Direct story-branch merging into canonical chapters is disabled (Batch 0A P0 safety stop)
- * until range-scoped merging, transactional locking, and dedicated undo are completed.
+ * Legacy clients supply a whole session without a verified text range.
+ * Keep this path disabled. Only applyBranchScene consumes a server-owned trial.
  * Guarantees zero reads/writes to chapters or snapshots.
  */
 export async function mergeStoryBranchSceneToChapter(_input: {
