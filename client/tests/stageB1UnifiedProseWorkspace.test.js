@@ -176,7 +176,8 @@ test("Stage B1 behavioral: ChapterEditorDirectorPanel switches to integrated Saf
           focusedReview: {
             instruction: "", onInstructionChange() {}, onRun() {}, result: null, isPending: false,
             focus: { issueIndex: null, candidateCursor: 0 }, selection: null, locked: false,
-            onUseSuggestion() {}, onLocateIssue() {},
+            onUseSuggestion() {}, onLocateIssue() {}, onProgress() {},
+            notebook: { record: { current: null, progress: [] }, warning: null, saved: false },
           },
           session: { status: "idle", viewMode: "block", mode: "revision" },
           activeCandidate: null,

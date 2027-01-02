@@ -5,8 +5,12 @@ import { Button } from "@/components/ui/button";
 import type { FocusedReviewEvidenceLocation, FocusedReviewFocusState } from "./focusedReviewEvidence";
 import { reviewTarget } from "./focusedReviewRevision";
 import type { ReviewReport } from "./useChapterReview";
+import type { NotebookRecord, NotebookSnapshot } from "./reviewNotebook";
+import { categoryLabels, ReviewDisposition, ReviewFilters, ReviewStorageNotice } from "./ReviewProgress";
 
 export interface FocusedReviewPanelProps {
+  notebook: NotebookSnapshot;
+  onProgress: (index: number, patch?: Partial<NotebookRecord["progress"][number]>) => void;
   focus: FocusedReviewFocusState;
   selection: ChapterEditorTargetRange | null;
   locked: boolean;
@@ -37,14 +41,6 @@ const severityLabels = {
   high: "focusedReviewSeverityHigh",
   critical: "focusedReviewSeverityCritical",
 } as const;
-const categoryLabels = {
-  coherence: "focusedReviewCategoryCoherence",
-  repetition: "focusedReviewCategoryRepetition",
-  pacing: "focusedReviewCategoryPacing",
-  voice: "focusedReviewCategoryVoice",
-  engagement: "focusedReviewCategoryEngagement",
-  logic: "focusedReviewCategoryLogic",
-} as const;
 
 function issueTone(severity: ReviewIssue["severity"]): string {
   if (severity === "critical" || severity === "high") return "text-rose-700";
@@ -61,7 +57,7 @@ export default function FocusedReviewPanel({
   error,
   disabled = false,
   stale = false,
-  focus, selection, locked,
+  focus, selection, locked, notebook, onProgress,
   onUseSuggestion,
   onLocateIssue,
 }: FocusedReviewPanelProps) {
@@ -70,9 +66,11 @@ export default function FocusedReviewPanel({
     report: ReviewReport;
     index: number;
     manual: boolean;
-    instruction: string;
   } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("open");
+  const [category, setCategory] = useState("all");
+  const [resumeIndex, setResumeIndex] = useState(notebook.record.current);
+  const [open, setOpen] = useState(Boolean(instruction || result));
   const [expanded, setExpanded] = useState(true);
   const canRun = instruction.trim().length > 0 && !disabled && !isPending;
 
@@ -82,7 +80,20 @@ export default function FocusedReviewPanel({
       setExpanded(true);
     }
     setEditing(null);
+    setResumeIndex(notebook.record.current);
+    setStatusFilter("open");
+    setCategory("all");
   }, [result]);
+
+  const visible = (result?.issues ?? []).map((issue, index) => ({ issue, index })).filter(({ issue, index }) => {
+    const status = notebook.record.progress[index]?.status;
+    return (category === "all" || issue.category === category)
+      && (statusFilter === "all" || statusFilter === status
+        || (statusFilter === "open" && (status === "pending" || status === "deferred")));
+  });
+  const last = visible.findIndex((item) => item.index === resumeIndex);
+  if (last > 0) visible.unshift(...visible.splice(last, 1));
+  const resetEditing = () => setEditing(null);
 
   return (
     <section className="space-y-3 border-t border-border/50 pt-4" aria-label={uiI18n.t("focusedReviewTitle", { ns: "chapterEditor" })}>
@@ -112,6 +123,7 @@ export default function FocusedReviewPanel({
             {isPending ? uiI18n.t("focusedReviewRunning", { ns: "chapterEditor" }) : uiI18n.t("focusedReviewRun", { ns: "chapterEditor" })}
           </Button>
         </div>
+        <ReviewStorageNotice notebook={notebook} />
         {error ? <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">{error}</p> : null}
         {stale ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">{uiI18n.t("focusedReviewStale", { ns: "chapterEditor" })}</p> : null}
       </> : null}
@@ -129,36 +141,51 @@ export default function FocusedReviewPanel({
           {result.issues.length === 0 ? (
             <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("focusedReviewNoIssue", { ns: "chapterEditor" })}</p>
           ) : (
+            <>
+            <ReviewFilters issues={result.issues} status={statusFilter} category={category}
+              onStatus={(next) => { setStatusFilter(next); resetEditing(); }}
+              onCategory={(next) => { setCategory(next); resetEditing(); }} />
+            {!visible.length ? <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {t("focusedReviewNoMatches")}
+              <Button size="sm" variant="ghost" onClick={() => { setStatusFilter("all"); setCategory("all"); }}>
+                {t("focusedReviewAll")}
+              </Button>
+            </div> : null}
             <div className="divide-y divide-border/60">
-              {result.issues.map((issue, index) => {
+              {visible.map(({ issue, index }) => {
+                const entry = notebook.record.progress[index];
+                const editable = !stale && entry.status !== "kept" && entry.status !== "accepted";
                 const location = result.locations[index];
                 const target = !stale && reviewTarget(result.contentSnapshot, location, index, focus);
                 const manual = !stale && selection && reviewTarget(result.contentSnapshot, location, index, focus, selection);
                 const active = editing?.report === result && editing.index === index ? editing : null;
                 const preview = active?.manual ? manual : target;
-                const begin = (useManual: boolean) => setEditing({
-                  report: result, index, manual: useManual, instruction: issue.fixSuggestion,
-                });
+                const begin = (useManual: boolean) => {
+                  onProgress(index);
+                  setEditing({ report: result, index, manual: useManual });
+                };
+                const note = entry.note ?? issue.fixSuggestion;
                 return (
                   <article key={`${issue.category}:${index}`} className="min-w-0 space-y-2 break-words py-3 text-xs leading-5">
                     <div className="flex flex-wrap items-center gap-2">
+                      {resumeIndex === index && visible.length > 1 ? <span className="text-primary">{t("focusedReviewLast")}</span> : null}
                       <span className={`font-medium ${issueTone(issue.severity)}`}>{uiI18n.t(severityLabels[issue.severity], { ns: "chapterEditor" })}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{uiI18n.t(categoryLabels[issue.category], { ns: "chapterEditor" })}</span>
                     </div>
                     <div><span className="text-muted-foreground">{uiI18n.t("focusedReviewEvidence", { ns: "chapterEditor" })}</span> {issue.evidence}</div>
                     <div><span className="text-muted-foreground">{uiI18n.t("focusedReviewSuggestion", { ns: "chapterEditor" })}</span> {issue.fixSuggestion}</div>
-                    {!stale && location.status === "ambiguous" ? (
+                    {editable && location.status === "ambiguous" ? (
                       <p role="status" className="text-muted-foreground">
                         {target ? t("focusedReviewOccurrence", { current: focus.candidateCursor + 1, total: location.candidateRanges.length })
                           : t("focusedReviewEvidenceAmbiguous", { total: location.candidateRanges.length })}
                       </p>
                     ) : null}
-                    {!stale && !target && !manual && location.status !== "ambiguous" ? (
+                    {editable && !target && !manual && location.status !== "ambiguous" ? (
                       <p className="text-muted-foreground">{t("focusedReviewSelectText")}</p>
                     ) : null}
-                    {!stale ? <div className="flex flex-wrap gap-2">
+                    {editable ? <div className="flex flex-wrap gap-2">
                       {location.candidateRanges.length > 0 ? (
-                        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onLocateIssue(index)}>
+                        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => { onProgress(index); onLocateIssue(index); }}>
                           {location.status === "ambiguous" && target ? t("focusedReviewLocateNext") : t("focusedReviewLocate")}
                         </Button>
                       ) : null}
@@ -173,7 +200,7 @@ export default function FocusedReviewPanel({
                         </Button>
                       ) : null}
                     </div> : null}
-                    {active && !stale && !locked ? (
+                    {active && editable && !locked ? (
                       <div className="space-y-2">
                         <p className="font-medium">{t("focusedReviewRange")}</p>
                         <blockquote aria-live="polite" className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 px-2 py-1.5">
@@ -182,24 +209,27 @@ export default function FocusedReviewPanel({
                         <textarea
                           aria-label={t("focusedReviewEditInstruction")}
                           className="w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-ring"
-                          value={active.instruction}
+                          value={note}
                           disabled={disabled}
                           rows={3}
-                          onChange={(event) => setEditing({ ...active, instruction: event.target.value })}
+                          onChange={(event) => onProgress(index, { note: event.target.value })}
                         />
                         <div className="flex flex-wrap items-center gap-2">
-                          <Button type="button" size="sm" disabled={disabled || !preview || !active.instruction.trim()}
-                            onClick={() => onUseSuggestion(index, active.instruction, active.manual)}>
+                          <Button type="button" size="sm" disabled={disabled || !preview || !note.trim()}
+                            onClick={() => onUseSuggestion(index, note, active.manual)}>
                             {t("focusedReviewPreview")}
                           </Button>
                           <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>{t("focusedReviewCancel")}</Button>
                         </div>
                       </div>
                     ) : null}
+                    <ReviewDisposition status={entry.status} disabled={disabled} stale={stale}
+                      onMark={(status) => { setEditing(null); onProgress(index, { status }); }} />
                   </article>
                 );
               })}
             </div>
+            </>
           )}
         </div>
       ) : null}

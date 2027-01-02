@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { computeChapterContentDigest } from "@ai-novel/shared/utils/chapterContentDigest";
+import { demoVisitorId, scopedBrowserKey, subscribeDemoVisitor } from "@/lib/demoSession";
+import { createReviewNotebook, reportMatchesDraft, uniqueReviewIssues } from "./reviewNotebook";
 import { useMutation } from "@tanstack/react-query";
 import type { QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import { reviewNovelChapter } from "@/api/novel";
@@ -23,24 +26,32 @@ export function useChapterReview(input: {
   const { source, blocked, clearFocus } = input;
   const { novelId, chapterId } = source;
   const llm = useLLMStore();
-  const [instruction, setInstruction] = useState("");
-  const [report, setReport] = useState<ReviewReport | null>(null);
+  const visitor = useSyncExternalStore(subscribeDemoVisitor, demoVisitorId, demoVisitorId);
+  const owner = useMemo(() => createReviewNotebook(
+    scopedBrowserKey(`ai-novel:focused-review:v1:${encodeURIComponent(novelId)}:${encodeURIComponent(chapterId)}`),
+    novelId, chapterId,
+  ), [novelId, chapterId, visitor]);
+  const currentOwner = useRef(owner);
+  currentOwner.current = owner;
+  const notebook = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
+  const { record } = notebook;
+  const { instruction, report } = record;
   const [error, setError] = useState<string | null>(null);
-  const owner = useMemo(() => ({}), [novelId, chapterId]);
-  const result = useMemo(() => report && report.novelId === novelId && report.chapterId === chapterId
-    ? { ...report, locations: locateFocusedReviewIssues(report.contentSnapshot, report.issues) }
-    : null, [report, novelId, chapterId]);
-  const stale = Boolean(result && (blocked || !matchesReviewSource(result, source)));
+  const matches = useMemo(() => reportMatchesDraft(record, source),
+    [report, novelId, chapterId, source.contentSnapshot, source.updatedAt]);
+  const result = useMemo(() => {
+    if (!report) return null;
+    const contentSnapshot = matches ? source.contentSnapshot : "";
+    return { ...report, novelId, chapterId, contentSnapshot,
+      locations: locateFocusedReviewIssues(contentSnapshot, report.issues) };
+  }, [report, matches, source.contentSnapshot, novelId, chapterId]);
+  const stale = Boolean(result && (blocked || !matches));
 
-  useEffect(() => {
-    setInstruction("");
-    setReport(null);
-    setError(null);
-  }, [owner]);
+  useEffect(() => { setError(null); }, [owner]);
 
   const mutation = useMutation({
     mutationFn: async (request: { owner: object; source: ReviewSource; focusRequest?: string }) => {
-      if (!chapterId || blocked || request.owner !== owner || !matchesReviewSource(request.source, source)) {
+      if (!chapterId || blocked || request.owner !== currentOwner.current || !matchesReviewSource(request.source, source)) {
         throw createUiMessageError({ key: "chapterEditor:presentation.saveTheManuscriptBeforeRequestingAnotherReview" });
       }
       const data = await reviewNovelChapter(novelId, chapterId, {
@@ -53,10 +64,15 @@ export function useChapterReview(input: {
       return data;
     },
     onSuccess: async (response, request) => {
-      if (request.owner !== owner) return;
+      if (request.owner !== currentOwner.current) return;
       if (request.focusRequest) {
-        const { score, issues } = response.data!;
-        setReport({ ...request.source, request: request.focusRequest, score, issues });
+        const { score } = response.data!;
+        const issues = uniqueReviewIssues(response.data!.issues);
+        owner.update({
+          report: { updatedAt: request.source.updatedAt, digest: computeChapterContentDigest(request.source.contentSnapshot),
+            request: request.focusRequest, score, issues },
+          progress: issues.map(() => ({ status: "pending" })), current: null,
+        });
         clearFocus();
         setError(null);
         toast.success(i18n.t("focusedReviewComplete", { ns: "chapterEditor" }));
@@ -68,7 +84,7 @@ export function useChapterReview(input: {
         : i18n.t("presentation.reviewCompletedAiFoundIssuesThatStillNeedAttention", {ns: "chapterEditor"}));
     },
     onError: (err, request) => {
-      if (request.owner !== owner) return;
+      if (request.owner !== currentOwner.current) return;
       const message = err instanceof Error ? presentErrorMessage(err) : i18n.t("focusedReviewFailed", { ns: "chapterEditor" });
       if (request.focusRequest) setError(message);
       toast.error(message);
@@ -88,7 +104,8 @@ export function useChapterReview(input: {
   };
 
   return {
-    instruction, setInstruction, error, result, stale, runFocused,
+    instruction, setInstruction: (value: string) => owner.update({ instruction: value }),
+    notebook, mark: owner.mark, error, result, stale, runFocused,
     isPending: mutation.isPending,
     runStandard: () => mutation.mutate({ owner, source }),
   };

@@ -523,6 +523,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     savedContent: draft.savedContent,
     acknowledgeSave: draft.acknowledgeSave,
     onAccepted: async ({ nextContent, savedUpdatedAt, fullyAccepted }) => {
+      const origin = session.mode === "revision" ? reviewPreviewRef.current : null;
+      if (fullyAccepted && origin && origin.report === focusedReviewResult) {
+        chapterReview.mark(origin.index, { status: "accepted" });
+      }
       let completedCard = fullyAccepted ? session.diagnosticCard : undefined;
       if (completedCard?.sourceIssueId) {
         try {
@@ -554,7 +558,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         await persistAcceptedContrast({
           excerpt: session.targetRange.text,
           preferredText: review.resultText?.trim() || activeCandidate?.content?.trim() || "",
-          fallbackNote: revisionInstruction.trim() || undefined,
+          fallbackNote: (origin ? session.customInstruction : revisionInstruction)?.trim() || undefined,
         });
       }
       setSaveStatus("saved");
@@ -564,7 +568,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       setSelectedDiagnosticId(null);
       await invalidateChapterQueries();
       await props.onChapterSaved?.();
-      if (fullyAccepted && props.initialImpact) {
+      if (fullyAccepted && !origin && props.initialImpact) {
         await props.onImpactApplied?.();
       }
       setLoadedSnapshotId(null);
@@ -1189,6 +1193,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
                 onRun: chapterReview.runFocused, result: focusedReviewResult, error: chapterReview.error,
                 stale: focusedReviewStale, isPending: chapterReview.isPending, locked: isChapterLocked,
                 focus: reviewFocus, selection, onUseSuggestion: handleUseFocusedReviewSuggestion,
+                notebook: chapterReview.notebook, onProgress: chapterReview.mark,
                 onLocateIssue: handleLocateFocusedReviewIssue,
               }}
               session={session}
