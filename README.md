@@ -55,6 +55,7 @@
 
 #### 修复
 
+- **二稿采纳会核对其他窗口的最新选择**。换了计划、排除了建议或调整了章序后，旧窗口无法继续写回。保存时会一起记录正文、建议进度和撤回凭据。
 - **专项审查只改选中的原文**。遇到重复原句，可以逐处定位再选择。找不到原句时，也可以自己划选。确认片段和修改要求后，先看差异再决定采纳哪些改动。换稿后，旧建议仅供查看。未能确认原稿快照或保存结果时，会提示核对，不会把候选标为已采纳。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)

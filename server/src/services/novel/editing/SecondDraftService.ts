@@ -28,10 +28,10 @@ import {
 import { loadPersistedReaderMemories, verifyExactQuoteInProse } from "../reader";
 import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
-  markSecondDraftChapterProposalsModifiedUnverified,
+  markSecondDraftChapterProposalsModifiedUnverifiedInTx,
   persistSecondDraftPendingSession,
   readSecondDraftPendingSession,
-  recordSecondDraftApplyOnSession,
+  recordSecondDraftApplyInTx,
 } from "./SecondDraftSessionService";
 import {
   reconcileSecondDraftUndoInvalidation,
@@ -520,7 +520,6 @@ export async function applySecondDraftProposals(input: {
     failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string; uiMessage?: UiMessage }>;
     undoEntries: SecondDraftUndoEntry[];
     changedChapterOrders: Map<number, { chapterId: string; prev: string; next: string }>;
-    wholeChapterRewriteChapterIds: Set<string>;
     receiptId: string;
     appliedAtIso: string;
   };
@@ -564,7 +563,7 @@ export async function applySecondDraftProposals(input: {
         const readyToApply: Array<{ proposal: SecondDraftProposalItem; before: string; after: string }> = [];
         for (const proposal of selected) {
           const ch = chapterMap.get(proposal.chapterId);
-          if (!ch) {
+          if (!ch || ch.order !== proposal.chapterOrder) {
             failedItems.push({
               proposalId: proposal.proposalId,
               chapterOrder: proposal.chapterOrder,
@@ -650,7 +649,6 @@ export async function applySecondDraftProposals(input: {
             failedItems,
             undoEntries,
             changedChapterOrders,
-            wholeChapterRewriteChapterIds: new Set<string>(),
             receiptId,
             appliedAtIso,
           };
@@ -692,6 +690,17 @@ export async function applySecondDraftProposals(input: {
           });
         }
 
+        await recordSecondDraftApplyInTx(tx, {
+          novelId: input.novelId,
+          plan: null,
+          selected,
+          appliedIds,
+          skippedIds,
+          expectedSessionId: input.expectedSessionId,
+          expectedPlanId: input.expectedPlanId,
+          expectedUpdatedAt: input.expectedUpdatedAt,
+        });
+
         const snapshotChapters = Array.from(new Set(readyToApply.map((item) => item.proposal.chapterId)))
           .map((id) => chapterMap.get(id)!)
           .map((ch) => ({
@@ -723,6 +732,8 @@ export async function applySecondDraftProposals(input: {
             where: {
               id: chapterId,
               novelId: input.novelId,
+              order: orig.order,
+              content: orig.content,
               updatedAt: orig.updatedAt,
               authorProvenance: { not: "human_locked" },
             },
@@ -756,13 +767,22 @@ export async function applySecondDraftProposals(input: {
             .map((item) => item.proposal.chapterId),
         );
 
+        for (const meta of changedChapterOrders.values()) {
+          await markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, {
+            novelId: input.novelId,
+            chapterId: meta.chapterId,
+            newContent: meta.next,
+            excludeProposalIds: appliedIds,
+            externalOnly: !wholeChapterRewriteChapterIds.has(meta.chapterId),
+          });
+        }
+
         return {
           snapshotId: createdSnapshot.id,
           appliedIds,
           failedItems,
           undoEntries,
           changedChapterOrders,
-          wholeChapterRewriteChapterIds,
           receiptId,
           appliedAtIso,
         };
@@ -842,32 +862,6 @@ export async function applySecondDraftProposals(input: {
       message: "修改已保存且撤回凭据已生成，但后续章节影响分析暂时不可用，请稍后手动复核后续影响。",
       uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
     });
-  }
-
-  try {
-    await recordSecondDraftApplyOnSession({
-      novelId: input.novelId,
-      plan: null,
-      appliedIds: txResult.appliedIds,
-      skippedIds,
-      expectedSessionId: input.expectedSessionId,
-      expectedPlanId: input.expectedPlanId,
-      expectedUpdatedAt: input.expectedUpdatedAt,
-    });
-    for (const meta of txResult.changedChapterOrders.values()) {
-      const isWholeChapter = txResult.wholeChapterRewriteChapterIds.has(meta.chapterId);
-      await markSecondDraftChapterProposalsModifiedUnverified({
-        novelId: input.novelId,
-        chapterId: meta.chapterId,
-        newContent: meta.next,
-        excludeProposalIds: txResult.appliedIds,
-        externalOnly: !isWholeChapter,
-      });
-    }
-  } catch (error) {
-    console.warn(
-      `[secondDraft.session] failed to update pending session after apply novelId=${input.novelId} error=${error instanceof Error ? error.message : String(error)}`,
-    );
   }
 
   return {
@@ -1003,7 +997,8 @@ export async function undoSecondDraftReceipt(input: {
             where: { id: chapterId, novelId: expectedNovelId },
             select: { id: true, order: true, content: true, authorProvenance: true, updatedAt: true },
           });
-          if (!ch) {
+          const allChapterEntries = persistedEntries.filter((e) => e.chapterId === chapterId);
+          if (!ch || allChapterEntries.some((item) => item.chapterOrder !== ch.order)) {
             for (const entry of chapterTargets) {
               blockedItems.push({
                 proposalId: entry.proposalId,
@@ -1024,7 +1019,6 @@ export async function undoSecondDraftReceipt(input: {
             continue;
           }
 
-          const allChapterEntries = persistedEntries.filter((e) => e.chapterId === chapterId);
           const supportsReplay = allChapterEntries.length > 0 && allChapterEntries.every(
             (e) =>
               typeof e.targetQuote === "string"
@@ -1078,6 +1072,8 @@ export async function undoSecondDraftReceipt(input: {
               where: {
                 id: ch.id,
                 novelId: expectedNovelId,
+                order: ch.order,
+                content: ch.content,
                 updatedAt: ch.updatedAt,
                 authorProvenance: { not: "human_locked" },
               },
@@ -1138,6 +1134,8 @@ export async function undoSecondDraftReceipt(input: {
                 where: {
                   id: latestCh.id,
                   novelId: expectedNovelId,
+                  order: latestCh.order,
+                  content: latestCh.content,
                   updatedAt: latestCh.updatedAt,
                   authorProvenance: { not: "human_locked" },
                 },

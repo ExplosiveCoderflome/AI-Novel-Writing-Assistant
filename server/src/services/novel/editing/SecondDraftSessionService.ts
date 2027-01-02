@@ -246,6 +246,11 @@ function throwSessionStaleConflict(message: string): never {
   });
 }
 
+function nextSessionTimestamp(previous: string): string {
+  const prior = Date.parse(previous);
+  return new Date(Number.isFinite(prior) ? Math.max(Date.now(), prior + 1) : Date.now()).toISOString();
+}
+
 function assertSessionMatchesGuard(
   current: SecondDraftPendingSession,
   guard?: SecondDraftSessionConcurrencyGuard,
@@ -357,7 +362,7 @@ export async function updateSecondDraftPendingSession(input: {
         },
         excludedProposalIds,
         proposalStatuses,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nextSessionTimestamp(current.updatedAt),
       };
       const payload: StoredSessionPayload = {
         kind: SECOND_DRAFT_SESSION_TRIGGER,
@@ -458,7 +463,7 @@ export async function getSecondDraftSessionView(novelId: string): Promise<Second
 /**
  * After a successful apply, mark accepted/skipped items and compute the next multi-pass hint.
  */
-export async function recordSecondDraftApplyOnSession(input: {
+interface RecordApplyInput {
   novelId: string;
   plan: SecondDraftPlan | null;
   appliedIds: string[];
@@ -468,165 +473,174 @@ export async function recordSecondDraftApplyOnSession(input: {
   expectedSessionId?: string;
   expectedPlanId?: string;
   expectedUpdatedAt?: string;
-}): Promise<SecondDraftPendingSession | null> {
+  selected?: readonly SecondDraftProposalItem[];
+}
+
+export async function recordSecondDraftApplyOnSession(input: RecordApplyInput): Promise<SecondDraftPendingSession | null> {
   return withSqliteRetry(
-    () => prisma.$transaction(async (tx) => {
-      const existing = await tx.novelSnapshot.findFirst({
-        where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, snapshotData: true },
-      });
-      const parsed = existing ? parseSessionPayload(existing.snapshotData) : null;
-      const current = parsed?.novelId === input.novelId ? parsed : null;
-
-      if (current) {
-        if (input.expectedSessionId && current.sessionId !== input.expectedSessionId) {
-          return current;
-        }
-        if (input.expectedPlanId && current.plan.planId !== input.expectedPlanId) {
-          return current;
-        }
-        if (input.expectedUpdatedAt && current.updatedAt !== input.expectedUpdatedAt) {
-          return current;
-        }
-        const validIds = new Set(current.plan.proposals.map((p) => p.proposalId));
-        const allAppliedMatchCurrent = input.appliedIds.every((id) => validIds.has(id));
-        if (!input.plan && input.appliedIds.length > 0 && !allAppliedMatchCurrent) {
-          return current;
-        }
-      }
-
-      const plan = input.plan ?? current?.plan ?? null;
-      if (!plan) {
-        return current;
-      }
-
-      const validPlanIds = new Set(plan.proposals.map((p) => p.proposalId));
-      const filteredSkippedIds = input.skippedIds.filter((id) => validPlanIds.has(id));
-      const filteredAppliedIds = input.appliedIds.filter((id) => validPlanIds.has(id));
-
-      const proposalStatuses: Record<string, SecondDraftProposalStatus> = {
-        ...(current?.proposalStatuses ?? {}),
-      };
-      for (const proposal of plan.proposals) {
-        if (!proposalStatuses[proposal.proposalId]) {
-          proposalStatuses[proposal.proposalId] = proposal.status ?? "pending";
-        }
-      }
-      for (const id of filteredSkippedIds) {
-        proposalStatuses[id] = "skipped";
-      }
-      for (const id of filteredAppliedIds) {
-        proposalStatuses[id] = "accepted";
-      }
-
-      const completedPasses = Array.from(new Set([
-        ...(current?.completedPasses ?? []),
-        ...plan.passesExecuted,
-      ]));
-      const nextPassHint = filteredAppliedIds.length > 0
-        ? deriveNextPassHint({
-          completedPasses,
-          lastPassesExecuted: plan.passesExecuted,
-        })
-        : (current?.nextPassHint ?? null);
-
-      const allSettled = plan.proposals.every((proposal) => {
-        const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
-        return status === "accepted" || status === "confirmed_keep" || status === "skipped" || status === "rejected" || status === "stale";
-      });
-
-      const readLatest = async (): Promise<SecondDraftPendingSession | null> => {
-        const latest = await tx.novelSnapshot.findFirst({
-          where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
-          orderBy: { createdAt: "desc" },
-          select: { snapshotData: true },
-        });
-        const latestParsed = latest ? parseSessionPayload(latest.snapshotData) : null;
-        return latestParsed?.novelId === input.novelId ? latestParsed : null;
-      };
-
-      if (allSettled && !nextPassHint) {
-        if (existing) {
-          const deleted = await tx.novelSnapshot.deleteMany({
-            where: {
-              id: existing.id,
-              novelId: input.novelId,
-              snapshotData: existing.snapshotData,
-            },
-          });
-          if (deleted.count !== 1) {
-            return readLatest();
-          }
-        }
-        return null;
-      }
-
-      const excludedProposalIds = Array.from(new Set(
-        filteredSkippedIds.length
-          ? filteredSkippedIds
-          : (current?.excludedProposalIds ?? []),
-      ));
-      for (const excludedId of excludedProposalIds) {
-        if (proposalStatuses[excludedId] === "pending") {
-          proposalStatuses[excludedId] = "skipped";
-        }
-      }
-
-      const nextSession: SecondDraftPendingSession = {
-        sessionId: current?.sessionId?.trim() || `sd-session-${randomUUID().slice(0, 8)}`,
-        novelId: input.novelId,
-        plan: {
-          ...plan,
-          proposals: plan.proposals.map((proposal) => ({
-            ...proposal,
-            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
-          })),
-        },
-        excludedProposalIds,
-        proposalStatuses,
-        fromChapterOrder: input.fromChapterOrder ?? current?.fromChapterOrder ?? null,
-        toChapterOrder: input.toChapterOrder ?? current?.toChapterOrder ?? null,
-        selectedPasses: current?.selectedPasses?.length ? current.selectedPasses : plan.passesExecuted,
-        completedPasses,
-        nextPassHint,
-        updatedAt: new Date().toISOString(),
-      };
-      const payload: StoredSessionPayload = {
-        kind: SECOND_DRAFT_SESSION_TRIGGER,
-        session: nextSession,
-      };
-
-      if (existing) {
-        const updated = await tx.novelSnapshot.updateMany({
-          where: {
-            id: existing.id,
-            novelId: input.novelId,
-            snapshotData: existing.snapshotData,
-          },
-          data: {
-            label: `second-draft-session:${nextSession.plan.planId}`,
-            snapshotData: JSON.stringify(payload),
-          },
-        });
-        if (updated.count !== 1) {
-          return readLatest();
-        }
-        return nextSession;
-      }
-
-      await tx.novelSnapshot.create({
-        data: {
-          novelId: input.novelId,
-          triggerType: SECOND_DRAFT_SESSION_TRIGGER,
-          label: `second-draft-session:${nextSession.plan.planId}`,
-          snapshotData: JSON.stringify(payload),
-        },
-      });
-      return nextSession;
-    }),
+    () => prisma.$transaction((tx) => recordSecondDraftApplyInTx(tx, input)),
     { label: "secondDraft.recordApplyOnSession" },
   );
+}
+
+export async function recordSecondDraftApplyInTx(
+  tx: Prisma.TransactionClient,
+  input: RecordApplyInput,
+): Promise<SecondDraftPendingSession | null> {
+  const existing = await tx.novelSnapshot.findFirst({
+    where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, snapshotData: true },
+  });
+  const parsed = existing ? parseSessionPayload(existing.snapshotData) : null;
+  const current = parsed?.novelId === input.novelId ? parsed : null;
+
+  if (input.selected && new Set(input.selected.map((item) => item.proposalId)).size !== input.selected.length) {
+    throwSessionStaleConflict("同一项建议不能重复采纳，请刷新后重试。");
+  }
+  const boundToPlan = input.expectedSessionId || input.expectedPlanId || input.expectedUpdatedAt
+    || input.selected?.some((proposal) => proposal.source === "second_draft_scan");
+  if (boundToPlan) {
+    if (!current) throwSessionStaleConflict("二稿计划已清空，请重新查看建议。");
+    assertSessionMatchesGuard(current, input);
+    assertProposalIdsBelongToPlan(current.plan, [...input.appliedIds, ...input.skippedIds]);
+  }
+  if (current) {
+    const originals = new Map(current.plan.proposals.map((item) => [item.proposalId, item]));
+    for (const item of input.selected ?? []) {
+      const original = originals.get(item.proposalId);
+      if (!original && !boundToPlan) continue;
+      if (!original || (current.proposalStatuses[item.proposalId] ?? original.status) !== "pending"
+        || current.excludedProposalIds.includes(item.proposalId)
+        || item.chapterId !== original.chapterId || item.chapterOrder !== original.chapterOrder
+        || item.sourceContentHash !== original.sourceContentHash
+        || item.sourceExactContentHash !== original.sourceExactContentHash
+        || item.isWholeChapterRewrite !== original.isWholeChapterRewrite
+        || item.targetQuote !== original.targetQuote || item.replacementText !== original.replacementText) {
+        throwSessionStaleConflict("建议或选择已改变，请刷新后确认。");
+      }
+    }
+    if (!input.plan && input.appliedIds.some((id) => !originals.has(id))) return current;
+  }
+
+  const plan = input.plan ?? current?.plan ?? null;
+  if (!plan) {
+    return current;
+  }
+
+  const validPlanIds = new Set(plan.proposals.map((p) => p.proposalId));
+  const filteredSkippedIds = input.skippedIds.filter((id) => validPlanIds.has(id));
+  const filteredAppliedIds = input.appliedIds.filter((id) => validPlanIds.has(id));
+
+  const proposalStatuses: Record<string, SecondDraftProposalStatus> = {
+    ...(current?.proposalStatuses ?? {}),
+  };
+  for (const proposal of plan.proposals) {
+    if (!proposalStatuses[proposal.proposalId]) {
+      proposalStatuses[proposal.proposalId] = proposal.status ?? "pending";
+    }
+  }
+  for (const id of filteredSkippedIds) {
+    proposalStatuses[id] = "skipped";
+  }
+  for (const id of filteredAppliedIds) {
+    proposalStatuses[id] = "accepted";
+  }
+
+  const completedPasses = Array.from(new Set([
+    ...(current?.completedPasses ?? []),
+    ...plan.passesExecuted,
+  ]));
+  const nextPassHint = filteredAppliedIds.length > 0
+    ? deriveNextPassHint({
+      completedPasses,
+      lastPassesExecuted: plan.passesExecuted,
+    })
+    : (current?.nextPassHint ?? null);
+
+  const allSettled = plan.proposals.every((proposal) => {
+    const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
+    return status === "accepted" || status === "confirmed_keep" || status === "skipped" || status === "rejected" || status === "stale";
+  });
+
+  if (allSettled && !nextPassHint) {
+    if (existing) {
+      const deleted = await tx.novelSnapshot.deleteMany({
+        where: {
+          id: existing.id,
+          novelId: input.novelId,
+          snapshotData: existing.snapshotData,
+        },
+      });
+      if (deleted.count !== 1) {
+        throwSessionStaleConflict("采纳期间二稿会话已更新，请刷新后核对。");
+      }
+    }
+    return null;
+  }
+
+  const excludedProposalIds = Array.from(new Set(
+    filteredSkippedIds.length
+      ? filteredSkippedIds
+      : (current?.excludedProposalIds ?? []),
+  ));
+  for (const excludedId of excludedProposalIds) {
+    if (proposalStatuses[excludedId] === "pending") {
+      proposalStatuses[excludedId] = "skipped";
+    }
+  }
+
+  const nextSession: SecondDraftPendingSession = {
+    sessionId: current?.sessionId?.trim() || `sd-session-${randomUUID().slice(0, 8)}`,
+    novelId: input.novelId,
+    plan: {
+      ...plan,
+      proposals: plan.proposals.map((proposal) => ({
+        ...proposal,
+        status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+      })),
+    },
+    excludedProposalIds,
+    proposalStatuses,
+    fromChapterOrder: input.fromChapterOrder ?? current?.fromChapterOrder ?? null,
+    toChapterOrder: input.toChapterOrder ?? current?.toChapterOrder ?? null,
+    selectedPasses: current?.selectedPasses?.length ? current.selectedPasses : plan.passesExecuted,
+    completedPasses,
+    nextPassHint,
+    updatedAt: current ? nextSessionTimestamp(current.updatedAt) : new Date().toISOString(),
+  };
+  const payload: StoredSessionPayload = {
+    kind: SECOND_DRAFT_SESSION_TRIGGER,
+    session: nextSession,
+  };
+
+  if (existing) {
+    const updated = await tx.novelSnapshot.updateMany({
+      where: {
+        id: existing.id,
+        novelId: input.novelId,
+        snapshotData: existing.snapshotData,
+      },
+      data: {
+        label: `second-draft-session:${nextSession.plan.planId}`,
+        snapshotData: JSON.stringify(payload),
+      },
+    });
+    if (updated.count !== 1) {
+      throwSessionStaleConflict("采纳期间二稿会话已更新，请刷新后核对。");
+    }
+    return nextSession;
+  }
+
+  await tx.novelSnapshot.create({
+    data: {
+      novelId: input.novelId,
+      triggerType: SECOND_DRAFT_SESSION_TRIGGER,
+      label: `second-draft-session:${nextSession.plan.planId}`,
+      snapshotData: JSON.stringify(payload),
+    },
+  });
+  return nextSession;
 }
 
 /**
@@ -862,7 +876,7 @@ export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
       })),
     },
     proposalStatuses: nextStatuses,
-    updatedAt: new Date().toISOString(),
+    updatedAt: nextSessionTimestamp(current.updatedAt),
   };
 
   const payload: StoredSessionPayload = {
@@ -881,7 +895,7 @@ export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
     },
   });
   if (updated.count !== 1) {
-    return { updatedProposalIds: [] };
+    throwSessionStaleConflict("关联建议已更新，请刷新后重试。");
   }
   return { updatedProposalIds };
 }
