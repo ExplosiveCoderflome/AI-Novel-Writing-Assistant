@@ -1,0 +1,149 @@
+//! Authenticated loopback HTTP routes for Phase 1 Unified Capability Catalog & Router:
+//! - `GET  /capabilities/catalog[?id=<cap_id>]`
+//! - `POST /capabilities/refresh`
+//! - `POST /capabilities/route`
+
+use crate::capability_catalog::{
+    build_unified_catalog, catalog_dir, load_persisted_catalog_and_embeddings,
+    persist_catalog_and_embeddings, DEFAULT_SKILLMARTS_ROOT, DEFAULT_XAGENT_ROOT,
+};
+use crate::capability_router::{CapabilityRouterEngine, RouteRequest};
+use crate::ipc::{write_json, ControlState};
+use serde_json::{json, Value};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+fn qparam(query: &str, key: &str) -> Option<String> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return Some(v.replace('+', " ").replace("%3A", ":").replace("%3a", ":"));
+            }
+        }
+    }
+    None
+}
+
+fn ollama_url() -> String {
+    std::env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into())
+}
+
+fn ensure_engine_loaded(state: &ControlState) -> Result<(), String> {
+    if let Ok(guard) = state.capabilities.lock() {
+        if guard.is_some() {
+            return Ok(());
+        }
+    }
+    let built = if let Some((cat, vecs)) = load_persisted_catalog_and_embeddings(&state.data_dir) {
+        CapabilityRouterEngine::new(cat, vecs)
+    } else {
+        let sm = PathBuf::from(std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into()));
+        let xa = PathBuf::from(std::env::var("GA_XAGENT_ROOT").unwrap_or_else(|_| DEFAULT_XAGENT_ROOT.into()));
+        let cat = build_unified_catalog(&sm, &xa);
+        let vecs = persist_catalog_and_embeddings(&state.data_dir, &cat, "");
+        CapabilityRouterEngine::new(cat, vecs)
+    };
+    if let Ok(mut guard) = state.capabilities.lock() {
+        if guard.is_none() {
+            *guard = Some(built);
+        }
+    }
+    Ok(())
+}
+
+pub fn try_handle_capabilities(
+    stream: &mut TcpStream,
+    state: &Arc<ControlState>,
+    method: &str,
+    path: &str,
+    query: &str,
+    body: &[u8],
+) -> Option<std::io::Result<()>> {
+    match (method, path) {
+        ("GET", "/capabilities/catalog") => {
+            if let Err(e) = ensure_engine_loaded(state) {
+                return Some(write_json(stream, 500, json!({"error": e})));
+            }
+            let Ok(guard) = state.capabilities.lock() else {
+                return Some(write_json(stream, 500, json!({"error": "capability engine lock poisoned"})));
+            };
+            let Some(eng) = guard.as_ref() else {
+                return Some(write_json(stream, 500, json!({"error": "capability engine unavailable"})));
+            };
+            if let Some(cid) = qparam(query, "id").filter(|s| !s.trim().is_empty()) {
+                return match eng.catalog.capabilities.iter().find(|c| c.id == cid.trim()) {
+                    Some(cap) => Some(write_json(stream, 200, json!({"capability": cap}))),
+                    None => Some(write_json(stream, 404, json!({"error": "capability not found", "id": cid}))),
+                };
+            }
+            Some(write_json(
+                stream,
+                200,
+                json!({
+                    "schema_version": eng.catalog.schema_version,
+                    "generated_at_utc": eng.catalog.generated_at_utc,
+                    "total_count": eng.catalog.total_count,
+                    "by_kind": eng.catalog.by_kind,
+                    "embeddings_count": eng.embeddings_count,
+                    "catalog_path": catalog_dir(&state.data_dir).join("capability.v1.json").display().to_string(),
+                }),
+            ))
+        }
+        ("POST", "/capabilities/refresh") => {
+            let t0 = Instant::now();
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let sm = PathBuf::from(
+                val.get("skillmarts_root")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string)
+                    .or_else(|| std::env::var("GA_SKILLMARTS_ROOT").ok())
+                    .unwrap_or_else(|| DEFAULT_SKILLMARTS_ROOT.into()),
+            );
+            let xa = PathBuf::from(
+                val.get("xagent_root")
+                    .and_then(|v| v.as_str())
+                    .map(ToString::to_string)
+                    .or_else(|| std::env::var("GA_XAGENT_ROOT").ok())
+                    .unwrap_or_else(|| DEFAULT_XAGENT_ROOT.into()),
+            );
+            let use_embed = val.get("build_embeddings").and_then(|v| v.as_bool()).unwrap_or(true);
+            let cat = build_unified_catalog(&sm, &xa);
+            let o_url = if use_embed { ollama_url() } else { String::new() };
+            let vecs = persist_catalog_and_embeddings(&state.data_dir, &cat, &o_url);
+            let eng = CapabilityRouterEngine::new(cat, vecs);
+            let resp = json!({
+                "ok": true,
+                "schema_version": eng.catalog.schema_version,
+                "total_count": eng.catalog.total_count,
+                "by_kind": eng.catalog.by_kind,
+                "embeddings_count": eng.embeddings_count,
+                "build_ms": t0.elapsed().as_millis() as u64,
+                "catalog_path": catalog_dir(&state.data_dir).join("capability.v1.json").display().to_string(),
+            });
+            if let Ok(mut guard) = state.capabilities.lock() {
+                *guard = Some(eng);
+            }
+            Some(write_json(stream, 200, resp))
+        }
+        ("POST", "/capabilities/route") => {
+            if let Err(e) = ensure_engine_loaded(state) {
+                return Some(write_json(stream, 500, json!({"error": e})));
+            }
+            let req: RouteRequest = match serde_json::from_slice(body) {
+                Ok(r) => r,
+                Err(e) => return Some(write_json(stream, 400, json!({"error": format!("invalid route request: {e}")}))),
+            };
+            let Ok(guard) = state.capabilities.lock() else {
+                return Some(write_json(stream, 500, json!({"error": "capability engine lock poisoned"})));
+            };
+            let Some(eng) = guard.as_ref() else {
+                return Some(write_json(stream, 500, json!({"error": "capability engine unavailable"})));
+            };
+            let resp = eng.route_intent(&req, &ollama_url());
+            Some(write_json(stream, 200, serde_json::to_value(resp).unwrap_or_default()))
+        }
+        _ => None,
+    }
+}

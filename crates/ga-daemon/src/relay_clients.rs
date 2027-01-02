@@ -40,13 +40,29 @@ impl OllamaClient {
 
     /// Compute embedding vector via `embeddinggemma-2:latest` (768 dims).
     pub fn embed(&self, model: &str, text: &str) -> Result<Vec<f32>, RelayError> {
+        let mut batch = self.embed_batch(model, &[text.to_string()], 30_000)?;
+        batch
+            .pop()
+            .ok_or_else(|| RelayError::Ollama("missing embeddings array in response".into()))
+    }
+
+    /// Compute batch embedding vectors with an explicit timeout in milliseconds.
+    pub fn embed_batch(
+        &self,
+        model: &str,
+        texts: &[String],
+        timeout_ms: u64,
+    ) -> Result<Vec<Vec<f32>>, RelayError> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
         let url = format!("{}/api/embed", self.base_url);
         let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(30))
+            .timeout(Duration::from_millis(timeout_ms.max(50)))
             .build();
         let resp = agent
             .post(&url)
-            .send_json(json!({"model": model, "input": text}))
+            .send_json(json!({"model": model, "input": texts}))
             .map_err(|e| RelayError::Ollama(e.to_string()))?;
         let val: Value = resp
             .into_json()
@@ -54,12 +70,14 @@ impl OllamaClient {
         let arr = val
             .get("embeddings")
             .and_then(|e| e.as_array())
-            .and_then(|a| a.first())
-            .and_then(|v| v.as_array())
             .ok_or_else(|| RelayError::Ollama("missing embeddings array in response".into()))?;
         Ok(arr
             .iter()
-            .filter_map(|n| n.as_f64().map(|f| f as f32))
+            .map(|row| {
+                row.as_array()
+                    .map(|a| a.iter().filter_map(|n| n.as_f64().map(|f| f as f32)).collect())
+                    .unwrap_or_default()
+            })
             .collect())
     }
 
