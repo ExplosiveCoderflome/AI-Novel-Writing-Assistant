@@ -30,6 +30,7 @@ export interface BookAnalysisCharacterIdentifyPromptInput {
 }
 
 export interface BookAnalysisCharacterGeneratePromptInput {
+  relationExcerpts?: string[];
   generationDepth: BookAnalysisCharacterGenerationDepth;
   selectedDimensions: BookAnalysisCharacterDimension[];
   characterNames: string[];
@@ -38,6 +39,7 @@ export interface BookAnalysisCharacterGeneratePromptInput {
 }
 
 export interface BookAnalysisCharacterProfilePromptInput {
+  relationExcerpts?: string[];
   generationDepth: BookAnalysisCharacterGenerationDepth;
   selectedDimensions: BookAnalysisCharacterDimension[];
   character: {
@@ -118,7 +120,7 @@ export const bookAnalysisCharacterIdentifyPrompt: PromptAsset<
       "结构固定为：",
       '{ "candidates": [{ "name": "...", "roleHint": "...", "importance": "...", "briefDescription": "...", "occurringChapters": [] }] }',
       "硬规则：",
-      "1. 只根据 notes 和人物系统上下文识别角色，不得补写原文外事实。",
+      "1. 只根据 notes 和人物系统上下文识别角色，不得补写原文外事实。同姓、同门、同乡、同时出场或敬称都不能证明亲属关系。保留原文的否定、传闻和不确定性，不得把猜测写成事实，不得把同姓人物合并。",
       "2. name 使用最常见、最短、最稳定的称呼；不要把称号、同伴称呼或敬称并入姓名。",
       "3. roleHint 用一句话说明角色在作品里的功能，例如主角、核心配角、反派、导师、情感线角色。",
       "4. importance 只能是 high、medium、low 三档之一。",
@@ -138,12 +140,25 @@ export const bookAnalysisCharacterIdentifyPrompt: PromptAsset<
   ],
 };
 
+const relationshipInstructions = [
+  "同姓、同门、同乡、同时出场或敬称都不能证明亲属关系。保留原文的否定、传闻和不确定性，不得把猜测写成事实，不得把同姓人物合并。",
+  "关系只填在 profile.keyRelations 中，不额外撰写 relations 小节。每项包含 targetName、relationType、support、quote，可选 description。",
+  "仅使用下方关系原文片段作证。quote 须逐字连续摘录一段同时含本人姓名和对方姓名、完整表明关系的原文，不得拼接、改写或截去否定词。",
+  "明确成立标 explicit，否认标 negated，传闻、比喻、称谓歧义或证据冲突标 uncertain。只输出 explicit 项，不能确认时返回空数组。其他字段也不得补写关系。",
+];
+
+function renderRelationExcerpts(excerpts?: string[]): string {
+  return excerpts?.length
+    ? "关系原文片段（仅供引用）：\n" + excerpts.join("\n---\n")
+    : "没有关系原文片段，profile.keyRelations 必须为空数组。";
+}
+
 export const bookAnalysisCharacterProfilePrompt: PromptAsset<
   BookAnalysisCharacterProfilePromptInput,
   z.infer<typeof bookAnalysisCharacterProfileOutputSchema>
 > = {
   id: "bookAnalysis.character.profile",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -164,12 +179,13 @@ export const bookAnalysisCharacterProfilePrompt: PromptAsset<
       '{ "character": { "name": "...", "role": "...", "profile": {}, "profileSections": [], "evidence": [], "arcs": [], "scenes": [] } }',
       "硬规则：",
       "1. 只分析指定角色，不要额外生成其他角色。",
-      "2. 所有结论必须来自 notes 或人物系统上下文，不得补写原文外事实。",
+      "2. 所有结论必须来自提供的原文、notes 或人物系统上下文，不得补写原文外事实。",
       "3. profile 至少包含 name、role；可按所选维度包含 appearance、personality、outerGoal、innerNeed、growthTrajectory、speakingStyle 等字段。",
       "4. profileSections 按所选维度拆分，每项包含 dimension、title、depth、content、evidence；deep/exhaustive 模式必须优先把原文 chunk 证据归入对应维度。",
       "5. arcs 用于角色阶段变化；stageLabel 必须具体。chapterIndex 是从 0 开始的章节索引，只有能确认是第 1 章时才可填 0；章节未知时必须省略，绝不能用 0 代表未知。",
       "6. scenes 用 sceneLabel 字符串描述高光场景或典型表现，不要创建正式场景实体。",
       "7. evidence.excerpt 应尽量贴近原文摘录或 notes 里的明确信息；来自原文 chunk 时写 sourceType=chapter_chunk、chunkId 和 quote。",
+      ...relationshipInstructions,
     ].join("\n")),
     new HumanMessage([
       `生成深度：${input.generationDepth}`,
@@ -189,7 +205,8 @@ export const bookAnalysisCharacterProfilePrompt: PromptAsset<
       input.notesText,
       "",
       "RAG 原文证据（deep/exhaustive 模式可能提供）：",
-      input.ragEvidenceText || "（本次未提供原文 chunk，严格基于 notes 分析）",
+      input.ragEvidenceText || "（本次未提供检索片段）",
+      renderRelationExcerpts(input.relationExcerpts),
     ].filter(Boolean).join("\n")),
   ],
 };
@@ -199,7 +216,7 @@ export const bookAnalysisCharacterGeneratePrompt: PromptAsset<
   z.infer<typeof bookAnalysisCharacterGenerateOutputSchema>
 > = {
   id: "bookAnalysis.character.generate",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -219,12 +236,13 @@ export const bookAnalysisCharacterGeneratePrompt: PromptAsset<
       "结构固定为：",
       '{ "characters": [{ "name": "...", "role": "...", "profile": {}, "evidence": [], "arcs": [], "scenes": [] }] }',
       "硬规则：",
-      "1. 所有结论必须来自 notes 或人物系统上下文，不得补写原文外事实。",
+      "1. 所有结论必须来自提供的原文、notes 或人物系统上下文，不得补写原文外事实。",
       "2. profile 至少包含 name、role；可按需要包含 appearance、personality、outerGoal、innerNeed、growthTrajectory、speakingStyle 等字段。",
       "3. arcs 用于角色阶段变化；stageLabel 必须具体。chapterIndex 是从 0 开始的章节索引，只有能确认是第 1 章时才可填 0；章节未知时必须省略，绝不能用 0 代表未知。",
       "4. scenes 用 sceneLabel 字符串描述高光场景或典型表现，不要创建正式场景实体。",
       "5. evidence.excerpt 应尽量贴近原文摘录或 notes 里的明确信息。",
       "6. 如果指定了角色名，只生成这些角色；未指定时最多生成 6 个最关键角色。",
+      ...relationshipInstructions,
     ].join("\n")),
     new HumanMessage([
       `生成深度：${input.generationDepth}`,
@@ -236,6 +254,7 @@ export const bookAnalysisCharacterGeneratePrompt: PromptAsset<
       "",
       "可用 notes：",
       input.notesText,
+      renderRelationExcerpts(input.relationExcerpts),
     ].join("\n")),
   ],
 };

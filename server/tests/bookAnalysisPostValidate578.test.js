@@ -18,8 +18,8 @@ const BOOK_ANALYSIS_KEYS = [
   "bookAnalysis.chapter.split@v1",
   "bookAnalysis.chapter.micro@v1",
   "bookAnalysis.character.identify@v1",
-  "bookAnalysis.character.profile@v1",
-  "bookAnalysis.character.generate@v1",
+  "bookAnalysis.character.profile@v2",
+  "bookAnalysis.character.generate@v2",
   "bookAnalysis.character.appearance.snapshot@v1",
   "bookAnalysis.character.appearance.consolidate@v1",
   "bookAnalysis.character.appearance.merge@v1",
@@ -442,13 +442,13 @@ test("remaining 11 bookAnalysis assets enforce high-confidence semantic invarian
     );
     assert.ok(warnings.some((line) => line.includes("角色候选存在重复姓名")));
 
-    const profile = getRegisteredPromptAsset("bookAnalysis.character.profile", "v1");
+    const profile = getRegisteredPromptAsset("bookAnalysis.character.profile", "v2");
     assert.throws(
       () => profile.postValidate({ character: { name: "林秋", role: "主角", profile: {}, profileSections: [], evidence: [], arcs: [], scenes: [] } }, { generationDepth: "standard", selectedDimensions: [], character: { name: "林秋", role: "主角" }, characterSystemContext: "", notesText: "" }, {}),
       /档案为空/,
     );
 
-    const generate = getRegisteredPromptAsset("bookAnalysis.character.generate", "v1");
+    const generate = getRegisteredPromptAsset("bookAnalysis.character.generate", "v2");
     assert.throws(
       () => generate.postValidate({ characters: [] }, { generationDepth: "standard", selectedDimensions: [], characterNames: [], characterSystemContext: "", notesText: "" }, {}),
       /不能为空/,
@@ -649,5 +649,62 @@ test("bookAnalysis.character.appearance.consolidate retries when substantive sna
     assert.deepEqual(result.output.consolidatedAppearance, { attire: "青衣" });
   } finally {
     setPromptRunnerStructuredInvokerForTests();
+  }
+});
+
+test("relationship claims require an explicit model decision and a verbatim, scoped two-name quote", () => {
+  const supported = "林秋是林溪的姐姐。";
+  const denied = "林秋与林江没有亲属关系。";
+  const ambiguous = "有人猜林秋和林山可能是兄弟。";
+  const quote = supported + denied + ambiguous;
+  const base = { name: "林秋", role: "主角" };
+  const profile = {
+    ...base, keyRelations: [
+      { targetName: "林溪", relationType: "妹妹", support: "explicit", quote: supported },
+      { targetName: "林江", relationType: "亲属", support: "negated", quote: denied },
+      { targetName: "林山", relationType: "兄弟", support: "uncertain", quote: ambiguous },
+      { targetName: "林海", relationType: "父亲", support: "explicit", quote: "林海是林秋的父亲。" },
+      { targetName: "林海", relationType: "父亲", support: "explicit", quote: supported },
+      { targetName: "林山", relationType: "同门" },
+      { targetName: "林秋", relationType: "亲人", support: "explicit", quote: supported },
+    ],
+  };
+  const row = {
+    ...base, profile,
+    profileSections: [
+      { dimension: "basic", title: "身份", content: "主角" },
+      { dimension: "relations", title: "关系", content: "林海是林秋的父亲。" },
+    ],
+    evidence: [{ dimension: "relations", excerpt: "错误的关系说明" }],
+  };
+  const input = {
+    character: base, characterNames: [base.name], selectedDimensions: ["basic", "relations"],
+    generationDepth: "standard", characterSystemContext: "林海是林秋的父亲。", notesText: "笔记中提到林海",
+    relationExcerpts: [quote],
+  };
+  for (const kind of ["profile", "generate"]) {
+    const asset = getRegisteredPromptAsset("bookAnalysis.character." + kind, "v2");
+    const messages = asset.render(input).map(message => message.content).join("\n");
+    assert.match(messages, /同姓/);
+    assert.match(messages, /不得.*猜测/);
+    assert.ok(messages.includes(quote));
+    function validate(patch) {
+      const raw = kind === "profile" ? { character: row } : { characters: [row] };
+      const output = asset.postValidate(asset.outputSchema.parse(raw), { ...input, ...patch }, {});
+      return output.character ?? output.characters[0];
+    }
+    const result = validate({});
+    assert.deepEqual(result.profile.keyRelations.map(item => item.targetName), ["林溪"]);
+    assert.equal(result.evidence.length, 1);
+    assert.equal(result.evidence[0].quote, supported);
+    assert.equal(result.profileSections.length, 2);
+    assert.match(result.profileSections[1].content, /林溪/);
+    assert.doesNotMatch(result.profileSections[1].content, /林海/);
+    for (const patch of [{ relationExcerpts: [] }, { relationExcerpts: ["林秋是", "林溪的姐姐。"] }, { selectedDimensions: ["basic"] }]) {
+      const missing = validate(patch);
+      assert.deepEqual(missing.profile.keyRelations, []);
+      assert.deepEqual(missing.evidence, []);
+      assert.deepEqual(missing.profileSections.map(s => s.dimension), ["basic"]);
+    }
   }
 });

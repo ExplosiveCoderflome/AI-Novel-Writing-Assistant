@@ -130,6 +130,7 @@ function buildSectionStructuredDataContract(sectionKey: BookAnalysisSectionKey):
       "foreshadowingLedger 梳理当前范围内明确出现的关键伏笔与悬念，标明 status（resolved 已回收 / unresolved 待回收）、plantedAt 与 resolvedAt，禁止编造 notes 未提及的伏笔。",
     ],
     character_system: [
+      "关系网络和人物状态只写笔记明确记载的关系。同姓、同门、同乡、同时出场或敬称都不能证明亲属关系。保留原文的否定、传闻和不确定性，不得把猜测写成事实，不得把同姓人物合并。",
       "endingCharacterStates 提取当前拆书范围末段关键人物的最终处境、位置、关系状态与面临压力，供续写承接使用；若信息不足则返回空数组。",
     ],
     market_highlights: [
@@ -251,7 +252,7 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       "1. summary：用 1-2 句概括这个片段写了什么，只概括片段本身，不延伸到整本书。",
       "2. plotPoints：提取这个片段里的关键剧情信息、冲突、转折、行动结果，偏“发生了什么”。",
       "3. timelineEvents：只提取带有时间推进、先后顺序、阶段变化的信息。若片段没有明确时间顺序，可返回空数组，不要与 plotPoints 机械重复。",
-      "4. characters：提取片段中明确出现、被提及或具有作用的人物信息，可包含状态、关系、行为特征，但不要补深层心理。",
+      "4. characters：提取片段中明确出现、被提及或具有作用的人物信息，可包含状态、关系、行为特征，但不要补深层心理。同姓、同门、同乡、同时出场或敬称都不能证明亲属关系。保留原文的否定、传闻和不确定性，不得把猜测写成事实，不得把同姓人物合并。",
       "5. worldbuilding：提取片段中明确体现的背景设定、规则、社会环境、地理空间、职业体系、权力结构等。没有就留空。",
       "6. themes：提取片段中已经明显显露的主题倾向或情绪母题，例如求生、复仇、忠诚、压迫、信任裂痕。不要拔高成空泛价值判断。",
       "7. styleTechniques：提取片段里能直接看见的表达方式或叙事技法，例如反差、悬念钩子、感官描写、群像切换、对白推进、快节奏剪切。不要写成空泛夸奖。",
@@ -333,6 +334,7 @@ export const bookAnalysisSourceNoteMergePrompt: PromptAsset<
       "2. 按叙事先后顺序保留本阶段最核心的剧情转折、时间线推进、主要人物关系与境界/身份变化。",
       "3. 严格遵守输出数组长度上限：plotPoints、timelineEvents、characters、worldbuilding、themes、styleTechniques、marketHighlights、readerSignals、weaknessSignals 均最多 5 项；properNouns 去重合并最有辨识度的原作专名（最多 6 项）；openingHooks 与 endingStates 均最多 4 项（endingStates 重点保留本阶段最末尾一条笔记的状态收束）；foreshadowingPlanted 与 foreshadowingResolved 均最多 3 项。",
       "4. tensionScore 取本阶段冲突强度的代表分（1-5 整数），emotionTone 与 payoffType 概括本阶段主导情绪与核心爽点/回报。",
+      "人物归并时只保留明确写出的关系。同姓、同门、同乡、同时出场或敬称都不能证明亲属关系。保留原文的否定、传闻和不确定性，不得把猜测写成事实，不得把同姓人物合并。",
       "5. evidence 必须直接沿用子笔记里最具代表性的 2-3 条原有摘录（最多 3 项），不要改写成长分析。",
       "6. 所有值使用简体中文，数组去重并保持简洁具体。",
     ].join("\n")),

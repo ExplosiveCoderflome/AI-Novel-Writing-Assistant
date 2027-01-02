@@ -68,6 +68,8 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 深度角色档案的场景表现本期使用 `sceneLabel` 字符串承载，不接入正式场景实体；弧线节点可以引用 `chapterIndex`，但没有章节判断依据时应留空而不是猜测。
 - 角色档案 Prompt 必须走 Prompt Registry，服务层只能调用注册资产和结构化输出 schema，不得在角色服务里内联业务 prompt。
 - 角色档案深度使用 `brief / standard / deep / exhaustive` 四级。`brief` 与 `standard` 以 source notes 和 `character_system` 骨架为主；`deep` 与 `exhaustive` 必须保留 notes 骨架，同时按角色维度通过 RAG 回溯原文 chunk，补足台词、动作、心理和章节证据。深度提升不能退化成更长的 notes 拼接，也不能脱离原文证据扩写。
+- 生成关系维度时，从本次拆书范围内按角色姓名出现的位置分散截取最多 8 段原文，每段向前后各取最多 160 字，计入同一请求的预算。此步骤只检索材料，不按姓氏、称谓、地名等推断关系。角色档案和批量生成的 v2 提示词要求模型标注关系依据，区分肯定、否定和存疑。
+- 只有模型标注为明确、引文同时包含双方姓名且完整出现在同一段原文里的关系，才进入关键关系和关系小节。小节与证据从同一组结果生成，避免自由文本重新引入缺少依据的关系。没有命中、只有别名或跨段才能确定时可能漏掉关系。程序只能核对出处，语义仍取决于模型。旧档案和人工编辑保持原样。
 - 角色档案维度应以 `shared/types/bookAnalysisCharacter.ts` 为唯一枚举来源。新增维度时先扩展共享类型、结构化输出 schema 和 Prompt Registry 资产，再让服务、路由和 UI 消费同一份维度定义；不要在前端或服务层用临时字符串分支绕过 AI 结构化输出。
 - 深度档案的 `profileSectionsJson` 是可单独深化的维度块，`depthMetadataJson` 记录每个维度实际使用的深度、token 与 chunk 引用。`evidenceJson` 中的角色证据应带 `sourceType`、`chapterIndex`、`quote`、可选 `chunkId` / `noteSegmentId` 和 `dimension`，供前端统一渲染证据与后续跳转章节。
 - 角色相关 RAG 检索应收口在角色 RAG adapter。深度档案使用 `character.deep` 语义，形象扫描使用 `character.appearance` 语义；检索 query 可以按角色名、维度和章节提示构造，但召回应保持可追踪 evidence，不应把 chunk 当成无来源的普通 prompt 文本。

@@ -13,7 +13,6 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
-  bookAnalysisCharacterGeneratePrompt,
   bookAnalysisCharacterIdentifyPrompt,
   bookAnalysisCharacterProfilePrompt,
 } from "../../../prompting/prompts/bookAnalysis/bookAnalysisCharacter.prompts";
@@ -45,6 +44,7 @@ import {
   parseStringArray,
   serializeCharacter,
 } from "./BookAnalysisCharacterSerializers";
+import { selectRelationExcerpts } from "./relationExcerpts";
 import { bookAnalysisCharacterRagAdapter } from "./BookAnalysisCharacterRagAdapter";
 
 const GENERATED_CHARACTER_BATCH_CONCURRENCY = 3;
@@ -53,6 +53,7 @@ const MAX_IDENTIFIED_CANDIDATES = 16;
 type CharacterPromptRunner = typeof runStructuredPrompt;
 
 type CharacterGenerationContext = {
+  sourceContent: string;
   documentId: string;
   provider: LLMProvider;
   model?: string;
@@ -392,6 +393,7 @@ export class BookAnalysisCharacterService {
       temperature,
       maxTokens,
       documentId: analysis.documentId,
+      sourceContent: sourceScope.content,
       characterSystemContext: characterSystemSection ? getEffectiveContent(characterSystemSection) : "",
       notesText: renderNotesForPrompt(notesResult.notes, "character_system"),
     };
@@ -502,6 +504,9 @@ export class BookAnalysisCharacterService {
       const generationDepth = normalizeDepth(input.generationDepth);
       const selectedDimensions = normalizeDimensions(input.selectedDimensions);
       const occurringChapters = parseStringArray(character.occurringChaptersJson);
+      const relationExcerpts = selectedDimensions.includes("relations")
+        ? selectRelationExcerpts(context.sourceContent, character.name)
+        : [];
       const ragEvidence = generationDepth === "deep" || generationDepth === "exhaustive"
         ? await bookAnalysisCharacterRagAdapter.retrieveDimensionEvidence({
           documentId: context.documentId,
@@ -516,7 +521,8 @@ export class BookAnalysisCharacterService {
         BOOK_ANALYSIS_STAGES.helperCharacterProfile,
         () => budgetGuard.runWithReservation({
           estimatedTokens: estimateBookAnalysisCallReservationTokens({
-            inputChars: context.characterSystemContext.length + context.notesText.length + ragEvidence.promptBlock.length,
+            inputChars: context.characterSystemContext.length + context.notesText.length + ragEvidence.promptBlock.length
+              + relationExcerpts.reduce((total, excerpt) => total + excerpt.length, 0),
             maxTokens: context.maxTokens,
             fallbackOutputTokens: 2800,
           }),
@@ -538,6 +544,7 @@ export class BookAnalysisCharacterService {
               characterSystemContext: context.characterSystemContext,
               notesText: context.notesText,
               ragEvidenceText: ragEvidence.promptBlock,
+              relationExcerpts,
             },
             options: buildBookAnalysisPromptOptions({
               provider: context.provider,

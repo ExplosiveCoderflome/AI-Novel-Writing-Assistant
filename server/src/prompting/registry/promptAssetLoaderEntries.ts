@@ -140,11 +140,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/bookAnalysis/bookAnalysisCharacter.prompts").bookAnalysisCharacterIdentifyPrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.character.profile@v1",
+    key: "bookAnalysis.character.profile@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysisCharacter.prompts").bookAnalysisCharacterProfilePrompt as UnknownPromptAsset,
   },
   {
-    key: "bookAnalysis.character.generate@v1",
+    key: "bookAnalysis.character.generate@v2",
     load: () => require("../prompts/bookAnalysis/bookAnalysisCharacter.prompts").bookAnalysisCharacterGeneratePrompt as UnknownPromptAsset,
   },
   {

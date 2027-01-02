@@ -642,15 +642,55 @@ function collectCharacterProfileContentIssue(
   return null;
 }
 
+type GeneratedCharacter = z.infer<typeof bookAnalysisCharacterProfileOutputSchema>["character"];
+
+function groundCharacterRelations(
+  character: GeneratedCharacter,
+  input: BookAnalysisCharacterProfilePromptInput | BookAnalysisCharacterGeneratePromptInput,
+): GeneratedCharacter {
+  const name = "character" in input ? input.character.name.trim() : character.name;
+  const excerpts = input.selectedDimensions.includes("relations") ? input.relationExcerpts ?? [] : [];
+  // The model judges the assertion. We only check identity and exact provenance within one window.
+  const keyRelations = (character.profile.keyRelations ?? []).filter(({ targetName, support, quote }) =>
+    support === "explicit" && character.name === name && targetName !== name
+    && quote && quote.includes(name) && quote.includes(targetName)
+    && excerpts.some(text => text.includes(quote)),
+  );
+  const references = keyRelations.map(({ targetName, quote }, fieldIndex) => ({
+    label: targetName, fieldKey: "keyRelations", fieldIndex, dimension: "relations",
+    sourceType: "chapter_chunk" as const, excerpt: quote, quote,
+  }));
+  // Freeform sections must not reintroduce a discarded assertion. If no other sections
+  // exist, the service builds all selected sections from the validated profile fields.
+  const profileSections = character.profileSections.filter(section => section.dimension !== "relations");
+  if (keyRelations.length && profileSections.length) {
+    profileSections.push({
+      dimension: "relations", title: "relations", depth: input.generationDepth,
+      content: keyRelations.map(item => [item.targetName, item.relationType, item.description].filter(Boolean).join(" · ")).join("\n"),
+      evidence: references,
+    });
+  }
+  return {
+    ...character,
+    profile: { ...character.profile, keyRelations },
+    profileSections,
+    evidence: [
+      ...character.evidence.filter(item => item.dimension !== "relations" && item.fieldKey !== "keyRelations"),
+      ...references,
+    ],
+  };
+}
+
 export function validateBookAnalysisCharacterProfile(
   output: z.infer<typeof bookAnalysisCharacterProfileOutputSchema>,
-  _input: BookAnalysisCharacterProfilePromptInput,
+  input: BookAnalysisCharacterProfilePromptInput,
 ): z.infer<typeof bookAnalysisCharacterProfileOutputSchema> {
+  output = { ...output, character: groundCharacterRelations(output.character, input) };
   const issue = collectCharacterProfileContentIssue(output.character);
   if (issue) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.character.profile",
-      promptVersion: "v1",
+      promptVersion: "v2",
       output,
       reason: issue,
     });
@@ -660,10 +700,10 @@ export function validateBookAnalysisCharacterProfile(
 
 export function validateBookAnalysisCharacterGenerate(
   output: z.infer<typeof bookAnalysisCharacterGenerateOutputSchema>,
-  _input: BookAnalysisCharacterGeneratePromptInput,
+  input: BookAnalysisCharacterGeneratePromptInput,
 ): z.infer<typeof bookAnalysisCharacterGenerateOutputSchema> {
   const promptId = "bookAnalysis.character.generate";
-  const promptVersion = "v1";
+  const promptVersion = "v2";
   if (!output.characters?.length) {
     return enforceOrWarnBookAnalysisValidation({
       promptId,
@@ -674,6 +714,7 @@ export function validateBookAnalysisCharacterGenerate(
   }
   const seenNames = new Set<string>();
   const duplicates: string[] = [];
+  output = { ...output, characters: output.characters.map(character => groundCharacterRelations(character, input)) };
   for (const character of output.characters) {
     const issue = collectCharacterProfileContentIssue(character);
     if (issue) {
