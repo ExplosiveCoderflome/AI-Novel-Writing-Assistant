@@ -202,7 +202,7 @@ impl McpGatewayServer {
             return Self::mcp_json(err, true);
         };
 
-        if let Err((code, msg)) = evaluate_pep(&self.session, &cap, &call_args, is_mutate, approval_token) {
+        if let Err((code, msg)) = evaluate_pep(&self.data_dir, &mut self.session, &cap, &call_args, is_mutate, approval_token) {
             let err = json!({"error_code": code, "message": msg, "capability_id": cid});
             record_gateway_audit(&self.data_dir, &self.session.session_id, &json!({"capability_id": cid, "risk_tier": cap.risk_tier, "decision": "deny", "error_code": code, "taint_in": self.session.session_tainted}), true);
             return Self::mcp_json(err, true);
