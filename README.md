@@ -6,10 +6,14 @@ Local Windows PC **Always-On Recursive Self-Improvement (RSI) Assistant** built 
 
 ## Key Documents
 
+- [`docs/requirements.md`](./docs/requirements.md) — Requirements specification (constitutional walls, `FR-01..FR-10`, `NFR-01..NFR-08`)
+- [`design.md`](./design.md) — Active `v2.18.1` architecture & module design (Mermaid diagram, data stores, sandboxes, `GAIPV2`, `SkillOpt`)
+- [`docs/testing.md`](./docs/testing.md) — Layered testing, mutation guards, red-team & E2E verification guide
+- [`docs/deployment.md`](./docs/deployment.md) — Windows 11 + RTX 4090 build, deployment, upgrade, backup & troubleshooting runbook
 - [`docs/wiki/features.md`](./docs/wiki/features.md) — Living Feature Directory (generated from `web/features.json`; also live at `GET /features`, Web UI, and Telegram `/features`)
-- [`roadmap.md`](./roadmap.md) — RSI self-bootstrapping plan (Stage 0 -> Stage 4)
-- [`design.md`](./design.md) — Frozen v1.0 architecture (Layers 01–06, L3 Internet, 6-process budget)
-- [`action_tracking.md`](./action_tracking.md) — Live stage checklist, DoD evidence & risk register
+- [`docs/README.md`](./docs/README.md) — Documentation hub & legacy archive index
+- [`roadmap.md`](./roadmap.md) — Stage 0–4 completion & post-Stage 4 evolution map
+- [`action_tracking.md`](./action_tracking.md) — Verified milestone & release checklist
 - [`AGENTS.md`](./AGENTS.md) — Slim engineering & constitutional guardrails (`<16 KB`)
 - [`eval/README.md`](./eval/README.md) — Physical read-only verifier & Separation-of-Powers contract
 

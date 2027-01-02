@@ -1,3 +1,5 @@
+> **Legacy Notice**: This document describes the archived novel-platform (`v0.5.5`) `node:test` suite preserved under `server/tests/`. For the active **Always-On `v2.18.1`** testing and verification guide, see [`docs/testing.md`](../testing.md).
+
 # 后端测试基础设施
 
 本仓库的长期业务逻辑主要在 [`server/tests/`](../../server/tests/) 下，使用 **Node 内置 `node:test`** 与 **`node:assert/strict`**。默认测试入口会先构建 `@ai-novel/shared` 与 `@ai-novel/server`，再运行日常快速测试。

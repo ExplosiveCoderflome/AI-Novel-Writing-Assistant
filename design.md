@@ -1,43 +1,148 @@
-# GeneralAgent v1.1 — Architecture & Design Index
+# GeneralAgent (Always-On v2.18.1) — Architecture & Design Specification
 
-> Status: **v1.1 Architecture Freeze + 6-Round `xagent` Deep-Audit Hardening (28 Upgrades: 1A–6D, 2026-12-26)** | Branch: `feat/always-on-agent-v1`
+> Status: **Active (`v2.18.1`, `2027-01-02`)** | Branch: `main` | Companion Docs: [`docs/requirements.md`](./docs/requirements.md) · [`docs/testing.md`](./docs/testing.md) · [`docs/deployment.md`](./docs/deployment.md) · [`docs/wiki/architecture-baseline.md`](./docs/wiki/architecture-baseline.md)
 
-## 1. Mission & Axioms
+## 1. Mission & Core Axioms
 
-Refactor GeneralAgent into a local Windows PC **Always-On RSI Assistant** optimized for **Machine A** (`i9-14900KF`, `64 GB RAM`, `RTX 4090 24 GB`).
+GeneralAgent is a local Windows **Always-On Recursive Self-Improvement (RSI) Assistant** running on **Machine A** (`i9-14900KF`, `64 GB RAM`, `RTX 4090 24 GB`).
 
-- **Empirical Truth**: Deterministic and visual verification over LLM self-reports.
-- **Actionable Knowledge**: Knowledge and tool assets drive real local actions under strict isolation.
-- **Relentless Completion**: Autonomous obstacle clearing and rework inside budget and constitutional walls.
+- **Empirical Truth**: Deterministic checks, sandboxes, and visual/structural audits supersede LLM self-reports.
+- **Actionable Knowledge**: Indexed knowledge and skills drive bounded local actions under strict isolation.
+- **Fail-Closed Safety**: Timeouts, parser errors, and ambiguous inputs default to **block** outside all LLMs.
 
-## 2. Three Fail-Closed Constitutional Walls
+## 2. System Architecture Diagram
 
-Enforced in `crates/ga-core/src/constitution/` outside all LLMs (timeout/fault defaults to **block**):
+```mermaid
+flowchart TB
+    subgraph Surfaces["Control Surfaces (Owner & Clients)"]
+        TRAY["ga-tray.exe (Win32, .lkg.exe rollback, kill switch)"]
+        WEB["Web Control Room (127.0.0.1:18790)"]
+        CLI["ga-cli.exe"]
+        TG["Telegram Bot (@winnerineast_bot)"]
+        AGENT["Coding Agents (stdio MCP)"]
+    end
 
-1. **Zero Deletion**: Append-only lineage (`archived` / `superseded`); never delete history or failed trajectories.
-2. **Zero Payment / Finance**: Block all payments, transfers, trades, billing, and wallet operations.
-3. **Read-Only Social & Email Draft-Only**: Observe social feeds and draft emails only (do not compile `send()`); push proactively only to the owner.
+    subgraph GW["Go Channel Gateway (:18792)"]
+        PURIFY["purify.go + DraftOnlyMailbox"]
+    end
 
-## 3. Six-Layer Core + External Backing Store (with 28 `xagent` Upgrades)
+    subgraph DAEMON["ga-daemon.exe (:18790) — Core Runtime"]
+        AUTH["ipc_auth.rs (X-GA-Token, Host/Origin)"]
+        CONST["ga-core: ConstitutionGate, FSM, Ledger, ScopeGuard"]
+        RELAY["privacy_relay.rs + gpu_governor.rs"]
+        CAP["capability_catalog + router + lifecycle (SkillSieve / SkillHone)"]
+        MCPG["mcp_gateway.rs (4 static tools, ctx:// spill, SQLite NOCA)"]
+        MSN["mission_runner + workspace + quality + recipes + project_loop"]
+        SEC["security_sentinel + secretless_proxy (:18793) + artifact_dlp"]
+        SBX["Tier 1 Low-IL + Tier 2 Zero-Cap AppContainer (embed Python)"]
+        OPT["skillopt + skillopt_runner + skillopt_io (AblationPruner)"]
+        RSI["reflex_compiler + decision_boundary + rsi_flywheel"]
+    end
 
-| Layer | Responsibility | Key Mechanism (v1.1) |
-|---|---|---|
-| **L1 Ingress & Protocol** | Sync SSH/`tmux` control + async RFC 822 envelopes | `ga-tray` (`~3-5 MB`), `ga-cli`, embedded `web/`, `ga-gateway` (Go); Command vs `untrusted_data` Observation split; SHA-256 hash-chained flight recorder; 20 TB Drive `zstd + AES-256-GCM` cold archive (`corp_confidential` local only); `<10 ms` zero-LLM `/halt` |
-| **L2 Memory & Knowledge** | Embedded Hot Memory <-> Federated KB Agent | Process-local `Issue Spaces` / `Work Ledger` / `Self Plane` bridged to independent `Z:\OntologyAgent` (`odco` read-only `WAL=0`, single-writer `MaintenanceAgent`, 4090 exact flat scan `<500k` slices, bitemporal lineage, `BenchCard`); **4A** `Mousa` cross-tool scrubbed Markdown session mirror (`agy/claude/codex/GeneralAgent`) + agentic `rg/FTS5` loop; **4E** logical forgetting (`Hot -> Warm` decay, zero deletion) |
-| **L3 Model & Privacy Relay** | Three-lane routing + 5 decoupled slots | **3E** 5 logical capability slots (`DecisionRouter / DocOCR / VisualJudge / LocalHeavy / OnlineFrontier`); **3A** semantic cache (`embeddinggemma-2`, read-only non-sensitive) + `max(p0) >= 0.9` confidence gate; **5A** `Decision Sink` abstain slot (`NONE / ABSTAIN / INSUFFICIENT_EVIDENCE`). **Lane A**: public fast-path (`<=4,500`-char prompt). **Lane B**: `Presidio (CPU)` + Rust AC (`5c8e750` allowlist) -> `nimble-v3:9b` -> **3C** `ovisocr3:latest` (1.0 GB OCR/table/redaction boxes) + `gemma4:e4b` (visual aesthetics) -> Fail-Closed Egress DLP -> **`agy.EXE v1.6.4` CLI primary** (`claude`/`codex` failover) -> local `VaultMap` restore. **Lane C**: unredactable local-only 4090 + **3B** `OLLAMA_FLASH_ATTENTION=1` / `OLLAMA_KV_CACHE_TYPE=q8_0` + thinking token cap / n-gram loop cutoff + **3D** Meta AI `RTV` summary tournament voting & offline `Strong-to-Weak`. Resident pool: `20.4 GB / 24 GB` VRAM |
-| **L4 Harness & Verifier** | Dynamic fitness, capability supply & anti-cheating eval | **1A** single-variable `mutation_scope` (`PromptOnly/SkillOnly/SingleModule/RoutingParam`); **1B** `git worktree` isolation (`.ga-worktrees/`, shared `CARGO_TARGET_DIR`); **1D** `minimal_baseline` control; **1C** `--locked` + `--ignore-scripts` + 48h `min-release-age=2`; **2A** `Env Scrub` + Tier 2 `--network=none` & no `docker.sock`; **2B** Tier 0.5 pure-Rust micro-sandbox slot (`Monty`/`jillclimb`); **2C** NOCA `HMAC` approval binding + `expected_sha256` CAS write check; **2D** `TOAST` taint latch + `Context Mode` SQLite/FTS5 output sandbox (`>4 KB`) + `SkillSpector` static scan; **2E** `eval/` SHA-256 + `git diff` dual lock & Spec freshness check; **4B** `ZeroGrep` byte-stable prefix + `<delta rev=N>` tail append; **4C** `LCM` lossless summary DAG + `ACM` breakpoint folding; **4D** `<=4,500`-char strong prompt + `SkillZip Pro` routing-first `L0 <= 3 KB`; **5A** programmatic batch tool calls; **5D** `SpaceXAI Lint > Docs` priority + `Stop-Early Guard` 4-step gate; **5E** Windows driverless `ga-cli mcp call` (`64 MiB` cap, no Linux FUSE) |
-| **L5 Loop Control Plane** | 7x24 durable control plane & Windows runtime guards | **1C** `ga-core` split into 5 orthogonal submodules (`constitution/ ledger/ fsm/ durable/ scope_guard/`, `<600` LOC each); pure Rust `(State, Event) -> (NewState, Effects[])` + `proptest`; zero-token 5-source event loop; SQLite WAL `fsync` + epoch leases + 4-dim snapshot + 2-table hypothesis-dependency graph (**6B** `predicted_outcome / prior_confidence / falsification_condition`); `Infra Fault` vs `Cognitive Fault` triage; Stall & KV-Cache hit-rate breakers; `P0-P3` + 20-30% `P1` reserve pool; Windows telemetry governor (`Normal/Light/Stop`); SMB 3s timeout pool, 15s post-wake grace, WAL checkpoint, 3-crash `.lkg.exe` rollback |
-| **L6 RSI Engine** | *The Harness Is the New Weights* | AutoFA failure clustering & checker distillation; `ReasoningBank`; dual-timescale `HarnessWeaver`; **6A** physical `eval/dev/` + `eval/blind_holdout/` split (blind returns pass rate & regression bool only) + anti-hardcoding guard; **6B** Brier calibration brake; **6C** Sakana `A/A` execution sanity check + 10-15% exploration quota (Baseline vs Ablation); **6D** `FADE` win/loss balanced replay + heterogeneous judge hierarchy (`deterministic code > heterogeneous/4090 cross-check > human spot-check`); RRSI regularization; NavRSI 4D Pareto; read-only constitutional/verifier/regression core |
-| **L3 External Internet** | Read-through / write-through truth & asset source | **5B** 5-tier screenshot-free ladder (Primary GitHub/arXiv/HF/CVE -> builder-only RSS/X -> read-only `OpenCLI`, never compile write actions -> `Defuddle`/Jina/Crawl4AI -> `PinchTab` A11y tree + on-demand CDP, stop on CAPTCHA); **5C** `JevGPT` dual-system parallel research (`agy.EXE` S2 planner + local 4090 `nimble` S1 verbatim passage filter) |
-| **Remote Node (Machine B)** | **Deferred** (`\\IBM-69VX8J4\dev` -> `Z:\ca-ts`) | Preserved plug-in contract: atomic `.runner/inbox/` -> ~150-line zero-dep `scripts/runner.mjs` (EDR-safe, zero inbound ports) -> `outbox/` evidence evaluated locally on 4090 |
+    subgraph LOCAL["Local Compute & Storage"]
+        OLLAMA["Ollama (:11434) RTX 4090 Pool"]
+        PRES["presidio-worker (:18791) CPU NER"]
+        DB["SQLite WAL: control / memory / kb_index / context_mode"]
+        LOG["flight_recorder.jsonl (SHA-256 hash chain)"]
+        IP["backup.rs (.gabak) & ip_sovereignty.rs (GAIPV2)"]
+    end
 
-## 4. Machine A Resident Process Budget (6 Active / Future 5)
+    subgraph EXT["External / Read-Only Bridges"]
+        FRONT["agy.EXE / claude.exe / codex.exe"]
+        SM["SkillMarts (RO, SHA-256 pinned)"]
+        XA["xagent (RO experts & calculators)"]
+        BRAIN["my-agent-brain (bridge)"]
+        ODCO["OntologyAgent (RO odco)"]
+    end
 
-1. `ga-tray.exe` (Rust Win32, `~3-5 MB`) — `.lnk` autostart, watchdog, `<10 ms` kill switch, foreground telemetry.
-2. `ga-daemon.exe` (Rust, `~20-40 MB`) — Loop, hot memory, routing, AC/DLP, Harness, RSI, embedded static `web/`.
-3. `ga-gateway.exe` (Go, `~15-30 MB`) — Telegram / future IM & read-only feeds.
-4. `ollama.exe` (C/C++, existing) — `20.4 GB` VRAM pool (`FLASH_ATTENTION=1`, `q8_0` KV-Cache; `keep_alive: 0` on `Stop`).
-5. `odco-kb-agent` (Python + Rust PyO3, `~200-400 MB`) — Shared federated KB (`Z:\OntologyAgent`).
-6. `presidio-worker` (Python, `~300-450 MB`) — Local NER (future Rust `ort` ONNX merge reduces Machine A to **5 processes**).
+    TRAY --> DAEMON
+    TRAY --> GW
+    TRAY --> PRES
+    WEB --> AUTH
+    CLI --> AUTH
+    TG --> PURIFY --> AUTH
+    AGENT --> MCPG
+    AUTH --> CONST
+    CONST --> RELAY --> PRES
+    RELAY --> OLLAMA
+    RELAY --> FRONT
+    CONST --> CAP --> SM
+    CAP --> XA
+    MCPG --> SBX
+    MSN --> SBX
+    SEC --> SBX
+    OPT --> OLLAMA
+    OPT --> XA
+    RSI --> DB
+    CONST --> DB
+    CONST --> LOG
+    DAEMON --> IP
+    DAEMON --> BRAIN
+    DAEMON --> ODCO
+```
 
-Non-resident ephemeral tools (spawned on demand and terminated): `agy/claude/codex` CLIs, third-party MCPs (lazy `ga-cli mcp call`), Docker/WSL2 (`--network=none`), headless browser, Whisper/OCR/LibreOffice, encrypted Drive uploader.
+## 3. Six-Layer Core + L3 Internet Base
+
+| Layer | Responsibility | Key Mechanisms (`v2.18.1`) |
+| :--- | :--- | :--- |
+| **L1 Ingress & Protocol** | Sync/async control with strict authentication | `ga-tray.exe`, `ga-cli.exe`, embedded `web/`, `ga-gateway.exe` (`:18792`); `X-GA-Token` + Host/Origin check; `purify.go` taint latch; SHA-256 hash-chained `flight_recorder.jsonl`; `<10 ms` zero-LLM `/halt`; daily `.gabak` cold backup + `GAIPV2` off-site IP bundles |
+| **L2 Memory & Knowledge** | Embedded hot memory + federated KB | `memory.sqlite` (`prefs`, `lessons`, `raw_turns`), `kb_index.sqlite` FTS5 + `embeddinggemma-2` RRF hybrid re-ranking, `mousa_mirror.rs` scrubbed Markdown mirror, read-only `odco_client.rs` bridge (`Z:\OntologyAgent`) |
+| **L3 Model & Privacy Relay** | Three-lane routing + VRAM-aware fallback | `Lane A` public fast path; `Lane B` Presidio CPU NER + Rust AC + Pass-2 sweep + encrypted `VaultMap` + Fail-Closed Egress DLP -> `agy.EXE` (`claude`/`codex` failover) -> local restore; `Lane C` local-only RTX 4090. Automatic refusal fallback planner (`gemma4-31b-heretic` -> `gemma4:26b` -> `bonsai-2:27b` -> `gemma4:e4b`) using total VRAM (`nvidia-smi` minus desktop overhead) |
+| **L4 Harness, Capability Bus & Verifier** | Intent routing, sandboxing, and anti-cheating gates | Unified `capability.v1` catalog (318 active caps after 2 withdrawals) + hybrid BM25/embedding router; static 4-tool `ga-daemon mcp-gateway` (`listChanged: false`, `ctx://` spill); `SkillSieve` L0 + `UPDATE_EXISTING` + `SkillHone`; LF `SKILL.md` SHA-256 pinning; DIFFSCOPE symlink & encoded/archive DLP (`artifact_dlp.rs`); Tier 1 Low-IL & Tier 2 Zero-Cap AppContainer sandboxes |
+| **L5 Control Plane & Resilience** | Durable 7x24 execution on Windows | Pure FSM microkernel (`ga-core/src/fsm/`), SQLite WAL leases, `event_inbox`, `mission_runner` + `mission_recipes` + `project_loop` (`reference_workspaces` RO mounts), `formal/MissionRunner.tla` + exhaustive BFS tests, 3s SMB timeouts, `CREATE_NO_WINDOW`, 3-crash/30s `.lkg.exe` rollback |
+| **L6 RSI & SkillOpt Engine** | Bounded self-improvement under hard eval gates | `rsi_flywheel.rs` (`AutoFaClusterer`, `BrierBrake`, `RrsiRegularizer`, `NavRsiPareto`, `AblationPruner`), `reflex_compiler.rs` (5-gate promotion + silent-drift heal), `decision_boundary.rs` / `decision_feedback.rs`, generic offline `SkillOpt` (`skillopt.rs`, `skillopt_runner.rs`, `skillopt_io.rs`) |
+| **L3 External Internet** | Read-only truth & asset supply | `bg-feeds.exe` (X observer), standby RSS/IMAP (`DraftOnlyMailbox` with no `Send()`), `web_research.rs` (5-tier ladder, CAPTCHA hard stop, `JevGPT` citation extraction) |
+| **Machine B (Optional)** | Deferred VPN execution node (`Z:\ca-ts`) | Atomic `.runner/` queue (`remote_runner.rs`) + zero-dep Node template; never auto-mutated |
+
+## 4. Workspace & Crate Module Map
+
+| Path | Count | Key Submodules |
+| :--- | :---: | :--- |
+| `crates/ga-core/src/` | 25 `.rs` | `constitution/`, `durable/` (`gates`, `job_runs`, `missions_v17`, `reflexes_v20`), `fsm/`, `ledger/`, `memory/` (`kb_index`, `lessons`), `privacy/` (`cache`, `encoded_dlp`, `ner_slot`, `scanner`), `rsi/`, `sandbox/`, `scope_guard/`, `security/` (`proxy_rules`, `rules`), `context.rs`, `reflex.rs` |
+| `crates/ga-daemon/src/` | 67 `.rs` | **IPC**: `ipc*.rs` (`auth`, `capabilities`, `missions`, `reflexes`, `security`, `v11`) · **Relay/GPU**: `privacy_relay`, `model_adapter`, `gpu_governor`, `relay_clients`, `lane_c` · **Capabilities/MCP**: `capability_catalog`, `capability_router`, `capability_lifecycle`, `capability_bus`, `mcp_gateway`, `mcp_gateway_policy` · **Missions**: `mission_runner`, `mission_workspace`, `mission_quality`, `mission_recipes`, `mission_ux`, `mission_workers`, `project_loop` · **Security/Sandbox**: `security_sentinel`, `security_ops`, `security_probes`, `security_sandbox`, `security_sandbox_win32`, `security_appcontainer_win32`, `secretless_proxy`, `artifact_dlp` · **IP/Backup**: `ip_sovereignty`, `backup` · **SkillOpt/RSI**: `skillopt`, `skillopt_runner`, `skillopt_io`, `skillopt_tests`, `reflex_compiler`, `reflex_runtime`, `decision_boundary`, `decision_feedback`, `rsi_flywheel`, `seed_loop` · **Bridges**: `brain_bridge`, `csa_bridge`, `cognitive_bridge`, `odco_client`, `mousa_mirror`, `remote_runner`, `morning_brief`, `web_research` |
+| `crates/ga-tray/src/` | 5 `.rs` | `main.rs`, `autostart.rs`, `supervisor.rs`, `tray_icon.rs`, `watchdog.rs` |
+| `crates/ga-cli/src/` | 1 `.rs` | `main.rs` (`status`, `attach`, `steer`, `halt`, `trace`, `verify-log`, `evolve`, `mcp`, `do`, `missions`, `recipes`, `workspaces`, `jobs`, `features`, `brain`, `backup*`, `kb-*`) |
+| `services/ga-gateway/` | Go | `cmd/ga-gateway/main.go`, `internal/channels/` (`bgfeeds_observer`, `feed_observer`, `imap_readonly`, `observer`, `purify`), `internal/envelope/`, `internal/telegram/` (`commands_*`, `mission_intent`) |
+| `services/presidio-worker/` | Python | CPU-only local NER service (`127.0.0.1:18791`, 0 GB VRAM) |
+
+## 5. Key Data Stores & Artifacts (`.ga-data/`)
+
+| File / Directory | Purpose | Retention Policy |
+| :--- | :--- | :--- |
+| `control.sqlite` | Jobs, leases, gates, `mission_runs`, `mission_recipes`, `consumed_approval_nonces` (SQLite NOCA anti-replay), `schema_migrations` | Append-only lineage (WAL) |
+| `memory.sqlite` | Hot memory (`prefs`, `lessons`, `raw_turns`, `thread_id` turns) | Soft decay (`Hot -> Warm`) |
+| `kb_index.sqlite` | Incremental FTS5 index over `xagent/kb` and isolated `brain/` namespace | Incremental sync, soft archive |
+| `context_mode.sqlite` | `ctx://` FTS5 spill store for oversized (`>4 KB`) tool/MCP outputs | Bounded local store |
+| `flight_recorder.jsonl` | SHA-256 hash-chained audit ledger (`ga-cli verify-log`) | Append-only (Zero Deletion) |
+| `capabilities/` | `capability.v1.json` (pinned LF `SKILL.md` SHA-256), `embeddings_cache.json`, `decision_history.jsonl`, `intake/` | Append-only history |
+| `skillopt/runs/<run_id>/` | `config.json`, `seed_skill.md`, `best_skill.md`, `meta_skill.md`, `history.jsonl`, `rejected_edits.jsonl`, `archived_rules.jsonl`, `ablation_audit.json`, `report.md` | Append-only run artifacts |
+| `ip_bundles/` | `GAIPV2` encrypted `.gaip` archives + `.manifest.json` | Encrypted off-site export |
+| `runtimes/python-embed/` | Standalone Python 3.12.8 (`*S-1-15-2-1:(OI)(CI)(RX)`) for Tier 2 AppContainer | Read-only runtime |
+
+## 6. Key Subsystem Designs
+
+### Dual-Tier Windows Sandboxing
+- **Tier 1 (`security_sandbox_win32.rs`)**: Non-admin `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE | LUA_TOKEN)` + Low-IL `S-1-16-4096` + `CreateProcessAsUserW(CREATE_SUSPENDED)` + `HardenedJob` before `ResumeThread`. Enforces No-Write-Up and ephemeral scratch writes; explicitly declares `read_isolation: false` and `kernel_network_isolation: false`.
+- **Tier 2 (`security_appcontainer_win32.rs`)**: Dynamic `userenv.dll` ephemeral AppContainer profile with **zero capabilities** (`SECURITY_CAPABILITIES` count=0), `HardenedJob` attachment, `LOCALAPPDATA=C:\Windows\Temp` (avoids leaking `USERPROFILE`), kernel-verified `TokenIsAppContainer == 1`, and automatic profile deletion on drop. Supports both native Windows binaries and self-hosted read-only embeddable Python 3.12.8.
+
+### `GAIPV2` Encrypted IP Sovereignty Format (`ip_sovereignty.rs`)
+- Wire format: `PBKDF2-HMAC-SHA256` (`600,000` iterations, RFC 6070 verified) -> `zstd` compression -> `AES-256-GCM` AEAD.
+- Privacy fence: scans `corp_terms.local.txt` + secret DLP, strips `corp_internal` entries from `capability.v1.json`, denylists `vault_map*`, `*.key`, `*.pem`, `control.token`, `Z:\`, `SkillMarts`, `ca-ts`, and `book_vault`.
+- Cross-machine reuse: relativizes `workspace_aliases.json` to `${HOME}` (`workspace_aliases.template.json`), includes `BOOTSTRAP_README.md`, and safely rebinds JSON-escaped paths on `ip-restore`.
+
+### Generic Offline `SkillOpt` Engine (`skillopt.rs`, `skillopt_runner.rs`, `skillopt_io.rs`)
+- Parses `SKILL.md` into addressable rules `[R01]..[Rnn]` while locking Honesty Gate / `Out-of-Scope` / `<!-- locked -->` sections as immutable.
+- Runs `Rollout -> Reflect (cross-run SkillHone Rejected-Edit Buffer + Coach meta_skill.md) -> Bounded Edit (cosine/linear/constant LR + SkillSieve hygiene + byte/token caps) -> Train Prefilter -> Held-Out gate_no_regression -> LOO Edit Ablation (AblationPruner) -> Slow Epoch Update`.
+- CLI: `ga-daemon skillopt`, `skillopt-ablate`, `skillopt-status`. HTTP: `POST /capabilities/skillopt/run`, `POST /capabilities/skillopt/ablate`, `GET /capabilities/skillopt/history`.
+
+## 7. Machine A Resident Process Budget
+
+6 active processes (`ga-tray.exe`, `ga-daemon.exe`, `ga-gateway.exe`, `presidio-worker`, host `ollama.exe`, optional `odco-kb-agent`). Future Rust `ort` ONNX NER merge slot (`ga-core/src/privacy/ner_slot.rs`) targets 5 processes.
+
+## 8. Primary HTTP IPC Route Groups (`127.0.0.1:18790`)
+
+- **Core (`ipc.rs`)**: `GET /health`, `GET /status`, `POST /halt`, `POST /resume`, `POST /steer`, `GET /trace`, `GET /rsi`, `GET /gpu`, `POST /telemetry/mode`, `POST /relay`, `GET /quarantine`, `POST /quarantine/mark-fp`.
+- **Capabilities & SkillOpt (`ipc_capabilities.rs`)**: `GET /capabilities/catalog`, `POST /capabilities/refresh`, `POST /capabilities/route`, `GET /capabilities/gateway/tools`, `POST /capabilities/gateway/mint-approval`, `POST /capabilities/intake/submit`, `POST /capabilities/lifecycle/audit`, `GET /capabilities/lifecycle/history`, `POST /capabilities/skillopt/run`, `POST /capabilities/skillopt/ablate`, `GET /capabilities/skillopt/history`.
+- **Missions & Recipes (`ipc_missions.rs`)**: `GET /missions`, `GET /missions/detail`, `POST /missions/run|cancel|classify|confirm|retry|deliver|export-branch`, `GET /missions/diff`, `GET /recipes`, `POST /recipes/save|run|schedule|unschedule`, `GET /projects/status`, `POST /projects/step|cancel`, `GET|POST /workspaces`.
+- **Reflexes & Experts (`ipc_reflexes.rs`)**: `GET /reflexes`, `POST /reflexes/shadow-check|verify|run|compile|heal|rollback`, `GET /experts`, `POST /experts/run|gateway|books/preview`.
+- **Security (`ipc_security.rs`)**: `GET /security/status`, `POST /security/scan|action|scan-file|eval-atomic`, `GET /security/proxy/status`, `POST /security/proxy/bind`, `POST /security/sandbox/run`, `GET /security/supply-chain/status`, `POST /security/supply-chain/scan`, `POST /security/rsi/run`, `GET /security/csa/status`, `POST /security/csa/audit`.

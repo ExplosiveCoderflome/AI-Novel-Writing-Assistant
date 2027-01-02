@@ -1,6 +1,6 @@
-# GeneralAgent v1.1 — Action Tracking
+# GeneralAgent — Action Tracking
 
-> Branch: `feat/always-on-agent-v1` | Baseline Tag: `archive/legacy-novel-v0.5.5-baseline` | Updated: `2026-12-26`
+> Branch: `main` | Current Release: `v2.18.1-polish-and-ac-python` | Baseline Tag: `archive/legacy-novel-v0.5.5-baseline` | Updated: `2027-01-02`
 
 ## Stage 0 — Baseline Archive, Isolation & Workspace Scaffold (COMPLETE)
 
@@ -65,6 +65,19 @@
 - [x] `ga-core::privacy::ner_slot` (`LocalNerProvider` + `InProcessHeuristicNer` + CPU-only `OnnxModelManifest` SHA-256 verifier for future 6 -> 5 process merge)
 - [x] Machine B (`Z:\ca-ts`) decoupled `.runner/` contract (`remote_runner.rs`) + zero-dep `scripts/machine_b_runner.mjs` template (no writes to `Z:\ca-ts`)
 - [x] Target A L4 `SoakGate` (`>= 14d`, `0` crashes, `0` constitutional violations)
+
+## Post-Stage 4 Verified Releases (`v1.2` -> `v2.18.1`) (COMPLETE)
+
+- [x] `v1.2–v1.6`: `X-GA-Token` auth, `ContextManager`, Knowledge-RSI, Aegis 2.0 shield & L7 secretless proxy (`:18793`), Living Feature Directory, `my-agent-brain` bridge
+- [x] `v1.7–v1.9`: Mission runner (`hermes`/`agy`/`local-4090`), `Z:\` local read-cache, `MissionRunner.tla`, recipes, mission UX
+- [x] `v2.0–v2.5`: Reflex Compiler, `xagent` fusion, Morning Briefing, Web Control Room v2.3, project loop, `CyberSecurityAgent` bridge, `CREATE_NO_WINDOW` autostart
+- [x] `v2.6–v2.8`: Bombadil fuzzer, DIFFSCOPE symlink/encoded/archive DLP (`artifact_dlp.rs`), online refusal auto-fallback & total-VRAM RTX 4090 swap governor
+- [x] `v2.10–v2.11`: Decision Boundary & Heuristic RSI; cross-domain multi-workspace missions (`reference_workspaces`) with read-only Critic
+- [x] `v2.12–v2.15`: `capability.v1` hybrid router, static 4-tool MCP gateway (`listChanged: false`), Windows Low-IL sandbox + NOCA HMAC, `SkillSieve` L0 + `SkillHone` lifecycle loop
+- [x] `v2.16.0`: LF `SKILL.md` SHA-256 pinning, Tier 2 Zero-Cap AppContainer, SQLite durable cross-restart NOCA anti-replay, `GAIPV2` encrypted IP bundles (verified live export `ga_ip_20270102_073415Z_6b12c6.gaip`, 192 files, copied off-site by owner)
+- [x] `v2.17.0–v2.18.0`: Generic offline `SkillOpt` engine (`p0-cats-tra-live-01`: held-out val `56.26 -> 87.56`, `+31.30`, `+20` tokens, written back to `xagent` & `Z:\ca-ts\.runner\experts\`), bidirectional `SkillHone` Rejected-Edit Buffer, `AblationPruner` LOO pruning (`skillopt-ablate`, `9/9 PASS`)
+- [x] `v2.18.1`: `check_v18_guard_mutation.py` updated to `artifact_dlp.rs` (`4/4` killed), read-only embeddable Python 3.12.8 provisioned for Tier 2 AppContainer (`185/185` Rust tests verified), `SkillMarts` 39-skill triage recorded (`37` approved, `2` withdrawn, `318` active caps), pushed to `origin` `main` & `beta`
+- [x] Documentation suite refreshed: `docs/requirements.md`, `design.md`, `docs/testing.md`, `docs/deployment.md`, `docs/README.md`, `docs/wiki/architecture-baseline.md`, `roadmap.md`, `action_tracking.md`, `README.md`
 
 ## Active Risks & Notes
 

@@ -1,20 +1,31 @@
-# GeneralAgent v1.1 — RSI Self-Bootstrapping Roadmap
+# GeneralAgent — Roadmap & Evolution History
 
-> Canonical design spec: `design.md` | Live tracking: `action_tracking.md`
+> Canonical docs: [`docs/requirements.md`](./docs/requirements.md) · [`design.md`](./design.md) · [`docs/testing.md`](./docs/testing.md) · [`docs/deployment.md`](./docs/deployment.md) · [`action_tracking.md`](./action_tracking.md)
 
-GeneralAgent v1.1 uses **self-hosting bootstrapping** hardened by 28 approved upgrades from the 6-round `xagent` deep-comparison audit (`1A–6D`): build the immutable safety/eval base and minimal RSI seed first, co-run Pass #1 with the owner (privacy belt first) to turn real corrections into permanent lint/eval gates, then let the seed autonomously construct and optimize the remaining ~70% inside isolated `git worktree` sandboxes.
+## Bootstrap Stages (Complete)
 
-## Stage Overview
+| Stage | Status | Primary Objective | Verified Outcome |
+| :--- | :--- | :--- | :--- |
+| **Stage 0** | **Complete** (`67959fbf`) | Archive `v0.5.5` baseline, isolate branch, scaffold workspace & read-only `eval/` base | SHA-256 DB backup, tag `archive/legacy-novel-v0.5.5-baseline`, build & `eval/check_stage0.py` green |
+| **Stage 1** | **Complete** | Minimal self-bootstrapping RSI seed (`ga-core`, `ga-daemon`, `ga-tray`, `ga-cli`, `eval/dev` + `blind_holdout`) | Live `agy.EXE` ignition (`dev 0.25 -> 1.00`, `blind 0.125 -> 0.875`), `<10 ms` `/halt`, 3-crash `.lkg.exe` rollback |
+| **Stage 2** | **Complete** | Co-Run Pass #1 (privacy belt first: Presidio + AC + `VaultMap` + Egress DLP, Go Telegram gateway, `odco` bridge) | 3 golden trajectories, 12 regression gates, `6/6` local restore |
+| **Stage 3** | **Complete** | Seed-driven autonomous build (50-case privacy red-team, RTX 4090 governor, L2 memory, `Mousa`, cold backup, `ContextModeSandbox`, `web/`) | `0` leaks on 50 cases, `>=99%` restore, `gpu-yield` verified, Stage 3 DoD green |
+| **Stage 4** | **Complete** | Autonomous RSI flywheel (`AutoFaClusterer`, `BrierBrake`, `RrsiRegularizer`, `NavRsiPareto`, `AblationPruner`) & opt-in channels | 5-round SQLite WAL + `FlightRecorder` flywheel proof, Stage 4 DoD green |
 
-| Stage | Status / Driver | Est. Effort | Primary Objective | Exit Gate (DoD) |
-|---|---|---|---|---|
-| **Stage 0** | **Complete (`67959fbf`)** | ~0.5 day | Archive v0.5.5 baseline, isolate branch, write 4 top-level docs, scaffold multi-language workspace & read-only `eval/` base | Verified SHA-256 DB backup, tag `archive/legacy-novel-v0.5.5-baseline`, `cargo check`/`cargo test`/`go build` pass, `AGENTS.md < 16 KB` |
-| **Stage 1** | **Next (Human/Agent)** | ~2–3 days | **Step 1.0**: live probe `agy.EXE v1.6.4 --print --output-format json --json-schema`. Build minimal self-bootstrapping RSI seed: `ga-core` 5 orthogonal submodules (**1C**), `Decision Sink` (**5A**), `Stop-Early Guard` (**5D**), NOCA HMAC/CAS (**2C**), taint latch (**2D**), 5 logical model slots (**3E**), `Env Scrub` (**2A**), `git worktree` + shared `CARGO_TARGET_DIR` (**1B**), single-variable `mutation_scope` (**1A**), `ZeroGrep` prefix + `<delta>` (**4B**), `eval/dev/` + `eval/blind_holdout/` split (**6A**), Spec freshness + `<=4,500`-char prompt check (**2E/4D**), `minimal_baseline` (**1D**), `A/A` sanity check (**6C**), `FADE` balanced replay (**6D**), Brier fields (**6B**), `ga-tray`/`ga-cli` | `proptest` green, 100% constitutional block, 3-part real ignition test (auto-fix promoted, unsafe/regressing candidate rejected to `refuted_hypothesis`, `eval/` tamper blocked by SHA-256 + diff dual lock), `<10 ms` halt & 3-crash `.lkg.exe` rollback |
-| **Stage 2** | **Co-Run Pass #1** | ~1–2 days | **Privacy-first order**: (1) `Presidio` + `ovisocr3` (**3C**) + `FLASH_ATTENTION/q8_0` (**3B**) + semantic cache/`>=0.9` gate (**3A**) + Egress DLP -> `agy.EXE` -> `VaultMap`; (2) Telegram gateway (`ga-gateway`, RFC 822 envelopes, 1s Ack); (3) `odco` federated KB query against `xagent`. Solidify corrections via `Lint/Hook > eval/ > Docs` (**5D**) | `>= 3` golden trajectories + `>= 10` permanent lint/eval gates; zero-intervention rerun passes |
-| **Stage 3** | **Seed-Driven (7x24)** | ~4–6 days | Autonomous construction under hard `eval/` gates: **Mission 3.1** (50 privacy red-team cases, thinking loop cutoff **3B**, Meta `RTV` voting & offline `Strong-to-Weak` **3D**, 4090 pool + `Stop` release); **Mission 3.2** (full L2, `Mousa` cross-tool Markdown mirror **4A**, `LCM` DAG + `ACM` folding **4C**, `Hot->Warm` decay **4E**, 20 TB Drive encrypted archive); **Mission 3.3** (embedded `web/` UI, `ga-cli mcp call` **5E**, programmatic batch calls **5A**, Tier 0.5 Rust micro-sandbox **2B**, `--network=none` **2A**, `TOAST` + `Context Mode` FTS5 + `SkillSpector` **2D**, L3 5-tier screenshot-free ladder **5B** + `JevGPT` **5C**) | 50 privacy cases `0` egress leaks & `>=99%` restore, 4090 peak `<22 GB`, Prompt Injection `0` unauthorized tool calls, `eval/` writes `100%` blocked, Stall breaker trips on 3 zero-delta ticks |
-| **Stage 4** | **Autonomous Flywheel** | Ongoing | AutoFA failure clustering, dual-timescale HarnessWeaver, RRSI regularization, NavRSI 4D Pareto, Brier calibration brake (**6B**), 10-15% exploration quota (**6C**), `FADE` + heterogeneous judge (**6D**), Leave-One-Out ablation (`RSI-H5`), external benchmarks; optional WA/WeChat/IMAP draft-only, Rust ONNX NER merge (5 procs), deferred Machine B (`Z:\ca-ts` `scripts/runner.mjs`), Target A L4 self-edits | 7 days unattended stability; `>= 3` RSI iterations beating `historicalBest` with zero regressions |
+## Post-Stage 4 Evolution (`v1.2` -> `v2.18.1`)
 
-## Deferred & Preserved Boundaries
+| Release Range | Status | Milestones Delivered |
+| :--- | :--- | :--- |
+| **`v1.2–v1.6`** | **Complete** | `X-GA-Token` auth, `ContextManager`/`ContextFrame`, Knowledge-RSI curator, Aegis 2.0 host shield & L7 secretless proxy (`:18793`), living feature/job catalogs, `my-agent-brain` bridge |
+| **`v1.7–v1.10`** | **Complete** | Multi-step mission runner (`hermes`/`agy`/`local-4090`), `Z:\` local read-cache, `MissionRunner.tla`, recipes, mutation CI (`check_v18_guard_mutation.py`), UX & Gmail plans |
+| **`v2.0–v2.5`** | **Complete** | Reflex Compiler (5-gate + silent-drift heal), `xagent` fusion, Morning Briefing, Web Control Room v2.3, project delivery loop, `CyberSecurityAgent` bridge, `CREATE_NO_WINDOW` autostart |
+| **`v2.6–v2.9`** | **Complete** | Bombadil destructive fuzzer, DIFFSCOPE symlink/encoded/archive DLP, online refusal auto-fallback to RTX 4090 with total-VRAM swap governor, `<think>` guard |
+| **`v2.10–v2.11`** | **Complete** | Decision Boundary & Heuristic RSI, cross-domain multi-workspace missions (`reference_workspaces`) with read-only Critic review |
+| **`v2.12–v2.15`** | **Complete** | `RFC-2027-CAP-001` Phases 1–4: `capability.v1` hybrid router, static 4-tool MCP gateway, Low-IL sandbox + NOCA HMAC, `SkillSieve` + `SkillHone` lifecycle loop |
+| **`v2.16–v2.18.1`** | **Complete** | 4-pillar security & `GAIPV2` IP sovereignty, Tier 2 Zero-Cap AppContainer + embeddable Python 3.12.8, generic offline `SkillOpt` (`+31.30` held-out val on `ca-ts`), `SkillHone` cross-run loop + `AblationPruner` LOO pruning, `v18` mutation guard `4/4`, `SkillMarts` 39-skill triage (`318` active caps) |
 
-- **Machine B (`\\IBM-69VX8J4\dev` -> `Z:\ca-ts`)**: Deferred from Stages 0–3. Zero-intrusion `.runner/` queue and EDR-safe ~150-line Node.js `scripts/runner.mjs` preserved for Stage 4 plug-in.
-- **Legacy Novel Platform**: Directories `client/`, `server/`, `desktop/`, and `shared/` remain untouched and archived at tag `archive/legacy-novel-v0.5.5-baseline`.
+## Future / Optional Track
+
+- Rust `ort` in-process ONNX NER merge (`ga-core/src/privacy/ner_slot.rs`) to reduce resident footprint from 6 to 5 processes.
+- Enable standby opt-in channels as needed: IMAP (`GA_IMAP_*`), RSS (`GA_FEED_URLS`), WeChat MP (`bg-feeds login wechat-mp`), optional Trivy binary.
+- Optional plug-in of remote Machine B (`Z:\ca-ts`) VPN node via existing `.runner/` contract.
