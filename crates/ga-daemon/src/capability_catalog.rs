@@ -199,6 +199,24 @@ fn load_skillmarts_capabilities(root: &Path) -> Vec<CapabilityV1> {
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
                 .unwrap_or_default(),
         };
+        let skill_md_path = root.join("skills").join(id).join("SKILL.md");
+        let pinned_sha = if let Ok(meta) = fs::symlink_metadata(&skill_md_path) {
+            if !ga_core::scope_guard::is_symlink_or_reparse(&meta) && meta.is_file() {
+                fs::read(&skill_md_path)
+                    .ok()
+                    .map(|b| {
+                        let norm: Vec<u8> = b.into_iter().filter(|&x| x != b'\r').collect();
+                        let mut h = Sha256::new();
+                        h.update(&norm);
+                        hex::encode(h.finalize())
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        } else {
+            s.get("sha256").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        };
         out.push(CapabilityV1 {
             id: id.to_string(),
             kind: "doc_skill".into(),
@@ -213,7 +231,7 @@ fn load_skillmarts_capabilities(root: &Path) -> Vec<CapabilityV1> {
             bilingual_aliases: Vec::new(),
             skillpp,
             entrypoint: format!("skill://{}/skills/{id}/SKILL.md", root.display()),
-            sha256: s.get("sha256").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            sha256: pinned_sha,
         });
     }
     out

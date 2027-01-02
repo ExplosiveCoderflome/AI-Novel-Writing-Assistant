@@ -234,6 +234,15 @@ pub fn evaluate_pep(
         if !session.consumed_nonces.insert(tok.nonce.clone()) {
             return Err(("ERR_APPROVAL_TOKEN_REPLAYED".into(), format!("approval token nonce '{}' already consumed", tok.nonce)));
         }
+        // Durable cross-restart anti-replay via control.sqlite (fail closed).
+        let store = ga_core::durable::DurableStore::open(&data_dir.join("control.sqlite"))
+            .map_err(|e| ("ERR_APPROVAL_STORE_UNAVAILABLE".into(), format!("anti-replay store failed: {e}")))?;
+        let fresh = store
+            .record_consumed_nonce(&tok.nonce, &cap.id)
+            .map_err(|e| ("ERR_APPROVAL_STORE_UNAVAILABLE".into(), format!("anti-replay write failed: {e}")))?;
+        if !fresh {
+            return Err(("ERR_APPROVAL_TOKEN_REPLAYED".into(), format!("approval token nonce '{}' already consumed (durable)", tok.nonce)));
+        }
     }
     // Constitutional walls on serialized payload (never overridable by approval tokens).
     let cmd_preview = format!("{} {}", cap.id, serde_json::to_string(args).unwrap_or_default());
@@ -505,6 +514,11 @@ mod tests {
         assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &wrong_args, true, &tok_json).unwrap_err().0, "ERR_APPROVAL_TOKEN_INVALID");
         assert!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, &tok_json).is_ok());
         assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, &tok_json).unwrap_err().0, "ERR_APPROVAL_TOKEN_REPLAYED");
+
+        // Fresh session sharing the same data_dir must still block cross-restart replay via SQLite.
+        let mut s2 = SessionSecurityState::new("s2-restarted", ws.clone(), "personal");
+        s2.mark_tainted("mcp:test:untrusted_feed");
+        assert_eq!(evaluate_pep(&data_dir, &mut s2, &mutate, &ok_args, true, &tok_json).unwrap_err().0, "ERR_APPROVAL_TOKEN_REPLAYED");
         let _ = fs::remove_dir_all(&tmp);
     }
 

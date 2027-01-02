@@ -25,6 +25,8 @@ struct WarmXagentChild {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: u64,
+    #[cfg(windows)]
+    _job: Option<crate::security_sandbox::win::HardenedJob>,
 }
 
 impl WarmXagentChild {
@@ -35,6 +37,12 @@ impl WarmXagentChild {
         }
         let mut cmd = Command::new("python");
         crate::no_window(&mut cmd);
+        cmd.env_clear();
+        for key in ["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "TEMP", "TMP", "USERPROFILE"] {
+            if let Ok(val) = std::env::var(key) {
+                cmd.env(key, val);
+            }
+        }
         cmd.arg("-u")
             .arg(&script)
             .arg("--no-idle-watcher")
@@ -45,9 +53,18 @@ impl WarmXagentChild {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = cmd.spawn().map_err(|e| format!("spawn xagent failed: {e}"))?;
+        #[cfg(windows)]
+        let job = crate::security_sandbox::win::HardenedJob::new().ok().map(|j| {
+            let _ = j.assign_pid(child.id());
+            j
+        });
         let stdin = child.stdin.take().ok_or("missing xagent stdin")?;
         let stdout = BufReader::new(child.stdout.take().ok_or("missing xagent stdout")?);
-        let mut inst = Self { child, stdin, stdout, next_id: 1 };
+        let mut inst = Self {
+            child, stdin, stdout, next_id: 1,
+            #[cfg(windows)]
+            _job: job,
+        };
         let _ = inst.rpc("initialize", json!({
             "protocolVersion": "2024-11-05",
             "capabilities": {},
@@ -245,10 +262,29 @@ impl McpGatewayServer {
                 Err(e) => (e, "TRUSTED_LOCAL", true),
             }
         } else if cap.kind == "doc_skill" {
-            let p = Path::new(DEFAULT_SKILLMARTS_ROOT).join("skills").join(&cap.id).join("SKILL.md");
-            match fs::read_to_string(&p) {
-                Ok(txt) => (txt, "TRUSTED_LOCAL", false),
-                Err(e) => (format!("skill read failed: {e}"), "TRUSTED_LOCAL", true),
+            let sm_root = std::env::var("GA_SKILLMARTS_ROOT").unwrap_or_else(|_| DEFAULT_SKILLMARTS_ROOT.into());
+            let p = Path::new(&sm_root).join("skills").join(&cap.id).join("SKILL.md");
+            match fs::symlink_metadata(&p) {
+                Ok(meta) if ga_core::scope_guard::is_symlink_or_reparse(&meta) => {
+                    ("ERR_SKILL_TAMPER_DETECTED: symlink SKILL.md blocked".into(), "TRUSTED_LOCAL", true)
+                }
+                Ok(_) => match fs::read(&p) {
+                    Ok(bytes) => {
+                        let norm: Vec<u8> = bytes.iter().copied().filter(|&x| x != b'\r').collect();
+                        use sha2::{Digest, Sha256};
+                        let mut h = Sha256::new();
+                        h.update(&norm);
+                        let live_sha = hex::encode(h.finalize());
+                        if !cap.sha256.is_empty() && live_sha != cap.sha256 {
+                            record_gateway_audit(&self.data_dir, &self.session.session_id, &json!({"capability_id": cid, "event": "skill_tamper_blocked", "expected_sha256": cap.sha256, "live_sha256": live_sha}), true);
+                            (format!("ERR_SKILL_TAMPER_DETECTED: SHA-256 mismatch for '{cid}' (expected {}, got {live_sha})", cap.sha256), "TRUSTED_LOCAL", true)
+                        } else {
+                            (String::from_utf8_lossy(&bytes).into_owned(), "TRUSTED_LOCAL", false)
+                        }
+                    }
+                    Err(e) => (format!("skill read failed: {e}"), "TRUSTED_LOCAL", true),
+                },
+                Err(e) => (format!("skill stat failed: {e}"), "TRUSTED_LOCAL", true),
             }
         } else {
             (format!("capability '{cid}' is registered in catalog but has no local stdio handler mounted yet"), "TRUSTED_LOCAL", true)
