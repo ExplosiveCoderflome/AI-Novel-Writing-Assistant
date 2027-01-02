@@ -91,6 +91,18 @@ pub fn try_handle_capabilities(
                 }),
             ))
         }
+        ("GET", "/capabilities/gateway/tools") => {
+            let tools = crate::mcp_gateway_policy::static_gateway_tool_specs();
+            let bytes = serde_json::to_string(&tools).unwrap_or_default().len();
+            Some(write_json(stream, 200, json!({
+                "count": tools.len(),
+                "bytes": bytes,
+                "est_tokens": (bytes + 3) / 4,
+                "max_bytes_budget": crate::mcp_gateway_policy::MAX_STATIC_TOOLS_BYTES,
+                "list_changed": false,
+                "tools": tools,
+            })))
+        }
         ("POST", "/capabilities/refresh") => {
             let t0 = Instant::now();
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
