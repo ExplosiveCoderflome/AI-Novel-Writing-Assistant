@@ -1,4 +1,8 @@
 export default {
+  "auditionAdviceInvalid": "The suggestion lacked supporting evidence and was not saved. Review the comparisons before trying again.",
+  "auditionAdviceStale": "The available models or the evidence changed. Refresh the summary and review it again.",
+  "auditionAdviceBusy": "Recommendations are being prepared for this book. Refresh the summary shortly.",
+  "auditionAdviceFailed": "Could not generate recommendations. Check the planning model or try later. Requests already sent may incur charges.",
   "auditionNoPassage": "The next chapter has no prose yet. Your drafts are saved for when you return.",
   "auditionQuote": "Select a unique passage that differs from the draft.",
   "auditionStale": "The draft or audition has changed. Reload and check the saved passage.",

@@ -505,6 +505,13 @@ export const novelExamples: Record<string, unknown> = {
     recentReaderFeedbackSummary: "〈近期独立读者反馈摘要〉",
     plannedChapters: [{ order: 1, title: "〈章节名〉", summary: "〈章节预期摘要〉" }],
   },
+  "novel.branching.model_recommendation@v1": {
+    pairs: [{
+      task: "dialogue", pair: "P1", outputLimit: 1024, distinct: 5, ties: 1, neither: 0, mixed: 0,
+      left: { alias: "M1", wins: 3, retained: 2, undone: 0 },
+      right: { alias: "M2", wins: 1, retained: 0, undone: 1 },
+    }],
+  },
   "novel.branching.audition_scene@v1": {
     excerpt: "掌柜把酒壶提来，熟门熟路地摆了两只杯子。",
     question: "写兄弟决裂的一刻。两人都没有提起争执。",

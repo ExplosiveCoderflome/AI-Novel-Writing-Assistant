@@ -219,7 +219,7 @@ export function SceneAudition(props: Props) {
           ) : (
             <div key={view.id} className="space-y-3">
               <FrozenTask view={view} />
-              {view.state === "saved" && <AuditionSetup view={view} busy={busy} start={action.mutate} />}
+              {view.state === "saved" && <AuditionSetup novelId={novelId} view={view} busy={busy} start={action.mutate} />}
               {view.candidates && <BlindScenes view={view} busy={busy}
                 onVote={(vote, reason) => action.mutate({ action: "vote", id: view.id, version: view.version, vote, reason })} />}
               {view.voteChanged && <p className="text-muted-foreground">{t("readerStudio.audition.notBlind")}</p>}

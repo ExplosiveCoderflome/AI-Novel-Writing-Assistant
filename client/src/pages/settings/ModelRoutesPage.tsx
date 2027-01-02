@@ -21,7 +21,7 @@ import {
   saveStructuredFallbackConfig,
   testModelRouteConnectivity,
 } from "@/api/settings";
-import { queryKeys } from "@/api/queryKeys";
+import { dependsOnAuditionSettings, queryKeys } from "@/api/queryKeys";
 import UiText from "@/components/i18n/LocalizedText";
 import SearchableSelect from "@/components/common/SearchableSelect";
 import { Badge } from "@/components/ui/badge";
@@ -152,6 +152,7 @@ export default function ModelRoutesPage() {
   const invalidateRouteQueries = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
+      queryClient.invalidateQueries({ predicate: dependsOnAuditionSettings }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.llmSelection }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),

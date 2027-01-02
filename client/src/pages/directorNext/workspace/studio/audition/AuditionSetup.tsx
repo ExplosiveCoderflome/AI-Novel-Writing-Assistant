@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { auditionLimits, type AuditionStart, type AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { getAuditionInsights } from "@/api/novel/modelAudition";
+import { modelLabel } from "./ModelRecommendations";
 import { getAPIKeySettings } from "@/api/settings";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useTranslation } from "@/i18n";
 import { getProviderSelectionModels, isRunnableProviderConfig } from "@/lib/llmSelection";
 
-export function AuditionSetup({ view, busy, start }: {
+export function AuditionSetup({ novelId, view, busy, start }: {
+  novelId: string;
   view: AuditionView;
   busy: boolean;
   start: (command: AuditionStart) => void;
@@ -27,11 +30,23 @@ export function AuditionSetup({ view, busy, start }: {
       );
     },
   });
+  const insights = useQuery({
+    queryKey: ["model-auditions", novelId, "insights"],
+    queryFn: () => getAuditionInsights(novelId),
+    enabled: !view.reworked, retry: false,
+  });
+  const suggestion = !view.reworked && insights.isSuccess && !insights.isFetching
+    ? insights.data.recommendations?.tasks.find((row) => row.task === (view.source.task ?? "scene"))?.suggestion
+    : undefined;
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [judge, setJudge] = useState("");
   const [limit, setLimit] = useState<AuditionStart["outputLimit"]>(1024);
   const models = configs.data ?? [];
+  const preferred = models.find((item) => item.target.provider === suggestion?.preferred.provider
+    && item.target.model === suggestion?.preferred.model);
+  const alternative = models.find((item) => item.target.provider === suggestion?.alternative.provider
+    && item.target.model === suggestion?.alternative.model);
   const a = models.find((item) => item.value === first);
   const b = models.find((item) => item.value === second);
   const reader = models.find((item) => item.value === judge);
@@ -53,6 +68,24 @@ export function AuditionSetup({ view, busy, start }: {
   );
   return (
     <div className="space-y-3">
+      {suggestion && preferred && alternative && (
+        <div className="space-y-2 bg-muted/30 p-3">
+          <p className="break-words">{t("readerStudio.audition.recommendation.pair", {
+            first: modelLabel(preferred.target), second: modelLabel(alternative.target),
+          })}</p>
+          {first === preferred.value && second === alternative.value && limit === suggestion.outputLimit ? (
+            <p role="status">{t("readerStudio.audition.recommendation.filled")}</p>
+          ) : (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => {
+              setFirst(preferred.value);
+              setSecond(alternative.value);
+              setLimit(suggestion.outputLimit);
+            }}>
+              {t("readerStudio.audition.recommendation.fill", { limit: suggestion.outputLimit })}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {picker(t("readerStudio.audition.first"), first, setFirst)}
         {picker(t("readerStudio.audition.second"), second, setSecond)}

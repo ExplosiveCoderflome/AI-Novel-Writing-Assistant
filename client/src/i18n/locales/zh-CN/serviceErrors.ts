@@ -1,4 +1,8 @@
 export default {
+  "auditionAdviceInvalid": "模型建议缺少有效依据，未保存。请核对试写小结后再试。",
+  "auditionAdviceStale": "可用模型或试写证据有变化，请刷新小结，重新核对。",
+  "auditionAdviceBusy": "本书的建议正在生成，请稍后刷新试写小结。",
+  "auditionAdviceFailed": "未能生成建议。请核对规划模型设置或稍后重试。已发出的请求可能产生费用。",
   "auditionNoPassage": "下一章还没有可替换的正文。试写已保留，写好下一章后可以回来对照。",
   "auditionQuote": "请选中一段与试写不同、在本章只出现一次的原文。",
   "auditionStale": "稿件或试写记录已变化，请重新读取并核对前文。",

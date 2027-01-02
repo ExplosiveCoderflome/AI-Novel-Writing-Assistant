@@ -8,7 +8,7 @@ import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
 export { getPassage } from "./adoption";
 export { listTrials } from "./store";
-export { getAuditionInsights } from "./insights";
+export { getAuditionInsights, recommendWritingModels } from "./recommendations";
 
 type Store = Awaited<ReturnType<typeof loadTrial>>;
 const active = new Map<string, AbortController>();

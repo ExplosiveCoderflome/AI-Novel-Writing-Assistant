@@ -273,6 +273,7 @@ const tests = [
   "tests/branchScene691HttpSqlite.test.js",
   "tests/modelAuditionSqlite.test.js",
   "tests/modelAuditionInsightsSqlite.test.js",
+  "tests/modelRecommendationsSqlite.test.js",
   "tests/stageARevisionHandoffLoop.test.js",
   "tests/adaptiveBranchingAgencyD4D5D8Sqlite.test.js",
   "tests/novelV1StudioRoutesHttpSqlite.test.js",
