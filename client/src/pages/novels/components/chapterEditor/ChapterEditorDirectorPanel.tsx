@@ -13,6 +13,7 @@ import FocusedReviewPanel, { type FocusedReviewResult } from "./assistant/Focuse
 import { CandidateLoadingState } from "./CandidateLoadingState";
 
 interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
+  novelId?: string;
   workspace: ChapterEditorWorkspaceResponse | null;
   workspaceStatus: "loading" | "ready" | "error";
   session: ChapterEditorSessionState;
@@ -149,6 +150,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
               </Button>
               {showBookFeedback && onRemoveFeedbackPair ? (
                 <BookFeedbackRulesDrawer
+                  novelId={props.novelId}
                   summary={humanFeedbackSummary}
                   removingPattern={removingFeedbackPattern}
                   onRemove={onRemoveFeedbackPair}

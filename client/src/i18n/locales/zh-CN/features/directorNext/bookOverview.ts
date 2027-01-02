@@ -190,4 +190,15 @@ export default {
     promptPlaceholder: "用大白话告诉 AI，例如：这一段节奏太赶了，或希望主角因为偏见犯一次错…",
     promptSubmit: "交给 AI 创作助手",
   },
+  styleAndRules: {
+    heading: "当前生效写法与反 AI 规则",
+    styleProfilesLabel: "已绑定写法档案",
+    styleProfilesEmpty: "未绑定（使用默认写法）",
+    manageStyleCta: "管理写法",
+    antiAiRulesLabel: "生效中的反 AI 规则",
+    antiAiRulesCount: "共 {{total}} 条（全局基线 {{global}} · 写法档案 {{style}}）",
+    antiAiRulesEmpty: "暂未启用反 AI 规则",
+    antiAiRulesMore: "等 {{count}} 条",
+    manageAntiAiCta: "管理反 AI 规则",
+  },
 } as const;

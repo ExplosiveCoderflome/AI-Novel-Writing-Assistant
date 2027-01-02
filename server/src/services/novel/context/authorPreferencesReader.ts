@@ -47,15 +47,13 @@ function extractContrastPairs(languageRulesJson: string | null | undefined): Arr
 }
 
 /**
- * Reads book-scoped author preferences & confirmed decisions.
- * Cross-book preferences are strictly disabled by default (`allowCrossBook !== true`);
- * single-chapter temporary instructions are never promoted to book-wide rules.
+ * Reads book-scoped author preferences & confirmed decisions, plus opted-in personal
+ * writing memory when enabled by explicit caller opt-in or the book's inheritance policy.
+ * Single-chapter temporary instructions are never promoted to book-wide rules.
  */
 export async function readAuthorPreferences(
   query: AuthorPreferencesQuery,
 ): Promise<NovelContextReadResult<AuthorPreferencesSnapshot>> {
-  const crossBookAuthorized = query.allowCrossBook === true;
-
   const [bindings, decisions, resolvedPreferences] = await Promise.all([
     prisma.styleBinding.findMany({
       where: {
@@ -89,9 +87,11 @@ export async function readAuthorPreferences(
       chapterOrder: typeof query.chapterOrder === "number" ? query.chapterOrder : undefined,
       sceneTag: query.sceneTag,
       sceneTags: query.sceneTags,
-      crossBookOptIn: crossBookAuthorized,
+      crossBookOptIn: query.allowCrossBook,
     }),
   ]);
+
+  const crossBookAuthorized = resolvedPreferences.crossBookOptIn;
 
   const styleFeedbackPairs = bindings
     .filter((b) => b.styleProfile?.sourceType === "from_current_work")
@@ -114,6 +114,25 @@ export async function readAuthorPreferences(
     return true;
   });
 
+  const personalProfileDecisions = [
+    ...(resolvedPreferences.personalWritingIdentity?.trim()
+      ? [{
+        id: "personal_writing_identity",
+        category: "author_personal_identity",
+        content: `[个人创作底色] ${resolvedPreferences.personalWritingIdentity.trim()}`,
+        importance: "high",
+        scope: "book" as const,
+      }]
+      : []),
+    ...(resolvedPreferences.personalRedLines ?? []).map((line, index) => ({
+      id: `personal_red_line_${index + 1}`,
+      category: "author_personal_red_line",
+      content: `[个人长期雷区] ${line}`,
+      importance: "high",
+      scope: "book" as const,
+    })),
+  ];
+
   // Exclude chapter-temporary decisions unless they match the exact requested chapterOrder
   const confirmedDecisions = [
     ...effectivePreferenceRules.map((rule) => ({
@@ -125,6 +144,7 @@ export async function readAuthorPreferences(
         ? ("chapter" as const)
         : ("book" as const),
     })),
+    ...personalProfileDecisions,
     ...decisions
       .filter((d) => {
         if (typeof d.expiresAt === "number" && typeof query.chapterOrder === "number" && d.expiresAt < query.chapterOrder) {
@@ -155,11 +175,19 @@ export async function readAuthorPreferences(
       authority: "author_confirmed" as const,
     })),
     ...effectivePreferenceRules.slice(0, 15).map((rule) => ({
-      table: "CreativeDecision",
+      table: rule.sourceOrigin === "personal_profile" ? "AppSetting" : "CreativeDecision",
       id: rule.id,
       chapterOrder: rule.chapterOrder ?? null,
       authority: "author_confirmed" as const,
     })),
+    ...(personalProfileDecisions.length > 0
+      ? [{
+        table: "AppSetting",
+        id: "author.personalPreferenceArchive.v1",
+        chapterOrder: null,
+        authority: "author_confirmed" as const,
+      }]
+      : []),
     ...decisions.slice(0, 15).map((d) => ({
       table: "CreativeDecision",
       id: d.id,

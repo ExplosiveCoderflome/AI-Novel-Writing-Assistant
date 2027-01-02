@@ -2,7 +2,7 @@ import { lazy } from "react";
 import type { RouteObject } from "react-router-dom";
 import { Navigate, useLocation, useRoutes } from "react-router-dom";
 import AppLayout from "@/components/layout/AppLayout";
-import { SettingsLayout } from "@/pages/settings/components/SettingsShell";
+import { SettingsRouteBridge } from "@/pages/settings/components/SettingsShell";
 import { featureFlags } from "@/config/featureFlags";
 
 const Home = lazy(() => import("@/pages/Home"));
@@ -34,13 +34,7 @@ const StoryModeManagementPage = lazy(() => import("@/pages/storyModes/StoryModeM
 const TitleStudioPage = lazy(() => import("@/pages/titles/TitleStudioPage"));
 const PromptWorkbenchPage = lazy(() => import("@/pages/promptWorkbench/PromptWorkbenchPage"));
 const AntiAiRulesPage = lazy(() => import("@/pages/antiAiRules/AntiAiRulesPage"));
-const SettingsOverviewPage = lazy(() => import("@/pages/settings/views/SettingsOverviewPage"));
-const ModelsSettingsPage = lazy(() => import("@/pages/settings/views/ModelsSettingsPage"));
-const ModelRoutesSettingsPage = lazy(() => import("@/pages/settings/views/ModelRoutesSettingsPage"));
-const DirectorSettingsPage = lazy(() => import("@/pages/settings/views/DirectorSettingsPage"));
-const KnowledgeSettingsPage = lazy(() => import("@/pages/settings/views/KnowledgeSettingsPage"));
-const MaintenanceSettingsPage = lazy(() => import("@/pages/settings/views/MaintenanceSettingsPage"));
-const AppearanceSettingsPage = lazy(() => import("@/pages/settings/views/AppearanceSettingsPage"));
+const AuthorMemoryPage = lazy(() => import("@/pages/authorMemory/AuthorMemoryPage"));
 const WorldList = lazy(() => import("@/pages/worlds/WorldList"));
 const WorldGenerator = lazy(() => import("@/pages/worlds/WorldGenerator"));
 const WorldWorkspace = lazy(() => import("@/pages/worlds/WorldWorkspace"));
@@ -132,25 +126,15 @@ const routes: RouteObject[] = [
       { path: "auto-director/follow-ups", element: <AutoDirectorFollowUpCenterPage /> },
       { path: "auto-director/follow-up-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
       { path: "auto-director/followup-center", element: <PreserveSearchRedirect to="/auto-director/follow-ups" /> },
+      { path: "author-memory", element: <AuthorMemoryPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "genres", element: <GenreManagementPage /> },
       { path: "story-modes", element: <StoryModeManagementPage /> },
       { path: "titles", element: <TitleStudioPage /> },
       { path: "prompt-workbench", element: <PromptWorkbenchPage /> },
       { path: "anti-ai-rules", element: <AntiAiRulesPage /> },
-      {
-        path: "settings",
-        element: <SettingsLayout />,
-        children: [
-          { index: true, element: <SettingsOverviewPage /> },
-          { path: "model-routes", element: <ModelRoutesSettingsPage /> },
-          { path: "models", element: <ModelsSettingsPage /> },
-          { path: "director", element: <DirectorSettingsPage /> },
-          { path: "knowledge", element: <KnowledgeSettingsPage /> },
-          { path: "maintenance", element: <MaintenanceSettingsPage /> },
-          { path: "appearance", element: <AppearanceSettingsPage /> },
-        ],
-      },
+      { path: "settings", element: <SettingsRouteBridge /> },
+      { path: "settings/*", element: <SettingsRouteBridge /> },
       { path: "worlds", element: <WorldList /> },
       {
         path: "worlds/generator",

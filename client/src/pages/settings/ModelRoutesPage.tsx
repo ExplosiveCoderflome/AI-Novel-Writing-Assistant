@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, Route as RouteIcon, ShieldAlert } from "lucide-react";
@@ -50,35 +50,44 @@ import {
   type StructuredFallbackDraft,
 } from "./modelRoutes.utils";
 import type { HealthCooldownDraft, StructuredOverrideDraft } from "./models/routes/fallbackConfig.utils";
+import { DualModelRoutePanel } from "./models/routes/DualModelRoutePanel";
+import { FunctionalTaskRoutesPanel } from "./models/routes/FunctionalTaskRoutesPanel";
 import { ModelRoutePreflightBadge } from "./models/routes/ModelRoutePreflightBadge";
 import { ModelRouteRow } from "./models/routes/ModelRouteRow";
 import { ModelRoutesStickyBar } from "./models/routes/ModelRoutesStickyBar";
 import { QuickProviderSwitchPanel, type QuickSwitchSubmitInput } from "./models/routes/QuickProviderSwitchPanel";
 import { RouteFallbackChainCard } from "./models/routes/RouteFallbackChainCard";
-import { buildQuickProviderSwitchDrafts, groupRouteTaskTypes } from "./models/routes/routeGroups";
+import {
+  buildQuickProviderSwitchDrafts,
+  LIGHTWEIGHT_ROUTE_TASKS,
+  summarizeActiveModelRouting,
+} from "./models/routes/routeGroups";
 import { RoutePresetsSection } from "./models/routes/RoutePresetsSection";
 import { StructuredFallbackCard } from "./models/routes/StructuredFallbackCard";
+import { InsideSettingsModalContext, useSettingsModal } from "./settingsModalState";
 
 type ModelRoutesTab = "routes" | "resilience";
-type RouteSetupViewMode = "unified" | "advanced";
+type RouteSetupViewMode = "unified" | "dual" | "tasks";
 
 function RouteStatusDot({ state }: { state: ConnectivityState }) {
   const colorClass = state === "healthy"
-    ? "bg-emerald-500"
+    ? "bg-success"
     : state === "failed"
-      ? "bg-red-500"
+      ? "bg-destructive"
       : state === "checking"
-        ? "bg-amber-400"
-        : "bg-slate-300";
+        ? "bg-warning"
+        : "bg-muted-foreground/35";
 
   return <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${colorClass}`} aria-hidden="true" />;
 }
 
 export default function ModelRoutesPage() {
   useUiTranslation("settingsPages");
+  const insideModal = useContext(InsideSettingsModalContext);
+  const { highlightTaskType } = useSettingsModal();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ModelRoutesTab>("routes");
-  const [routeViewMode, setRouteViewMode] = useState<RouteSetupViewMode>("advanced");
+  const [routeViewMode, setRouteViewMode] = useState<RouteSetupViewMode | null>(null);
   const [unifiedSelection, setUnifiedSelection] = useState<{ provider: string; model: string } | null>(null);
   const [actionResult, setActionResult] = useState<UiFeedback>("");
   const [routeDrafts, setRouteDrafts] = useState<Record<string, RouteDraft>>({});
@@ -144,6 +153,7 @@ export default function ModelRoutesPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.settings.llmSelection }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
       queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
     ]);
@@ -284,7 +294,6 @@ export default function ModelRoutesPage() {
     || (structuredFallbackQuery.isSuccess && structuredFallback == null);
   const isStructuredFallbackLoading = !isStructuredFallbackReady && !isStructuredFallbackLoadError;
   const taskTypes = useMemo(() => modelRoutes?.taskTypes ?? [], [modelRoutes?.taskTypes]);
-  const taskGroups = useMemo(() => groupRouteTaskTypes(taskTypes), [taskTypes]);
   const providerOptions = useMemo(() => providerConfigs.map((item) => item.provider), [providerConfigs]);
   const routeMap = useMemo(() => new Map((modelRoutes?.routes ?? []).map((item) => [item.taskType, item])), [modelRoutes?.routes]);
   const effectiveRouteMap = useMemo(
@@ -570,7 +579,29 @@ export default function ModelRoutesPage() {
     return [...targets.values()];
   }, [effectiveRouteMap, routeDrafts, routeMap, taskTypes]);
 
-  const effectiveRouteViewMode: RouteSetupViewMode = routeViewMode;
+  const routingSummary = useMemo(
+    () => summarizeActiveModelRouting(
+      modelRoutes?.effectiveRoutes ?? [],
+      providerConfigs.some((item) => item.isConfigured && item.isActive),
+    ),
+    [modelRoutes?.effectiveRoutes, providerConfigs],
+  );
+
+  useEffect(() => {
+    if (highlightTaskType) {
+      setActiveTab("routes");
+      setRouteViewMode("tasks");
+    }
+  }, [highlightTaskType]);
+
+  const effectiveRouteViewMode: RouteSetupViewMode = routeViewMode
+    ?? (highlightTaskType
+      ? "tasks"
+      : routingSummary.mode === "dual"
+        ? "dual"
+        : routingSummary.mode === "multi"
+          ? "tasks"
+          : "unified");
 
   const unifiedProvider = unifiedSelection?.provider
     ?? distinctRouteTargets[0]?.provider
@@ -599,6 +630,139 @@ export default function ModelRoutesPage() {
       syncStructuredFallback: false,
       saveImmediately: true,
     });
+  };
+
+  const handleSaveDualModel = (input: {
+    primaryProvider: string;
+    primaryModel: string;
+    lightweightProvider: string;
+    lightweightModel: string;
+  }) => {
+    if (taskTypes.length === 0) return;
+    const payloads = taskTypes.map((taskType) => {
+      const current = getRouteDraft(taskType);
+      const isLightweight = LIGHTWEIGHT_ROUTE_TASKS.has(taskType);
+      const nextProvider = isLightweight ? input.lightweightProvider : input.primaryProvider;
+      const nextModel = isLightweight ? input.lightweightModel : input.primaryModel;
+      const providerChanged = current.provider !== nextProvider;
+      return buildRouteSavePayload(
+        taskType,
+        {
+          ...current,
+          provider: nextProvider,
+          model: nextModel,
+          ...(providerChanged ? { requestProtocol: "auto", structuredResponseFormat: "auto", reasoningEffort: "" } : {}),
+        },
+        getRouteDefaultTemperature(taskType),
+      );
+    });
+    saveAllModelRoutesMutation.mutate(payloads);
+  };
+
+  const handlePatchTaskTypes = (targets: readonly ModelRouteTaskType[], patch: Partial<RouteDraft>) => {
+    setRouteDrafts((prev) => {
+      const next = { ...prev };
+      for (const taskType of targets) {
+        const current = prev[taskType] ?? getRouteDraft(taskType);
+        next[taskType] = {
+          ...current,
+          ...patch,
+        };
+      }
+      return next;
+    });
+  };
+
+  const handleSaveTaskTypes = (targets: readonly ModelRouteTaskType[]) => {
+    const drafts = targets.map((taskType) => getRouteDraft(taskType));
+    if (drafts.some((draft) => routeDraftHasErrors(draft))) {
+      setActionResult({
+        key: "settingsPages:routesFixInvalidRouteValuesBeforeSaving",
+        fallback: "请先改正无效的温度或输出上限，再保存。",
+      });
+      return;
+    }
+    const payloads = targets.map((taskType) => buildRouteSavePayload(
+      taskType,
+      getRouteDraft(taskType),
+      getRouteDefaultTemperature(taskType),
+    ));
+    if (payloads.length === 1) {
+      saveModelRouteMutation.mutate(payloads[0]);
+    } else if (payloads.length > 1) {
+      saveAllModelRoutesMutation.mutate(payloads);
+    }
+  };
+
+  const renderDetailedRouteRow = (taskType: ModelRouteTaskType) => {
+    const draft = getRouteDraft(taskType);
+    const label = MODEL_ROUTE_LABELS[taskType];
+    const providerConfig = getProviderConfig(providerConfigs, draft.provider);
+    const providerName = getProviderDisplayName(providerConfigs, draft.provider);
+    const effectiveRoute = effectiveRouteMap.get(taskType);
+    const isUsingDefaultRoute = !routeMap.has(taskType) && effectiveRoute?.source === "default";
+    const connectivity = connectivityMap.get(taskType);
+    const connectivityState = resolveConnectivityState(connectivity, checkConnectivity.isPending);
+    const isDirty = dirtyTaskTypeSet.has(taskType);
+    const matchesTest = Boolean(
+      connectivity
+      && draft.provider === connectivity.provider
+      && draft.model.trim() === connectivity.model
+      && draft.requestProtocol === connectivity.testedProtocol
+      && draft.structuredResponseFormat === connectivity.testedFormat
+      && connectivity.testedReasoningEffort !== undefined
+      && (draft.reasoningEffort || null) === (connectivity.testedReasoningEffort ?? null),
+    );
+    const justCheckedDefault = checkConnectivity.data?.data?.testedAt === connectivitySummary.testedAt
+      && !routeMap.has(taskType)
+      && !isDirty;
+
+    return (
+      <ModelRouteRow
+        key={taskType}
+        taskType={taskType}
+        title={label.title}
+        description={label.description}
+        draft={draft}
+        defaultTemperature={getRouteDefaultTemperature(taskType)}
+        useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
+        providerConfigs={providerConfigs}
+        providerOptions={providerOptions}
+        providerName={providerName}
+        isUsingDefaultRoute={isUsingDefaultRoute}
+        isDirty={isDirty}
+        isSaving={isSavingRoutes}
+        connectivity={connectivity}
+        connectivityState={connectivityState}
+        matchesTest={matchesTest}
+        justCheckedDefault={justCheckedDefault}
+        onPatch={(patch) => patchDraft(taskType, patch)}
+        onSave={() => {
+          if (!routeDraftHasErrors(draft)) {
+            saveModelRouteMutation.mutate(
+              buildRouteSavePayload(taskType, draft, getRouteDefaultTemperature(taskType)),
+            );
+          } else {
+            setActionResult({
+              key: "settingsPages:routesFixInvalidRouteValuesBeforeSaving",
+              fallback: "请先改正无效的温度或输出上限，再保存。",
+            });
+          }
+        }}
+        renderPreflight={(leadingSlot) => (
+          <ModelRoutePreflightBadge
+            taskType={taskType}
+            draft={draft}
+            disabled={isSavingRoutes}
+            providerConfig={providerConfig}
+            providerName={providerName}
+            effectiveRoute={effectiveRoute}
+            compact
+            leadingSlot={leadingSlot}
+          />
+        )}
+      />
+    );
   };
 
   return (
@@ -688,12 +852,14 @@ export default function ModelRoutesPage() {
               ? uiI18n.t("routesChecking", { ns: "settingsPages" })
               : uiI18n.t("routesCheckConnections", { ns: "settingsPages" })}
           </Button>
-          <Button asChild size="sm" variant="ghost">
-            <Link to="/settings">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {uiI18n.t("backToSystemSettings", { ns: "settingsPages" })}
-            </Link>
-          </Button>
+          {!insideModal ? (
+            <Button asChild size="sm" variant="ghost">
+              <Link to="/settings">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {uiI18n.t("backToSystemSettings", { ns: "settingsPages" })}
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -704,11 +870,13 @@ export default function ModelRoutesPage() {
       ) : null}
 
       {activeTab === "routes" ? (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-muted/45 p-1">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted/45 p-1" role="tablist">
               <button
                 type="button"
+                role="tab"
+                aria-selected={effectiveRouteViewMode === "unified"}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
                   effectiveRouteViewMode === "unified"
@@ -721,18 +889,31 @@ export default function ModelRoutesPage() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={effectiveRouteViewMode === "dual"}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                  effectiveRouteViewMode === "advanced"
+                  effectiveRouteViewMode === "dual"
                     ? "bg-background text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground",
                 )}
-                onClick={() => setRouteViewMode("advanced")}
+                onClick={() => setRouteViewMode("dual")}
               >
-                {uiI18n.t("modelManagement.routeSetupMode.advancedTab", {
-                  ns: "settingsPages",
-                  count: taskTypes.length,
-                })}
+                {uiI18n.t("modelManagement.routeSetupMode.dualTab", { ns: "settingsPages" })}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveRouteViewMode === "tasks"}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                  effectiveRouteViewMode === "tasks"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setRouteViewMode("tasks")}
+              >
+                {uiI18n.t("modelManagement.routeSetupMode.tasksTab", { ns: "settingsPages" })}
               </button>
             </div>
             <span className="text-xs text-muted-foreground">
@@ -741,7 +922,7 @@ export default function ModelRoutesPage() {
           </div>
 
           {effectiveRouteViewMode === "unified" ? (
-            <section className="space-y-4 rounded-xl bg-muted/35 p-5">
+            <section className="space-y-4 rounded-xl bg-muted/30 p-5" data-testid="unified-model-route-panel">
               <div className="space-y-1">
                 <h2 className="text-base font-semibold text-foreground">
                   {uiI18n.t("modelManagement.routeSetupMode.unifiedTitle", { ns: "settingsPages" })}
@@ -751,17 +932,23 @@ export default function ModelRoutesPage() {
                 </p>
               </div>
 
-              <div className="rounded-lg bg-background/70 px-3.5 py-2.5 text-xs text-muted-foreground">
+              <div className="rounded-lg bg-background/75 px-3.5 py-2.5 text-xs text-muted-foreground">
                 {distinctRouteTargets.length === 1
                   ? uiI18n.t("modelManagement.routeSetupMode.currentSummarySingle", {
                       ns: "settingsPages",
                       provider: getProviderDisplayName(providerConfigs, distinctRouteTargets[0].provider),
                       model: distinctRouteTargets[0].model,
                     })
-                  : uiI18n.t("modelManagement.routeSetupMode.currentSummaryMixed", {
-                      ns: "settingsPages",
-                      count: distinctRouteTargets.length,
-                    })}
+                  : routingSummary.mode === "dual"
+                    ? uiI18n.t("modelManagement.routeSetupMode.currentSummaryDual", {
+                        ns: "settingsPages",
+                        primary: routingSummary.primaryModel,
+                        lightweight: routingSummary.lightweightModel,
+                      })
+                    : uiI18n.t("modelManagement.routeSetupMode.currentSummaryMixed", {
+                        ns: "settingsPages",
+                        count: distinctRouteTargets.length,
+                      })}
               </div>
 
               <div className="grid gap-3 md:grid-cols-2">
@@ -812,14 +999,61 @@ export default function ModelRoutesPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => setRouteViewMode("advanced")}
+                  onClick={() => setRouteViewMode("tasks")}
                 >
                   {uiI18n.t("modelManagement.routeSetupMode.expandAdvancedButton", { ns: "settingsPages" })}
                 </Button>
               </div>
             </section>
+          ) : effectiveRouteViewMode === "dual" ? (
+            <DualModelRoutePanel
+              providerConfigs={providerConfigs}
+              providerOptions={providerOptions}
+              initialPrimary={{
+                provider: routingSummary.primaryProvider || defaultProvider,
+                model: routingSummary.primaryModel || defaultModel,
+              }}
+              initialLightweight={{
+                provider: routingSummary.lightweightProvider || defaultProvider,
+                model: routingSummary.lightweightModel || defaultModel,
+              }}
+              isSaving={isSavingRoutes}
+              onSaveDual={handleSaveDualModel}
+            />
           ) : (
-            <>
+            <FunctionalTaskRoutesPanel
+              taskTypes={taskTypes}
+              providerConfigs={providerConfigs}
+              providerOptions={providerOptions}
+              highlightTaskType={highlightTaskType}
+              getRouteDraft={getRouteDraft}
+              dirtyTaskTypeSet={dirtyTaskTypeSet}
+              connectivityMap={connectivityMap}
+              isCheckingConnectivity={checkConnectivity.isPending}
+              isSavingRoutes={isSavingRoutes}
+              onPatchTaskTypes={handlePatchTaskTypes}
+              onSaveTaskTypes={handleSaveTaskTypes}
+              renderDetailedRouteRow={renderDetailedRouteRow}
+              renderAdvancedTools={() => (
+                <QuickProviderSwitchPanel
+                  taskTypes={taskTypes}
+                  providerConfigs={providerConfigs}
+                  providerOptions={providerOptions}
+                  routeBulkDraft={getBulkDraft()}
+                  onPatchBulkDraft={patchBulkDraft}
+                  getRouteDraft={getRouteDraft}
+                  dirtyTaskTypes={dirtyTaskTypes}
+                  failedTaskTypes={failedTaskTypes}
+                  emptyRouteTaskTypes={emptyRouteTaskTypes}
+                  isSavingRoutes={isSavingRoutes || saveStructuredFallbackMutation.isPending}
+                  isStructuredFallbackReady={isStructuredFallbackReady}
+                  onExecuteSwitch={handleExecuteQuickSwitch}
+                  onSaveAllDirty={handleSaveAllDirty}
+                />
+              )}
+            />
+          )}
+
           <RoutePresetsSection
             presets={presetsQuery.data?.data ?? []}
             isLoading={presetsQuery.isLoading}
@@ -841,118 +1075,12 @@ export default function ModelRoutesPage() {
             }}
           />
 
-          <QuickProviderSwitchPanel
-            taskTypes={taskTypes}
-            providerConfigs={providerConfigs}
-            providerOptions={providerOptions}
-            routeBulkDraft={getBulkDraft()}
-            onPatchBulkDraft={patchBulkDraft}
-            getRouteDraft={getRouteDraft}
-            dirtyTaskTypes={dirtyTaskTypes}
-            failedTaskTypes={failedTaskTypes}
-            emptyRouteTaskTypes={emptyRouteTaskTypes}
-            isSavingRoutes={isSavingRoutes || saveStructuredFallbackMutation.isPending}
-            isStructuredFallbackReady={isStructuredFallbackReady}
-            onExecuteSwitch={handleExecuteQuickSwitch}
-            onSaveAllDirty={handleSaveAllDirty}
-          />
-
-          <div className="space-y-6">
-            {taskGroups.map((group) => (
-              <section key={group.id} className="space-y-3">
-                <div className="space-y-0.5 px-1">
-                  <h2 className="text-sm font-semibold text-foreground">
-                    {uiI18n.t(`routeGroups.${group.id}.title`, { ns: "settingsPages" })}
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {uiI18n.t(`routeGroups.${group.id}.description`, { ns: "settingsPages" })}
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70">
-                  {group.taskTypes.map((taskType) => {
-                    const draft = getRouteDraft(taskType);
-                    const label = MODEL_ROUTE_LABELS[taskType];
-                    const providerConfig = getProviderConfig(providerConfigs, draft.provider);
-                    const providerName = getProviderDisplayName(providerConfigs, draft.provider);
-                    const effectiveRoute = effectiveRouteMap.get(taskType);
-                    const isUsingDefaultRoute = !routeMap.has(taskType) && effectiveRoute?.source === "default";
-                    const connectivity = connectivityMap.get(taskType);
-                    const connectivityState = resolveConnectivityState(connectivity, checkConnectivity.isPending);
-                    const isDirty = dirtyTaskTypeSet.has(taskType);
-                    const matchesTest = Boolean(
-                      connectivity
-                      && draft.provider === connectivity.provider
-                      && draft.model.trim() === connectivity.model
-                      && draft.requestProtocol === connectivity.testedProtocol
-                      && draft.structuredResponseFormat === connectivity.testedFormat
-                      && connectivity.testedReasoningEffort !== undefined
-                      && (draft.reasoningEffort || null) === (connectivity.testedReasoningEffort ?? null),
-                    );
-                    const justCheckedDefault = checkConnectivity.data?.data?.testedAt === connectivitySummary.testedAt
-                      && !routeMap.has(taskType)
-                      && !isDirty;
-
-                    return (
-                      <ModelRouteRow
-                        key={taskType}
-                        taskType={taskType}
-                        title={label.title}
-                        description={label.description}
-                        draft={draft}
-                        defaultTemperature={getRouteDefaultTemperature(taskType)}
-                        useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
-                        providerConfigs={providerConfigs}
-                        providerOptions={providerOptions}
-                        providerName={providerName}
-                        isUsingDefaultRoute={isUsingDefaultRoute}
-                        isDirty={isDirty}
-                        isSaving={isSavingRoutes}
-                        connectivity={connectivity}
-                        connectivityState={connectivityState}
-                        matchesTest={matchesTest}
-                        justCheckedDefault={justCheckedDefault}
-                        onPatch={(patch) => patchDraft(taskType, patch)}
-                        onSave={() => {
-                          if (!routeDraftHasErrors(draft)) {
-                            saveModelRouteMutation.mutate(
-                              buildRouteSavePayload(taskType, draft, getRouteDefaultTemperature(taskType)),
-                            );
-                          } else {
-                            setActionResult({
-                              key: "settingsPages:routesFixInvalidRouteValuesBeforeSaving",
-                              fallback: "请先改正无效的温度或输出上限，再保存。",
-                            });
-                          }
-                        }}
-                        renderPreflight={(leadingSlot) => (
-                          <ModelRoutePreflightBadge
-                            taskType={taskType}
-                            draft={draft}
-                            disabled={isSavingRoutes}
-                            providerConfig={providerConfig}
-                            providerName={providerName}
-                            effectiveRoute={effectiveRoute}
-                            compact
-                            leadingSlot={leadingSlot}
-                          />
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
-
           <ModelRoutesStickyBar
             dirtyTaskTypes={dirtyTaskTypes}
             isSaving={isSavingRoutes}
             onDiscard={() => setRouteDrafts({})}
             onSaveAll={handleSaveAllDirty}
           />
-            </>
-          )}
         </div>
       ) : (
         <div className="space-y-5">

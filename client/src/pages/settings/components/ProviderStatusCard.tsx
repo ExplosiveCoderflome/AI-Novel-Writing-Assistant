@@ -9,11 +9,13 @@ import type { LLMProvider, ProviderRequestProtocol, ReasoningEffort } from "@ai-
 import type { APIKeyStatus, ProviderBalanceStatus } from "@/api/settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 import { ProviderRequestLimitSummary } from "./ProviderRequestLimitFields";
 import { formatBalanceAmount, formatBalanceTime } from "../settingsFormatters";
+import { resolveProviderBalancePresentation } from "../models/providerHealthPresentation";
 import { ErrorDiagnosticsGuidance } from "@/components/diagnostics";
 
 export interface ProviderCardViewModel {
@@ -36,21 +38,7 @@ function getBalanceSummary(input: {
   balance?: ProviderBalanceStatus;
   isBalanceLoading: boolean;
 }) {
-  const t = uiI18n.getFixedT(null, "settingsPages");
-  const { provider, balance, isBalanceLoading } = input;
-  if (provider.kind === "custom") {
-    return t("balanceQueriesAreUnavailableForCustomOpenaiCompatibleProviders");
-  }
-  if (isBalanceLoading) {
-    return t("modelManagement.balanceLoading");
-  }
-  if (balance?.status === "available") {
-    return t("modelManagement.balanceAmount", { amount: formatBalanceAmount(balance.availableBalance, balance.currency) });
-  }
-  return balance?.error
-    ? localizeMessage(balance.errorUiMessage, balance.error)
-    : balance ? localizeMessage(balance.uiMessage, balance.message)
-      : t(provider.isConfigured ? "balanceInformationIsUnavailable" : "configureAnApiKeyFirst");
+  return resolveProviderBalancePresentation(input).detailText;
 }
 
 export default function ProviderStatusCard(props: {
@@ -112,7 +100,7 @@ export default function ProviderStatusCard(props: {
         </div>
         <Badge
           variant={canUseProvider ? "default" : "outline"}
-          className={canUseProvider ? "bg-emerald-600 text-white hover:bg-emerald-600" : ""}
+          className={canUseProvider ? "bg-success text-success-foreground hover:bg-success" : ""}
         >
           {canUseProvider ? uiI18n.t("available", {ns: "settingsPages"}) : provider.isConfigured ? uiI18n.t("configured", {ns: "settingsPages"}) : uiI18n.t("notConfigured", {ns: "settingsPages"})}
         </Badge>
@@ -266,35 +254,33 @@ export default function ProviderStatusCard(props: {
               </div>
             </div>
             {provider.supportsReasoningEffort ? (
-              <select
-                className="h-9 shrink-0 rounded-md border border-input bg-background px-3 text-sm"
-                aria-label={uiI18n.t("reasoningEffort", {ns: "settingsPages"})}
-                disabled={item.isReasoningUpdating}
-                value={provider.reasoningEnabled ? (provider.reasoningEffort ?? (provider.provider === "deepseek" ? "high" : "default")) : "off"}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === "off") {
-                    onSetReasoning(provider.provider, false);
-                    return;
-                  }
-                  if (value === "default") {
-                    onSetReasoning(provider.provider, true, null);
-                    return;
-                  }
-                  onSetReasoning(provider.provider, true, value as ReasoningEffort);
-                }}
-              >
-                {provider.provider !== "deepseek" ? (
-                  <option value="default">{t("reasoningEffortDefault")}</option>
-                ) : null}
-                <option value="off">{t("modelManagement.off")}</option>
-                <option value="low">{uiI18n.t("low", {ns: "settingsPages"})}</option>
-                {provider.provider !== "deepseek" ? (
-                  <option value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</option>
-                ) : null}
-                <option value="high">{uiI18n.t("high", {ns: "settingsPages"})}</option>
-                <option value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</option>
-              </select>
+              <div className="w-40 shrink-0">
+                <Select
+                  size="sm"
+                  aria-label={uiI18n.t("reasoningEffort", { ns: "settingsPages" })}
+                  disabled={item.isReasoningUpdating}
+                  value={provider.reasoningEnabled ? (provider.reasoningEffort ?? (provider.provider === "deepseek" ? "high" : "default")) : "off"}
+                  options={[
+                    ...(provider.provider !== "deepseek" ? [{ value: "default", label: t("reasoningEffortDefault") }] : []),
+                    { value: "off", label: t("modelManagement.off") },
+                    { value: "low", label: uiI18n.t("low", { ns: "settingsPages" }) },
+                    ...(provider.provider !== "deepseek" ? [{ value: "medium", label: uiI18n.t("medium", { ns: "settingsPages" }) }] : []),
+                    { value: "high", label: uiI18n.t("high", { ns: "settingsPages" }) },
+                    { value: "max", label: uiI18n.t("maximum", { ns: "settingsPages" }) },
+                  ]}
+                  onValueChange={(value) => {
+                    if (value === "off") {
+                      onSetReasoning(provider.provider, false);
+                      return;
+                    }
+                    if (value === "default") {
+                      onSetReasoning(provider.provider, true, null);
+                      return;
+                    }
+                    onSetReasoning(provider.provider, true, value as ReasoningEffort);
+                  }}
+                />
+              </div>
             ) : (
               <div className="flex shrink-0 items-center gap-2">
                 <span className="text-xs text-muted-foreground">{provider.reasoningEnabled ? uiI18n.t("enabled2", {ns: "settingsPages"}) : uiI18n.t("disabled", {ns: "settingsPages"})}</span>

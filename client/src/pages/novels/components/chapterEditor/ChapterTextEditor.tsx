@@ -10,7 +10,7 @@ import type { ChapterEditorDiffChange } from "@ai-novel/shared/types/chapterEdit
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ChapterEditorLayoutMode, ChapterEditorSelectionRange } from "./chapterEditorTypes";
-import { QuickHumanFeedbackBar } from "./assistant/QuickHumanFeedbackBar";
+import { QuickHumanFeedbackBar, type QuickHumanFeedbackPayload } from "./assistant/QuickHumanFeedbackBar";
 import { getParagraphElements, ParagraphMarkers } from "./document/ParagraphMarkers";
 import { LARGE_CHAPTER_CHARS, useVirtualChapter, VirtualChapterEditor, type VirtualTextHandle } from "./largeDocument";
 import { buildDomRangeForAbsoluteOffsets } from "./document/selectionHighlight";
@@ -76,11 +76,7 @@ interface ChapterTextEditorProps {
   /** Runs a preset AI operation on the current selection from the floating quick bar. */
   onQuickOperation?: (operation: ChapterEditorOperation) => void;
   onQuickInstruction?: (instruction: string) => void;
-  onQuickHumanFeedback?: (input: {
-    issueTags: HumanStyleIssueTag[];
-    feedbackNote?: string;
-    mode: "rewrite" | "record";
-  }) => void;
+  onQuickHumanFeedback?: (input: QuickHumanFeedbackPayload) => void;
   recordingHumanFeedback?: boolean;
   /** Fetches a continuation candidate for ghost text; resolves null when none. */
   onGhostSuggest?: (content: string, offset: number) => Promise<string | null>;

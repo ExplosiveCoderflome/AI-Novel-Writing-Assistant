@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AppError } from "../../../../middleware/errorHandler";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { outlineVolumeBeatsPrompt } from "../../../../prompting/prompts/outline/volumeBeats.prompt";
 import { validateOutlineDocument } from "../domain/outlineDocument";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
@@ -14,7 +15,12 @@ export async function generateVolumeBeatProposal(repository: OutlineRepository, 
   if (!volume) throw new AppError("找不到要规划的卷。",404, { uiMessage: { key: "serviceErrors:couldntFindTheVolumeToPlan" } });
   const chapters = document.chapters.filter(c => c.volumeNodeId === volumeId).sort((a,b) => a.order-b.order);
   if (chapters.length > targetChapterCount) throw new AppError("预计篇幅不能少于本卷已有章数。",422, { uiMessage: { key: "serviceErrors:theTargetLengthMustCoverTheChaptersAlreadyInThis" } });
-  const result = await runOutlineProposalStructuredCall({asset:outlineVolumeBeatsPrompt, promptInput:{story:document.story, volume, chapters, targetChapterCount}});
+  const result = await runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_volume_beats" }, () =>
+    runOutlineProposalStructuredCall({
+      asset: outlineVolumeBeatsPrompt,
+      promptInput: { story: document.story, volume, chapters, targetChapterCount },
+      options: { stage: "outline_volume_beats", entrypoint: "outline_workbench", taskId: volumeId },
+    }));
   const update = (nodeId: string, fields: Record<string,unknown>, reason: string) => ({
     operationId:nodeId, kind:"update_fields", nodeId, fields, reason, affectedNodeIds:[nodeId], dependsOn:[], risks:[],
   });

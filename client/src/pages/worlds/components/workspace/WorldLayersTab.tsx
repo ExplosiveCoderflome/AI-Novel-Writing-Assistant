@@ -42,6 +42,7 @@ interface WorldLayersTabProps {
   onStartRefine: () => void;
   refineStreaming: boolean;
   refineContent: string;
+  refineError?: string | null;
   onAbortRefine: () => void;
 }
 
@@ -75,6 +76,7 @@ export default function WorldLayersTab(props: WorldLayersTabProps) {
     onStartRefine,
     refineStreaming,
     refineContent,
+    refineError,
     onAbortRefine,
   } = props;
   const selectedLayerMeta = LAYERS.find((layer) => layer.key === selectedLayer) ?? LAYERS[0];
@@ -237,7 +239,7 @@ export default function WorldLayersTab(props: WorldLayersTabProps) {
               {refineStreaming ? uiI18n.t("refining", {ns: "worlds"}) : selectedLayer === "foundation" ? uiI18n.t("refineWorldFoundation", {ns: "worlds"}) : uiI18n.t("refineThisLayer", {ns: "worlds"})}
             </Button>
           </div>
-          <StreamOutput content={refineContent} isStreaming={refineStreaming} onAbort={onAbortRefine} />
+          <StreamOutput content={refineContent} isStreaming={refineStreaming} onAbort={onAbortRefine} error={refineError} />
         </details>
     </section>
   );

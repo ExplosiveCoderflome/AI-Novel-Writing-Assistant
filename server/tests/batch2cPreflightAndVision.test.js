@@ -403,7 +403,9 @@ test("Batch 2C R2: localReview keeps provider/model out of promptInput while for
   );
   assert.match(source, /const\s*\{\s*provider,\s*model,/);
   assert.match(source, /const sharedPromptInput = \{/);
-  assert.match(source, /options:\s*\{\s*itemKey,\s*\.\.\.modelOptions\s*\}/);
+  assert.match(source, /options:\s*\{\s*itemKey,\s*stage:\s*"outline_(?:volume|chapter)_review",\s*entrypoint:\s*"outline_workbench",\s*taskId:\s*turnId,\s*\.\.\.modelOptions\s*\}/);
+  assert.match(source, /const modelOptions = \{[\s\S]*provider:[\s\S]*model[\s\S]*\};/);
+  assert.doesNotMatch(source, /promptInput:[^\n]*(?:provider|model)/);
   assert.doesNotMatch(source, /promptInput:\s*\{[^}]*\.\.\.input/);
   assert.doesNotMatch(source, /sharedPromptInput[\s\S]{0,120}provider/);
 });

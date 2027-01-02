@@ -38,8 +38,13 @@ export function PromptTestRunResultPanel(props: {
   }
   if (error) {
     return (
-      <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-        {error}
+      <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+        <div>{error}</div>
+        {streamOutput ? (
+          <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-md bg-slate-950 p-3 text-xs leading-relaxed text-slate-100">
+            {streamOutput}
+          </pre>
+        ) : null}
       </div>
     );
   }

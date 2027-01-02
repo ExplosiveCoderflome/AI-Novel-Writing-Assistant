@@ -19,6 +19,7 @@ export default {
       "market-radar": "热门题材雷达",
       "tasks": "运行记录",
       "auto-director-follow-ups": "导演跟进",
+      "author-memory": "个人创作记忆",
       "knowledge": "知识库",
       "genres": "题材基底",
       "story-modes": "推进模式",

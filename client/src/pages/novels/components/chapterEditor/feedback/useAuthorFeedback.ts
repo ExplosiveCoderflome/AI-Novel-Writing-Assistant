@@ -8,6 +8,8 @@ import {
 } from "@/api/novel/chapters";
 import { createUiMessageError, i18n as uiI18n, presentErrorMessage } from "@/i18n";
 import { toast } from "@/components/ui/toast";
+import type { QuickHumanFeedbackPayload } from "../assistant/QuickHumanFeedbackBar";
+import { promoteMarkedProseFeedback } from "./promoteFeedback";
 
 interface UseAuthorFeedbackOptions {
   novelId: string;
@@ -60,6 +62,21 @@ export function useAuthorFeedback({ novelId, chapterId }: UseAuthorFeedbackOptio
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("proseTheExampleCouldNotBeSavedTryAgain", { ns: "directorNext" }));
     },
   });
+
+  function submitQuickFeedback(excerpt: string, input: QuickHumanFeedbackPayload) {
+    const { issueTags, feedbackNote, alsoAddAntiAiRule, alsoSavePersonalMemory } = input;
+    const feedback = { excerpt, issueTags, feedbackNote };
+    const maybePromote = () => {
+      if (alsoAddAntiAiRule || alsoSavePersonalMemory) {
+        void promoteMarkedProseFeedback({ queryClient, novelId, ...feedback, alsoAddAntiAiRule, alsoSavePersonalMemory });
+      }
+    };
+    if (input.mode === "record") {
+      recordFeedbackMutation.mutate(feedback, { onSuccess: maybePromote });
+      return;
+    }
+    maybePromote();
+  }
 
   const removeFeedbackMutation = useMutation({
     mutationFn: (aiPattern: string) => removeNovelHumanStyleFeedback(novelId, aiPattern),
@@ -120,6 +137,7 @@ export function useAuthorFeedback({ novelId, chapterId }: UseAuthorFeedbackOptio
     resetAfterAccept,
     persistAcceptedContrast,
     humanFeedbackSummary: humanFeedbackQuery.data?.data ?? null,
+    submitQuickFeedback,
     recordFeedbackMutation,
     removeFeedbackMutation,
   };

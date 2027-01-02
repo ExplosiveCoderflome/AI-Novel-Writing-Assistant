@@ -1,12 +1,21 @@
 import type { Router } from "express";
 import { z } from "zod";
+import {
+  AUTHOR_PREFERENCE_DIMENSIONS,
+  PERSONAL_AUTHOR_PREFERENCE_SOURCES,
+  PERSONAL_GENRE_TAGS_MAX,
+  novelPersonalPreferencePolicyUpdateSchema,
+} from "@ai-novel/shared/types/novel/authorPersonalization";
 import { validate } from "../../../../middleware/validate";
 import {
   createAuthorPreferenceException,
   listManagedAuthorPreferences,
+  promoteAuthorPreferenceToPersonalMemory,
   removeAuthorPreferenceException,
+  saveConfirmedPreferenceToPersonalMemory,
   updateAuthorPreference,
   updateAuthorPreferenceException,
+  updateNovelPersonalMemoryPolicy,
 } from "../../../../services/novel/personalization";
 
 const ruleParamsSchema = z.object({
@@ -30,6 +39,20 @@ const exceptionBodySchema = z.object({
   sceneTag: z.string().trim().max(200).nullable().optional(),
   chapterOrder: z.number().int().min(1).nullable().optional(),
   note: z.string().trim().min(1).max(400),
+});
+
+const promoteToPersonalBodySchema = z.object({
+  genreTags: z.array(z.string().trim().min(1).max(40)).max(PERSONAL_GENRE_TAGS_MAX).optional(),
+  rationale: z.string().trim().max(400).nullable().optional(),
+}).optional();
+
+const confirmPersonalPreferenceBodySchema = z.object({
+  dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  title: z.string().trim().min(1).max(120),
+  ruleStatement: z.string().trim().min(1).max(600),
+  rationale: z.string().trim().max(400).nullable().optional(),
+  genreTags: z.array(z.string().trim().min(1).max(40)).max(PERSONAL_GENRE_TAGS_MAX).optional(),
+  source: z.enum(PERSONAL_AUTHOR_PREFERENCE_SOURCES).optional(),
 });
 
 /** Author-facing management of confirmed preferences: full listing, corrections and exceptions. */
@@ -106,6 +129,49 @@ export function registerNovelV1PreferenceRoutes(deps: {
           Number(req.params.index),
         );
         res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.put(
+    "/:id/v1/preferences/personal-policy",
+    validate({ params: idParamsSchema, body: novelPersonalPreferencePolicyUpdateSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await updateNovelPersonalMemoryPolicy(String(req.params.id), req.body);
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/preferences/:ruleId/promote-to-personal",
+    validate({ params: ruleParamsSchema, body: promoteToPersonalBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await promoteAuthorPreferenceToPersonalMemory(
+          String(req.params.id),
+          String(req.params.ruleId),
+          req.body,
+        );
+        res.status(201).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/preferences/confirm-personal",
+    validate({ params: idParamsSchema, body: confirmPersonalPreferenceBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await saveConfirmedPreferenceToPersonalMemory(String(req.params.id), req.body);
+        res.status(201).json({ success: true, data });
       } catch (error) {
         next(error);
       }

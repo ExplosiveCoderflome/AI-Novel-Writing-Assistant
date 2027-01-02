@@ -7,6 +7,7 @@ import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../../modules/agentConversation";
 import { artifactContentHash, type RunContract } from "../../../../modules/director";
 import type { PromptExecutionOptions } from "../../../../prompting/core/promptTypes";
+import { resolveNovelAssistantAuthorMemoryText } from "../../../../services/novel/personalization";
 
 export const id = z.string().trim().min(1).max(160);
 export const addressSchema = z.object({ novelId: id, runId: id, version: z.coerce.number().int().nonnegative(), resourceId: id, planVersionId: id.optional(), bodyHash:z.string().regex(/^[a-f0-9]{64}$/).optional() });
@@ -20,7 +21,7 @@ export interface ReviewSubject<F extends string, R extends { base: Record<F,stri
   changes: z.ZodType<ReviewChange<F>[]>; reply: z.ZodType<{replyText: string; changes: FieldSuggestion<F>[]}>;
   read(db: Prisma.TransactionClient, a: Address, contract: RunContract): Promise<R>;
   generate(resource: R, draft: Record<F,string>, context: {storyInput: string; requestText: string;
-    history: ReturnType<typeof recentAgentDiscussion>; priorProposal: ReviewChange<F>[] | null}, options: PromptExecutionOptions): Promise<unknown>;
+    history: ReturnType<typeof recentAgentDiscussion>; priorProposal: ReviewChange<F>[] | null; authorMemory?: string}, options: PromptExecutionOptions): Promise<unknown>;
 }
 
 export type DiscussionSubject<F extends string,R extends {base:Record<F,string>}> = Pick<ReviewSubject<F,R>,"draft"|"changes"|"reply"|"generate"|"progress">;
@@ -62,9 +63,26 @@ export class ReviewConversation<F extends string, R extends { base: Record<F, st
     const contextVersion = artifactContentHash([input.base, input.draft]);
     return this.store.startReply({ ...input, scopeKey, contextVersion }, async () => {
       const history = recentAgentDiscussion(await this.store.history(scopeKey));
+      const maybeChapterOrder = (resource as { chapter?: { order?: unknown } }).chapter?.order;
+      const authorMemory = await resolveNovelAssistantAuthorMemoryText({
+        novelId: a.novelId,
+        ...(typeof maybeChapterOrder === "number" ? { chapterOrder: maybeChapterOrder } : {}),
+        db: this.db,
+      });
       const reply = await agentReplyLive.during(input.requestId, this.subject.progress, true, itemKey =>
         runWithLlmUsageTracking({ directorNextRunId: runId, novelId: a.novelId, stage: options.stage }, () =>
-          this.subject.generate(resource, input.draft, { storyInput, history, priorProposal, requestText: input.requestText }, { ...options, itemKey })));
+          this.subject.generate(
+            resource,
+            input.draft,
+            {
+              storyInput,
+              history,
+              priorProposal,
+              requestText: input.requestText,
+              ...(authorMemory ? { authorMemory } : {}),
+            },
+            { ...options, itemKey },
+          )));
       const { changes, replyText } = this.subject.reply.parse(reply);
       if (changes.some(item => !Object.hasOwn(input.draft, item.field))) throw new AppError("建议涉及当前编辑稿以外的内容，请重新讨论。", 422, { uiMessage: { key: "serviceErrors:theSuggestionGoesBeyondThisDraftDiscussItAgain" } });
       const edits = changes.filter(item => input.draft[item.field] !== item.value)

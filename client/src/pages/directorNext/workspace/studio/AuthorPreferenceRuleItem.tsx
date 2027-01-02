@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { BookmarkPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import type {
   AuthorPreferenceException,
   ConfirmedAuthorPreferenceRule,
@@ -17,6 +17,7 @@ export interface AuthorPreferenceRuleActions {
   onSaveException: (ruleId: string, index: number | null, exception: AuthorPreferenceException) => Promise<unknown>;
   onRemoveException: (ruleId: string, index: number) => Promise<unknown>;
   onRevoke: (ruleId: string) => void;
+  onPromoteToPersonal?: (ruleId: string) => Promise<unknown>;
 }
 
 interface AuthorPreferenceRuleItemProps extends AuthorPreferenceRuleActions {
@@ -125,6 +126,7 @@ export function AuthorPreferenceRuleItem({
   onSaveException,
   onRemoveException,
   onRevoke,
+  onPromoteToPersonal,
 }: AuthorPreferenceRuleItemProps) {
   const { t } = useTranslation("directorNext");
   const [correction, setCorrection] = useState<{ title: string; ruleStatement: string } | null>(null);
@@ -164,6 +166,19 @@ export function AuthorPreferenceRuleItem({
         </div>
         {!readOnly ? (
           <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {onPromoteToPersonal && rule.scope !== "author_long_term" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={ACTION_CLASS}
+                disabled={isBusy}
+                onClick={() => void onPromoteToPersonal(rule.id).catch(() => undefined)}
+              >
+                <BookmarkPlus aria-hidden="true" className="size-3.5" />
+                <span>{t("readerStudio.preferences.promoteToPersonalAction")}</span>
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"

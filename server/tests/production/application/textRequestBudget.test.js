@@ -8,7 +8,10 @@ function fixture() {
   const noop = () => {};
   const exports = loadRuntimeSource('../../../prompting/core/promptRunner.ts', {
     '../../platform/llm/execution/WritingModelScope': { requestWritingModel: () => undefined },
-    '@ai-novel/shared/types/llmLive': { LLM_LIVE_SYSTEM_MESSAGES: { receivingContent: '', organizing: '' } },
+    '@ai-novel/shared/types/llmLive': {
+      LLM_LIVE_SYSTEM_MESSAGES: { receivingContent: '', organizing: '' },
+      createLlmLiveRetryMessage: () => ({}),
+    },
     '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {}, finishStructuredDiagnostic: async () => {} },
     '../../platform/llm/diagnostics/structuredEvidence': {},
     '../../platform/llm/retries': budget,
@@ -50,8 +53,15 @@ function fixture() {
         const resolved = { provider: 'openai', model: 'fixture', maxTokens: 6000 };
         const opened = await input.openAttempt(llm, resolved, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
         const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+        const stream = (async function* () {
+          try {
+            yield* opened.rawStream;
+          } finally {
+            opened.timeoutGuard?.dispose?.();
+          }
+        })();
         return {
-          stream: opened.rawStream,
+          stream,
           getMeta: () => meta,
           getResolved: () => opened.resolved ?? resolved,
           getState: () => opened.state,
@@ -62,6 +72,7 @@ function fixture() {
     },
     '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },
     './writingLanguageRepair': { resolveStructuredRepairGuidance: () => '' },
+    './promptRunnerPolicy': require('../../../dist/prompting/core/promptRunnerPolicy'),
     './promptInvocationScope': {
       runWithPromptInvocationScope: (run) => run(),
       captureCurrentPromptInvocationScope: () => null,

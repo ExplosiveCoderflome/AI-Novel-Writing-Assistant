@@ -203,34 +203,35 @@ test("issue718 SettingsPage exposes Anthropic protocol, auto-detects /anthropic,
     assert.ok(document.body.textContent.includes("DeepSeek 的请求协议已切换为 Anthropic。"), document.body.textContent);
     assert.ok(!document.body.textContent.includes("OpenAI Chat Completions"), document.body.textContent);
 
-    // Switch back to openai_compatible + /anthropic URL to verify inline dialog hint and clearing stale results.
+    // Switch back to openai_compatible + /anthropic URL to verify inline detail hint and clearing stale results.
     providers[0] = { ...providers[0], requestProtocol: "openai_compatible" };
     await flush(() => cache.invalidateQueries());
     const configBtn = [...document.querySelectorAll("button")].find((node) => node.textContent?.includes("配置连接"));
     assert.ok(configBtn);
     await flush(() => configBtn.click());
-    const dialog = document.querySelector('[role="dialog"]');
-    assert.ok(dialog);
-    assert.ok(dialog.textContent.includes("Anthropic 兼容（/v1/messages）"), dialog.textContent);
-    assert.ok(dialog.textContent.includes("看起来是 Anthropic 兼容路径"), dialog.textContent);
+    const detail = document.querySelector('[data-testid="provider-detail-workspace"]');
+    assert.ok(detail);
+    assert.ok(detail.textContent.includes("Anthropic 兼容（/v1/messages）"), detail.textContent);
+    assert.ok(detail.textContent.includes("看起来是 Anthropic 兼容路径"), detail.textContent);
 
-    // Test inside dialog, then edit baseURL -> stale dialog test result clears.
-    const dialogTestBtn = [...dialog.querySelectorAll("button")].find((node) => node.textContent?.includes("测试连接"));
+    // Test inside detail workspace, then edit baseURL -> stale test result clears.
+    const dialogTestBtn = [...detail.querySelectorAll("button")].find((node) => node.textContent?.includes("测试连接"));
     assert.ok(dialogTestBtn);
     await flush(() => dialogTestBtn.click());
-    assert.ok(dialog.textContent.includes("404"), dialog.textContent);
-    const urlInput = [...dialog.querySelectorAll("input")].find((node) => node.value === "https://api.deepseek.com/anthropic");
+    assert.ok(detail.textContent.includes("404"), detail.textContent);
+    const urlInput = [...detail.querySelectorAll("input")].find((node) => node.value === "https://api.deepseek.com/anthropic");
     assert.ok(urlInput);
     const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
     await flush(() => {
       nativeSetter.call(urlInput, "https://api.deepseek.com/v1");
       urlInput.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
-    assert.ok(!dialog.textContent.includes("结构化正常"), "changing baseURL should clear stale dialog test result");
+    assert.ok(!detail.textContent.includes("结构化正常"), "changing baseURL should clear stale detail test result");
 
-    // Re-test on card, open dialog, save -> stale card test result clears.
-    const closeBtn = [...dialog.querySelectorAll("button")].find((node) => node.textContent?.includes("Close") || node.getAttribute("aria-label") === "Close" || node.getAttribute("aria-label") === "关闭");
-    if (closeBtn) await flush(() => closeBtn.click());
+    // Return to list, re-test on row, open detail, save -> stale row test result clears.
+    const backBtn = [...detail.querySelectorAll("button")].find((node) => node.textContent?.includes("全部厂商"));
+    assert.ok(backBtn);
+    await flush(() => backBtn.click());
     await flush(() => {
       const cardTestBtn = [...document.querySelectorAll("button")].find((node) => node.textContent?.includes("测试连接"));
       cardTestBtn?.click();
@@ -238,11 +239,11 @@ test("issue718 SettingsPage exposes Anthropic protocol, auto-detects /anthropic,
     assert.ok(document.body.textContent.includes("404"));
     const openAgainBtn = [...document.querySelectorAll("button")].find((node) => node.textContent?.includes("配置连接"));
     await flush(() => openAgainBtn.click());
-    const dialogAgain = document.querySelector('[role="dialog"]');
-    const saveBtn = [...dialogAgain.querySelectorAll("button")].find((node) => node.textContent?.trim() === "保存");
+    const detailAgain = document.querySelector('[data-testid="provider-detail-workspace"]');
+    const saveBtn = [...detailAgain.querySelectorAll("button")].find((node) => node.textContent?.trim() === "保存");
     assert.ok(saveBtn);
     await flush(() => saveBtn.click());
-    assert.ok(!document.body.textContent.includes("当前配置的「OpenAI 兼容」协议测试失败"), "saving from dialog should clear stale card test result");
+    assert.ok(!document.body.textContent.includes("当前配置的「OpenAI 兼容」协议测试失败"), "saving from detail should clear stale row test result");
   } finally {
     await act(() => root.unmount());
     cache.clear();

@@ -2,7 +2,7 @@ import { authorFeedback, useFeedbackState } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SSEFrame } from "@ai-novel/shared/types/api";
 import type { AgentStep } from "@ai-novel/shared/types/agent";
@@ -176,8 +176,10 @@ export default function ChatPage() {
     return replayableSteps[replayableSteps.length - 1]?.id ?? "";
   }, [replayStepId, replayableSteps]);
 
+  const approvalOwner = useRef<{ sessionId: string; runId: string } | null>(null);
   const approvalSse = useSSE({
     onDone: async (fullContent) => {
+      if (approvalOwner.current?.sessionId !== chatStore.currentSessionId || approvalOwner.current?.runId !== currentRunId) return;
       if (!chatStore.currentSessionId || !fullContent.trim()) {
         await runDetailQuery.refetch();
         return;
@@ -193,12 +195,14 @@ export default function ChatPage() {
     },
   });
 
+  const resetApproval = approvalSse.reset;
   useEffect(() => {
+    resetApproval();
     setRuntimeEvents([]);
     setRuntimePendingApprovals([]);
     setRuntimeLatestRun(null);
     setRuntimeError(null);
-  }, [chatStore.currentSessionId, currentRunId]);
+  }, [chatStore.currentSessionId, currentRunId, resetApproval]);
 
   const persistedRunState = persistedRun
     ? {
@@ -207,12 +211,15 @@ export default function ChatPage() {
       message: persistedRun.run.error ?? undefined,
     }
     : null;
-  const latestRun = approvalSse.latestRun ?? runtimeLatestRun;
+  const approvalIsCurrent = approvalOwner.current?.sessionId === chatStore.currentSessionId
+    && approvalOwner.current?.runId === currentRunId;
+  const latestRun = (approvalIsCurrent ? approvalSse.latestRun : null) ?? runtimeLatestRun;
   const scopedLatestRun = latestRun && latestRun.runId === currentRunId
     ? latestRun
     : null;
   const isStreaming = runtimeIsStreaming || approvalSse.isStreaming;
-  const displayError = localError || runtimeError || approvalSse.error || "";
+  const approvalError = approvalIsCurrent ? approvalSse.error : null;
+  const displayError = localError || runtimeError || approvalError || "";
 
   useEffect(() => {
     if (!chatStore.currentSessionId || !latestRun?.runId) {
@@ -333,6 +340,7 @@ export default function ChatPage() {
           content: item.content,
         })),
     );
+    approvalOwner.current = { sessionId, runId };
     await approvalSse.start("/chat", {
       messages: sessionMessages,
       agentMode: true,
@@ -530,6 +538,8 @@ export default function ChatPage() {
             temperature={llm.temperature}
             maxTokens={llm.maxTokens}
             onRunStart={() => {
+              approvalOwner.current = null;
+              resetApproval();
               setLocalError("");
               setRuntimeError(null);
               setRuntimeEvents([]);
@@ -545,8 +555,11 @@ export default function ChatPage() {
             onPersistConversation={onPersistConversation}
           />
           {displayError ? (
-            <div className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-xs text-red-700">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-xs text-destructive">
               {displayError}
+              {approvalError && approvalSse.content ? (
+                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-foreground">{approvalSse.content}</pre>
+              ) : null}
             </div>
           ) : null}
         </CardContent>

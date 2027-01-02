@@ -110,7 +110,15 @@ export const bookAnalysisCharacterIdentifyOutputSchema = z.object({
 const bookAnalysisCharacterProfileSchema = z.object({
   name: z.string().trim().min(1),
   role: z.string().trim().min(1),
-  profile: z.record(z.string(), z.unknown()).default({}),
+  profile: z.object({
+    keyRelations: z.array(z.object({
+      targetName: z.string().trim().min(1),
+      relationType: z.string().trim().min(1),
+      description: z.string().trim().optional(),
+      support: z.enum(["explicit", "uncertain", "negated"]).optional(),
+      quote: z.string().trim().optional(),
+    })).optional(),
+  }).passthrough().default({}),
   evidence: z.array(bookAnalysisCharacterEvidenceSchema).default([]),
   profileSections: z.array(z.object({
     dimension: z.string().trim().min(1),

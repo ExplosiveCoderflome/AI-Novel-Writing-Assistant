@@ -1,6 +1,7 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
 import { resolveLLMClientOptions } from "../../../../llm/factory";
+import { resolveDefaultLlmRequestTimeoutMs } from "../../../../llm/invokeTimeout";
 import { runWithInvocationChain } from "../../../../llm/compatibility";
 import {
   extractStructuredOutputErrorCategory,
@@ -45,10 +46,16 @@ export async function runOutlineProposalStructuredCall<I, O>(input: {
         reasoningReserveTokens: resolved.budgetTrace?.reasoningReserveTokens,
       };
     });
+  const defaultTimeoutMs = input.options?.timeoutMs ?? resolveDefaultLlmRequestTimeoutMs();
   const call = (overrides?: PromptExecutionOptions) => invoke({
     asset: input.asset,
     promptInput: input.promptInput,
-    options: { ...input.options, disableAutomaticOutputBudgetRetry: true, ...overrides },
+    options: {
+      ...input.options,
+      timeoutMs: defaultTimeoutMs,
+      disableAutomaticOutputBudgetRetry: true,
+      ...overrides,
+    },
   });
   return runWithInvocationChain(async () => {
     try {

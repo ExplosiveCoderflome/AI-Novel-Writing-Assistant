@@ -94,21 +94,38 @@ export function useSSE(options?: UseSSEOptions) {
     [],
   );
 
+  const reset = useCallback(() => {
+    abort();
+    setContent("");
+    setReasoning("");
+    setError(null);
+    setIsDone(false);
+    setEvents([]);
+    setPendingApprovals([]);
+    setLatestRun(null);
+    setRuntimePackage(null);
+  }, [abort]);
+
   const start = useCallback(
     async (url: string, body: unknown) => {
-      abort();
-      setContent("");
-      setReasoning("");
-      setError(null);
-      setIsDone(false);
-      setEvents([]);
-      setPendingApprovals([]);
-      setLatestRun(null);
-      setRuntimePackage(null);
+      reset();
       setIsStreaming(true);
 
       const controller = new AbortController();
       controllerRef.current = controller;
+      let receivedText = false;
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+      const interrupt = () => {
+        const key = receivedText ? "streamIncomplete" : "streamInterrupted";
+        setIsStreaming(false);
+        setIsDone(false);
+        setError({
+          type: "error",
+          error: i18n.t(key, { ns: "errors" }),
+          uiMessage: { key: `errors:${key}` },
+        });
+      };
 
       try {
         const response = await fetch(url.startsWith("http") ? url : `${API_BASE_URL}${url}`, {
@@ -122,57 +139,72 @@ export function useSSE(options?: UseSSEOptions) {
           body: JSON.stringify(body ?? {}),
           signal: controller.signal,
         });
+        if (controller.signal.aborted) {
+          return;
+        }
 
-        if (!response.ok || !response.body) {
+        if (!response.ok) {
           let body: {error?: string; message?: string; uiMessage?: UiMessage} | undefined;
           try {body = await response.json();} catch { /* Non-JSON failures still expose their HTTP status. */ }
+          if (controller.signal.aborted) {
+            return;
+          }
           const message = body?.error || body?.message;
           setError({type: "error", error: message ?? i18n.t("requestStatus", {ns: "errors", status: response.status}),
             uiMessage: body?.uiMessage ?? (message ? undefined : {key: "errors:requestStatus", params: {status: response.status}})});
           setIsStreaming(false);
           return;
         }
+        if (!response.body) {
+          interrupt();
+          return;
+        }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder("utf-8");
+        reader = response.body.getReader();
+        const decoder = new TextDecoder();
         let buffer = "";
 
         while (true) {
           const { value, done } = await reader.read();
-          if (done) {
-            break;
-          }
-
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() ?? "";
-
+          if (controller.signal.aborted) return;
+          buffer += decoder.decode(value, { stream: !done });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          // A complete final JSON event may arrive without a trailing blank line.
+          buffer = done ? "" : frames.pop() ?? "";
           for (const rawFrame of frames) {
-            const payloadLine = rawFrame
-              .split("\n")
-              .find((line) => line.startsWith("data:"));
-            if (!payloadLine) {
-              continue;
+            if (controller.signal.aborted) return;
+            const data = rawFrame.split(/\r?\n/)
+              .filter(line => line.startsWith("data:"))
+              .map(line => line.slice(5))
+              .join("\n").trim();
+            if (!data) continue;
+            const frame = JSON.parse(data) as SSEFrame;
+            if ((frame.type === "done" && typeof frame.fullContent !== "string")
+              || (frame.type === "chunk" && typeof frame.content !== "string")
+              || (frame.type === "error" && (typeof frame.error !== "string" || !frame.error))) {
+              return interrupt();
             }
-            const rawData = payloadLine.replace("data:", "").trim();
-            if (!rawData) {
-              continue;
-            }
-            const frame = JSON.parse(rawData) as SSEFrame;
+            if (frame.type === "chunk" && frame.content) receivedText = true;
             handleFrame(frame);
+            if (frame.type === "done" || frame.type === "error") return;
+          }
+          if (done) {
+            if (!controller.signal.aborted) interrupt();
+            return;
           }
         }
-      } catch (streamError) {
-        if ((streamError as Error).name !== "AbortError") {
-          setError(streamError instanceof Error ? {type: "error", error: streamError.message}
-            : {type: "error", error: i18n.t("streamFailed", {ns: "errors"}), uiMessage: {key: "errors:streamFailed"}});
-          setIsStreaming(false);
-        }
+      } catch {
+        // Only our own cancellation is silent. A failed reader can also throw AbortError.
+        if (!controller.signal.aborted) interrupt();
       } finally {
-        controllerRef.current = null;
+        if (reader) {
+          void reader.cancel().catch(() => undefined);
+          reader.releaseLock();
+        }
+        if (controllerRef.current === controller) controllerRef.current = null;
       }
     },
-    [abort, handleFrame, headersJson],
+    [reset, handleFrame, headersJson],
   );
 
   useEffect(() => abort, [abort]);
@@ -180,6 +212,7 @@ export function useSSE(options?: UseSSEOptions) {
   return {
     start,
     abort,
+    reset,
     content,
     reasoning,
     isStreaming,

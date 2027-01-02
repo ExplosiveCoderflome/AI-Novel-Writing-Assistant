@@ -19,6 +19,7 @@ export default {
       "market-radar": "Genre trends",
       "tasks": "Run history",
       "auto-director-follow-ups": "Director follow-up",
+      "author-memory": "Personal writing memory",
       "knowledge": "Knowledge base",
       "genres": "Genres",
       "story-modes": "Story progression",

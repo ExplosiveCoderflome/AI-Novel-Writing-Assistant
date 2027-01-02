@@ -5,7 +5,7 @@ import {useMutation,useQueryClient} from "@tanstack/react-query";
 import type {DirectorWorkspace} from "@/api/directorNext";
 import {createDirectorCommandKey,submitDirectorCommand} from "@/api/directorNext";
 import {queryKeys} from "@/api/queryKeys";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
 import {nextUnwrittenChapter} from "@/pages/outlines/openBook/model";
@@ -39,6 +39,6 @@ export default function OutlineWritingControls({book,initialStory,worldId}:{book
       <Button className="w-full" disabled={!confirmed || mutation.isPending} onClick={()=>mutation.mutate("write")}>{mutation.isPending ? uiI18n.t("submitting", {ns: "outlines"}) : uiI18n.t("startWritingChapterOrder", {ns: "outlines", order: uiTextValue(order, "template")})}</Button>
     </>}
     {mutation.isError ? <p role="alert" className="text-xs leading-6 text-destructive"><UiText namespace="outlines" messageKey="errorCheckDirectorStatus" values={{message: (mutation.error.message)}} /></p> : null}
-    <details><summary className="cursor-pointer text-xs text-muted-foreground">{uiI18n.t("modelSettings", {ns: "outlines"})}</summary><div className="pt-3"><LLMSelector compact showHelperText/></div></details>
+    <ActiveRouteModelPill taskType="writer" compact />
   </section>;
 }

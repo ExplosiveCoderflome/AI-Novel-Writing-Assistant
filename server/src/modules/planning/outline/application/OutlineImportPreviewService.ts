@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { explainModelError } from "@ai-novel/shared/errors";
-import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { AppError } from "../../../../middleware/errorHandler";
 import { extractStructuredOutputErrorCategory, StructuredOutputError } from "../../../../llm/structuredOutput";
 import { outlineImportParsePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
 import { validateOutlineDocument, createEmptyOutlineDocument } from "../domain/outlineDocument";
 import { applyOutlineImportEdits } from "../domain/outlineImportEdits";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
+import { runOutlineProposalStructuredCall } from "./outlineProposalStructuredCall";
 import { importOutlineJson } from "./OutlineTransferService";
 
 function errorChain(error: unknown, depth = 0): { messages: string[]; codes: string[]; names: string[] } {
@@ -134,15 +135,42 @@ export class OutlineImportPreviewService {
     const bookHeading = heading && headingTitle && !isSectionHeading ? heading : null;
     const parsedTitle = bookHeading ? headingTitle!.replace(/^(?:书名|标题)[：:]\s*/, "") : title;
     const parseText = bookHeading ? " ".repeat(bookHeading[0].length) + text.slice(bookHeading[0].length) : text;
+    const importRunId = randomUUID();
     const fragments = parseText.match(/[\s\S]{1,12000}/g) ?? [];
     const outputs: Array<{ nodes: ImportNode[]; unclassifiedFragments: string[] }> = [];
     for (let index = 0; index < fragments.length; index++) {
       try {
-        const { output } = await runStructuredPrompt({ asset: outlineImportParsePrompt, promptInput: { text: fragments[index], format, chunkIndex: index + 1, chunkCount: fragments.length } });
+        const { output } = await runWithLlmUsageTracking(
+          { stage: "outline_import_parse" },
+          () => runOutlineProposalStructuredCall({
+            asset: outlineImportParsePrompt,
+            promptInput: { text: fragments[index], format, chunkIndex: index + 1, chunkCount: fragments.length },
+            options: {
+              stage: "outline_import_parse",
+              entrypoint: "outline_import",
+              taskId: importRunId,
+              itemKey: `chunk-${index + 1}/${fragments.length}`,
+            },
+          }),
+        );
         outputs.push(output);
       } catch (error) {
-        if (error instanceof AppError || isRequestBodyTooLarge(error)) throw error;
-        throw mapImportPromptFailure(error, index + 1, fragments.length);
+        const category = error instanceof StructuredOutputError
+          ? error.category
+          : extractStructuredOutputErrorCategory(error instanceof Error ? error.message : String(error ?? ""));
+        const mapped = error instanceof AppError || isRequestBodyTooLarge(error)
+          ? error
+          : mapImportPromptFailure(error, index + 1, fragments.length);
+        console.error("[outline-import] chunk parse failed", {
+          importRunId,
+          chunkIndex: index + 1,
+          chunkCount: fragments.length,
+          format,
+          category: category ?? null,
+          statusCode: mapped instanceof AppError ? mapped.statusCode : null,
+          error: error instanceof Error ? error.message : String(error ?? ""),
+        });
+        throw mapped;
       }
     }
 

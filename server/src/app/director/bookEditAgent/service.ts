@@ -36,6 +36,7 @@ import { resolveNovelWritingLanguage } from "../../../prompting/execution/writin
 import { bookEditAgentPrompt } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { bookEditResearchPrompt } from "../../../prompting/prompts/novel/director/bookEditResearch.prompt";
 import { readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
+import { resolveNovelAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import { drainQueuedBookEdits, executeBookEditOperations } from "./applyPlan";
 import { cancelQueuedBookEditBatch, readQueuedBookEditBatches } from "./deferredQueue";
 import { prepareWrittenChapterProseReview } from "./proseReviewHandoff";
@@ -264,10 +265,16 @@ export class BookEditAgentService {
 
         const rawOutput = await agentReplyLive.during(input.requestId, effectiveProgressLabel, true, itemKey =>
           runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_agent" }, async () => {
+            const authorMemoryText = await resolveNovelAssistantAuthorMemoryText({
+              novelId,
+              writingLanguage,
+              db: this.db,
+            });
             const streamed = await streamStructuredPrompt({
               asset: bookEditAgentPrompt,
               promptInput: {
                 snapshotText,
+                authorMemoryText: authorMemoryText || undefined,
                 researchContext: researchContext || undefined,
                 conversationSummary: windowed.summaryText || undefined,
                 documentAttachments: documents.length > 0 ? documents : undefined,

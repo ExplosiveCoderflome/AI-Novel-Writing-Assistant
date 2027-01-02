@@ -71,6 +71,7 @@ export type BookOpeningAgentRawOutput = z.infer<typeof bookOpeningAgentOutputSch
 export interface BookOpeningAgentPromptInput {
   catalogText: string;
   currentBriefText: string;
+  authorMemoryText?: string;
   referenceContextText?: string;
   conversationSummary?: string;
   documentAttachments?: PromptDocumentAttachment[];
@@ -96,6 +97,24 @@ function renderBookOpeningAgentMessages(
       : (isEnglish ? "None yet (this is the author's first message)." : "暂无（这是作者的第一句话）。");
 
     const hasReferenceContext = Boolean(input.referenceContextText?.trim());
+    const hasAuthorMemory = Boolean(input.authorMemoryText?.trim());
+    const authorMemoryRules = !hasAuthorMemory
+      ? ""
+      : isEnglish
+        ? [
+          "",
+          "Author Long-Term Memory Rules (active only because the author enabled personal memory):",
+          "- Naturally honor the author's saved collaboration habits (such as offering contrasting options or giving direct feedback) and story taste when replying and shaping the concept.",
+          "- Never recite memory labels mechanically, and apply genre-tagged memories only if the author's concept matches that genre.",
+          "- The author's explicit request in this conversation ALWAYS overrides older saved memory.",
+        ].join("\n")
+        : [
+          "",
+          "作者个人记忆参考规则（仅因作者已开启「我的记忆」自动沿用而生效）：",
+          "- 在沟通方式（例如是否提供多组反差方向、提意见是否直截了当）与构思核心冲突、人物关系和卖点时，自然贴合下方作者的长期合作习惯与故事品味。",
+          "- 不要生硬复读记忆标签或暴露系统术语；标注了特定题材的记忆，仅在当前想法属于该题材时参考。",
+          "- 若作者本轮明确提出了与旧记忆不同的新方向，一律以本轮最新要求为准。",
+        ].join("\n");
     const referenceRules = !hasReferenceContext
       ? ""
       : isEnglish
@@ -161,7 +180,7 @@ function renderBookOpeningAgentMessages(
         `7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 \`readyToLaunch\` 设为 \`true\`，并在 replyText 末尾按作品形态提示下一步：长篇可点右侧按钮进入导演台，短篇可点右侧「转到短篇创作」，也可继续微调。尚未齐备时把最值得再聊 1 句的点放进 \`missingNotes\`（最多 2 条，用大白话写）。${rule7ZhSuffix}`,
         "8. 先通过整个对话的结构化理解判断 narrativeForm。作者明确要求短篇，或提出「完整短篇、5 章以内」等小规模要求时，设为 short_story：estimatedChapterCount 与 defaultChapterLength 必须为 null，first30ChapterPromise 必须为空字符串，在 positioning 保留章数上限等规模约束，并告诉作者右侧可「转到短篇创作」继续。不得推荐 30/60/90 章、前 30 章承诺或进入长篇导演台。仅 long_novel 推荐长篇章数，下限统一为 12 章（紧凑悬疑/言情常为 30～60 章，升级流/群像常为 80～120 章）；并在确认本书计划写作规模时，顺带自然确认或记录作者偏好的每章目标字数 `defaultChapterLength`（500～10000 字，如快节奏约 2000 字、常规连载约 3000 字、厚重长章约 4000 字；若作者给出区间如 2000～2500 字则记中间值）。worldSetupMode 在架空/奇幻时用 auto_generate，纯现代日常可用 skip；runMode 默认 stage_review。",
         "9. 区分「作者明确要求」与「AI 暂定补全」：凡是作者尚未敲定、由你先暂定补全的长期方向（例如预估章数、默认每章字数、远期结局方向、世界格局上限），必须简洁记录进 `aiAssumptions`（最多 3 条），避免后续把暂定开篇舞台硬化成全书唯一舞台；除非作者明确要求固定密闭单舞台（如同一间旅馆/病房/密室），否则开篇地点只是起点，结局方向要保留全书递进空间。同时用一句通俗的话在 `mechanicsSummary` 写清本书适用的运行规则（如修行境界与手艺规则、职场权限、刑侦证据边界或无超自然现实规则），确保后续世界与人物保持一致。",
-      ].join("\n")) + referenceRules;
+      ].join("\n")) + referenceRules + authorMemoryRules;
 
     const summaryBlock = formatConversationSummaryBlock(input.conversationSummary, isEnglish);
     const docsBlock = formatDocumentAttachmentsBlock(input.documentAttachments, isEnglish);
@@ -169,6 +188,11 @@ function renderBookOpeningAgentMessages(
       "=== Available Genre & Story Mode Catalog ===",
       input.catalogText,
       "",
+      ...(hasAuthorMemory ? [
+        "=== Author Long-Term Memory ===",
+        input.authorMemoryText!.trim(),
+        "",
+      ] : []),
       ...(hasReferenceContext ? [
         "=== Reference Book Analysis & Imitation Mode ===",
         input.referenceContextText!.trim(),

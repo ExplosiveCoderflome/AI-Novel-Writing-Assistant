@@ -679,4 +679,7 @@ export default {
   "restoreOutlineSuccess": "已恢复大纲「{{title}}」。",
   "restoreOutlineFailed": "恢复大纲失败，请稍后重试。",
   "cancelAction": "取消",
+  "feedbackAnalysisProvider": "分析模型厂商",
+  "feedbackAnalysisModel": "分析模型",
+  "feedbackModelFollowDefault": "跟随默认路由",
 } as const;

@@ -1,7 +1,140 @@
-import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
+import type { EffectiveModelRoute, ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import type { RouteDraft } from "../../modelRoutes.utils";
 
 export type RouteTaskGroupId = "core" | "review" | "background";
+
+export type FunctionalRouteGroupId =
+  | "planning"
+  | "writing"
+  | "review_repair"
+  | "summary_extraction"
+  | "chat";
+
+export interface FunctionalRouteGroupDefinition {
+  id: FunctionalRouteGroupId;
+  primaryTaskType: ModelRouteTaskType;
+  taskTypes: readonly ModelRouteTaskType[];
+  /** Non-deprecated sub-tasks shown first when splitting a multi-task group. */
+  expandableTaskTypes: readonly ModelRouteTaskType[];
+  /** Legacy / linked sub-tasks that automatically follow the group unless overridden in advanced mode. */
+  linkedTaskTypes: readonly ModelRouteTaskType[];
+}
+
+export const FUNCTIONAL_ROUTE_GROUPS: readonly FunctionalRouteGroupDefinition[] = [
+  {
+    id: "planning",
+    primaryTaskType: "planner",
+    taskTypes: ["planner", "replan"],
+    expandableTaskTypes: ["planner", "replan"],
+    linkedTaskTypes: ["replan"],
+  },
+  {
+    id: "writing",
+    primaryTaskType: "writer",
+    taskTypes: ["writer"],
+    expandableTaskTypes: ["writer"],
+    linkedTaskTypes: [],
+  },
+  {
+    id: "review_repair",
+    primaryTaskType: "review",
+    taskTypes: ["review", "repair", "critical_review", "light_review"],
+    expandableTaskTypes: ["review", "repair", "critical_review", "light_review"],
+    linkedTaskTypes: ["repair", "critical_review", "light_review"],
+  },
+  {
+    id: "summary_extraction",
+    primaryTaskType: "summary",
+    taskTypes: ["summary", "fact_extraction", "state_resolution"],
+    expandableTaskTypes: ["summary", "fact_extraction", "state_resolution"],
+    linkedTaskTypes: ["fact_extraction", "state_resolution"],
+  },
+  {
+    id: "chat",
+    primaryTaskType: "chat",
+    taskTypes: ["chat"],
+    expandableTaskTypes: ["chat"],
+    linkedTaskTypes: [],
+  },
+] as const;
+
+export interface ActiveModelRoutingSummary {
+  mode: "unconfigured" | "single" | "dual" | "multi";
+  primaryProvider: string;
+  primaryModel: string;
+  lightweightProvider: string;
+  lightweightModel: string;
+  distinctCount: number;
+}
+
+export function resolveFunctionalGroupForTaskType(taskType: ModelRouteTaskType): FunctionalRouteGroupId {
+  const match = FUNCTIONAL_ROUTE_GROUPS.find((group) => group.taskTypes.includes(taskType));
+  return match?.id ?? "planning";
+}
+
+export function summarizeActiveModelRouting(
+  effectiveRoutes: ReadonlyArray<Pick<EffectiveModelRoute, "taskType" | "provider" | "model">>,
+  hasRunnableProvider: boolean,
+): ActiveModelRoutingSummary {
+  const populated = effectiveRoutes.filter((item) => item.provider.trim() && item.model.trim());
+  if (!hasRunnableProvider || populated.length === 0) {
+    return {
+      mode: "unconfigured",
+      primaryProvider: "",
+      primaryModel: "",
+      lightweightProvider: "",
+      lightweightModel: "",
+      distinctCount: 0,
+    };
+  }
+
+  const byTask = new Map(populated.map((item) => [item.taskType, item]));
+  const primaryAnchor = byTask.get("writer") ?? byTask.get("planner") ?? populated[0];
+  const lightweightAnchor = byTask.get("summary") ?? byTask.get("chat") ?? byTask.get("fact_extraction") ?? primaryAnchor;
+  const distinctTargets = new Set(populated.map((item) => `${item.provider.trim()}::${item.model.trim()}`));
+
+  if (distinctTargets.size === 1) {
+    return {
+      mode: "single",
+      primaryProvider: primaryAnchor.provider.trim(),
+      primaryModel: primaryAnchor.model.trim(),
+      lightweightProvider: primaryAnchor.provider.trim(),
+      lightweightModel: primaryAnchor.model.trim(),
+      distinctCount: 1,
+    };
+  }
+
+  const primaryGroupTargets = new Set<string>();
+  const lightweightGroupTargets = new Set<string>();
+  for (const item of populated) {
+    const key = `${item.provider.trim()}::${item.model.trim()}`;
+    if (LIGHTWEIGHT_ROUTE_TASKS.has(item.taskType)) {
+      lightweightGroupTargets.add(key);
+    } else {
+      primaryGroupTargets.add(key);
+    }
+  }
+
+  if (primaryGroupTargets.size === 1 && lightweightGroupTargets.size === 1) {
+    return {
+      mode: "dual",
+      primaryProvider: primaryAnchor.provider.trim(),
+      primaryModel: primaryAnchor.model.trim(),
+      lightweightProvider: lightweightAnchor.provider.trim(),
+      lightweightModel: lightweightAnchor.model.trim(),
+      distinctCount: distinctTargets.size,
+    };
+  }
+
+  return {
+    mode: "multi",
+    primaryProvider: primaryAnchor.provider.trim(),
+    primaryModel: primaryAnchor.model.trim(),
+    lightweightProvider: lightweightAnchor.provider.trim(),
+    lightweightModel: lightweightAnchor.model.trim(),
+    distinctCount: distinctTargets.size,
+  };
+}
 
 export interface RouteTaskGroupDefinition {
   id: RouteTaskGroupId;

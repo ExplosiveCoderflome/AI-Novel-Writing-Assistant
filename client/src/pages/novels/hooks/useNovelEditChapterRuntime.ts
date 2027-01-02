@@ -7,6 +7,7 @@ import { generateChapterPlan, replanNovel, reviewNovelChapter } from "@/api/nove
 import { queryKeys } from "@/api/queryKeys";
 import type { ChapterExecutionStrategy } from "../chapterExecution.utils";
 import type { ChapterReviewResult } from "../chapterPlanning.shared";
+import type { ChapterStreamTarget } from "./useCurrentChapterStream";
 import { useChapterExecutionActions } from "./useChapterExecutionActions";
 
 interface StreamHandle {
@@ -34,8 +35,8 @@ interface UseNovelEditChapterRuntimeArgs {
   setReviewResult: (value: ChapterReviewResult | null) => void;
   setRepairBeforeContent: (value: string) => void;
   setRepairAfterContent: (value: string) => void;
-  setActiveChapterStream: (value: { chapterId: string; chapterLabel: string } | null) => void;
-  setActiveRepairStream: (value: { chapterId: string; chapterLabel: string } | null) => void;
+  setActiveChapterStream: (value: ChapterStreamTarget | null) => void;
+  setActiveRepairStream: (value: ChapterStreamTarget | null) => void;
   chapterSSE: StreamHandle;
   repairSSE: StreamHandle;
 }
@@ -69,11 +70,7 @@ export function useNovelEditChapterRuntime({
   const [reviewActionKind, setReviewActionKind] = useState<ChapterReviewActionKind>(null);
 
   const generateChapterPlanMutation = useMutation({
-    mutationFn: () => generateChapterPlan(novelId, selectedChapterId, {
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
-    }),
+    mutationFn: () => generateChapterPlan(novelId, selectedChapterId),
     onSuccess: async () => {
       setChapterOperationMessage(authorFeedback("planReady"));
       await Promise.all([
@@ -90,9 +87,6 @@ export function useNovelEditChapterRuntime({
       triggerType: "manual",
       sourceIssueIds: openAuditIssueIds,
       windowSize: 3,
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
     }),
     onSuccess: async (response) => {
       const affectedOrders = response.data?.affectedChapterOrders ?? [];
@@ -116,8 +110,6 @@ export function useNovelEditChapterRuntime({
 
   const fullAuditMutation = useMutation({
     mutationFn: () => reviewNovelChapter(novelId, selectedChapterId, {
-      provider: llm.provider,
-      model: llm.model,
       temperature: 0.1,
     }),
     onSuccess: async (response) => {
@@ -148,6 +140,7 @@ export function useNovelEditChapterRuntime({
     setChapterOperationMessage(authorFeedback("generatingProse"));
     setActiveChapterStream({
       chapterId: selectedChapter.id,
+      sourceContent: selectedChapter.content,
       chapterLabel: authorText("streamChapter", { order: selectedChapter.order, title: selectedChapter.title || authorText("untitledChapter") }),
     });
     void chapterSSE.start(`/novels/${novelId}/chapters/${selectedChapter.id}/generate`, {
@@ -178,6 +171,7 @@ export function useNovelEditChapterRuntime({
     setRepairAfterContent("");
     setActiveRepairStream({
       chapterId: selectedChapterId,
+      sourceContent: selectedChapter?.content,
       chapterLabel: selectedChapter ? authorText("streamChapter", { order: selectedChapter.order, title: selectedChapter.title || authorText("untitledChapter") }) : authorText("thisChapter"),
     });
     void repairSSE.start(`/novels/${novelId}/chapters/${selectedChapterId}/repair`, {

@@ -14,7 +14,7 @@ import {
 } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
 import AiButton from "@/components/common/AiButton";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -184,7 +184,7 @@ export default function NovelCreateTitleQuickFill({
               <div className="space-y-4">
                 <div className="text-xs leading-6 text-muted-foreground">{uiI18n.t("usesTheDescriptionGenreStylePacingAndPointOf", {ns: "novelTitleWorkshop"})}</div>
                 <div>
-                  <LLMSelector />
+                  <ActiveRouteModelPill taskType="planner" compact />
                 </div>
 
                 <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">

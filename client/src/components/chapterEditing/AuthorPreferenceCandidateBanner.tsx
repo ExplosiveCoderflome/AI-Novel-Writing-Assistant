@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n";
 import type { ConfirmPreferenceScopeSelection } from "@/lib/authorPreferences/editObservationQueue";
 
-const SELECTABLE_SCOPES = ["once", "scene", "character", "book"] as const;
+const SELECTABLE_SCOPES = ["once", "scene", "character", "book", "author_long_term"] as const;
 const FIELD_CLASS = "h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground";
 
 export interface PreferenceScopeTargets {
@@ -218,7 +218,9 @@ export function AuthorPreferenceCandidateBanner({
                   title: rule.title,
                   target: targets?.characters.find((item) => item.id === rule.characterId)?.name ?? "",
                 })
-                : t("preferenceProposal.enabledSummary", { title: rule.title })}
+                : rule.scope === "author_long_term"
+                  ? t("preferenceProposal.enabledPersonalSummary", { title: rule.title })
+                  : t("preferenceProposal.enabledSummary", { title: rule.title })}
           </p>
           <div className="flex shrink-0 items-center gap-1">
             {onRevoke ? (

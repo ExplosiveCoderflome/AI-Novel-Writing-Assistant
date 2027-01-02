@@ -54,6 +54,7 @@ load('server/src/routes/creativeHub.ts', {
 const streamValidator = routeRegistrations.find(x => x.route.endsWith('/runs/stream')).handlers[0];
 let storedSelection;
 const selection = load('server/src/services/settings/LLMSelectionSettingsService.ts', {
+  '../../db/prismaErrors': { isPrismaMissingTableError: () => false },
   '../../platform/deployment/demo/config': { isDemoSandbox: () => false, demoModel: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
   '../../db/prisma': { prisma: { appSetting: { upsert: async input => { storedSelection = input.create.value; }, findUnique: async () => ({ value: storedSelection }) } } },
 });

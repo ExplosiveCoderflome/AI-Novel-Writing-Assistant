@@ -260,6 +260,7 @@ const tests = [
   "tests/llmQueueBudget.test.js",
   "tests/compatProbeQueueTimeout.test.js",
   "tests/payoffLedgerShared.test.js",
+  "tests/payoffLedgerReadScope.test.js",
   "tests/prismaMigrationCompleteness.test.js",
   "tests/modelOutputLimit.test.js",
   "tests/authorPersonalizationD3Sqlite.test.js",

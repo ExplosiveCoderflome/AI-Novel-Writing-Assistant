@@ -18,12 +18,15 @@ import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
 import { AgentConversationStore, agentReplyLive } from "../../../modules/agentConversation";
 import { artifactContentHash } from "../../../modules/director";
+import { resolveDefaultLlmRequestTimeoutMs } from "../../../llm/invokeTimeout";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { runBookOpeningObservedTurn } from "./turnTelemetry";
 import {
   bookOpeningTrialScenePrompt,
   type BookOpeningTrialSceneRawOutput,
 } from "../../../prompting/prompts/novel/director/bookOpeningTrialScene.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
+import { resolvePreBookAssistantAuthorMemoryText } from "../../../services/novel/personalization";
 import {
   clampOpeningText,
   formatBookOpeningTurnFailure,
@@ -286,7 +289,7 @@ export async function startOpeningTrialScene(params: {
     throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 聊一轮后再试写场景。", 400, { uiMessage: { key: "serviceErrors:theProposalNeedsATitleOrAOneSentencePremiseDiscuss" } });
   }
 
-  const selection = await getLLMSelectionSettings();
+  const selection = await getLLMSelectionSettings(db, { taskType: "writer" });
   const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
   const model = input.model ?? selection?.model;
   if (!provider || !model) {
@@ -338,55 +341,69 @@ export async function startOpeningTrialScene(params: {
       requestText: serializeTrialRequestMeta(meta),
       contextVersion,
     },
-    async () => {
+    async (signal) => {
       await agentReplyLive.during(input.requestId, progressLabel, true, (itemKey) =>
-        runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
-          const streamed = await streamStructuredPrompt({
-            asset: bookOpeningTrialScenePrompt,
-            promptInput: {
-              briefText,
-              scenePrompt: meta.scenePrompt || undefined,
-              pov: meta.pov,
-              pacing: meta.pacing,
-              toneNote: meta.toneNote || undefined,
-              targetWords: meta.targetWords,
-              previousTrialSummaries: previousTrialSummaries.length > 0 ? previousTrialSummaries : undefined,
-            },
-            options: {
+        runBookOpeningObservedTurn(
+          { sessionId, turnId: input.requestId, kind: "trial", signal, provider, model },
+          () => runWithLlmUsageTracking({ stage: "book_opening_trial_scene" }, async () => {
+            const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
+              db,
               writingLanguage,
-              provider,
-              model,
-              reasoningEnabled: input.reasoningEnabled ?? false,
-              temperature: 0.72,
-              stage: "book_opening_trial_scene",
-              itemKey,
-              scope: "book_opening_trial_scene",
-              entrypoint: "director_next",
-            },
-          });
-          for await (const _ of streamed.stream) {
-            // Drain stream so llmLiveBroker emits live prose deltas.
-          }
-          const result = await streamed.complete;
-          const payload = buildTrialScenePayload({
-            meta,
-            rawOutput: result.output,
-            adopted: false,
-            adoptedAt: null,
-          });
+              genreName: brief.genreName || null,
+              allowedKinds: ["taste", "craft"],
+              includeGenreTaggedWhenGenreUnknown: false,
+            });
+            const streamed = await streamStructuredPrompt({
+              asset: bookOpeningTrialScenePrompt,
+              promptInput: {
+                briefText,
+                authorMemoryText: authorMemoryText || undefined,
+                scenePrompt: meta.scenePrompt || undefined,
+                pov: meta.pov,
+                pacing: meta.pacing,
+                toneNote: meta.toneNote || undefined,
+                targetWords: meta.targetWords,
+                previousTrialSummaries: previousTrialSummaries.length > 0 ? previousTrialSummaries : undefined,
+              },
+              options: {
+                writingLanguage,
+                provider,
+                model,
+                reasoningEnabled: input.reasoningEnabled ?? false,
+                temperature: 0.72,
+                timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
+                signal,
+                stage: "book_opening_trial_scene",
+                taskId: sessionId,
+                itemKey,
+                scope: "book_opening_trial_scene",
+                entrypoint: "director_next",
+              },
+            });
+            for await (const _ of streamed.stream) {
+              // Drain stream so llmLiveBroker emits live prose deltas.
+            }
+            const result = await streamed.complete;
+            const payload = buildTrialScenePayload({
+              meta,
+              rawOutput: result.output,
+              adopted: false,
+              adoptedAt: null,
+            });
 
-          await db.$transaction(async (tx) => {
-            await AgentConversationStore.complete(
-              tx,
-              scopeKey,
-              input.requestId,
-              input.requestId,
-              payload.prose,
-              JSON.stringify(payload),
-            );
-            await pruneExcessCompletedTrialsInTx(tx, scopeKey);
-          });
-        }),
+            await db.$transaction(async (tx) => {
+              await AgentConversationStore.complete(
+                tx,
+                scopeKey,
+                input.requestId,
+                input.requestId,
+                payload.prose,
+                JSON.stringify(payload),
+              );
+              await pruneExcessCompletedTrialsInTx(tx, scopeKey);
+            });
+          }),
+        ),
       );
     },
     (error) => {

@@ -31,6 +31,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
     onRemoveChapter,
     removingChapterId,
     chapterOperationMessage,
+    chapterStreamError,
     strategy,
     onStrategyChange,
     onApplyStrategy,
@@ -89,6 +90,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
     chapterQualityReport,
     chapterRuntimePackage,
     repairStreamContent,
+    repairStreamError,
     isRepairStreaming,
     repairStreamingChapterId,
     repairStreamingChapterLabel,
@@ -200,6 +202,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
               }}
               chapterPlan={chapterPlan}
               streamContent={streamContent}
+              streamError={chapterStreamError || repairStreamError}
               isStreaming={isStreaming}
               streamingChapterId={streamingChapterId}
               streamingChapterLabel={streamingChapterLabel}
@@ -271,6 +274,7 @@ export default function ChapterManagementTab(props: ChapterTabViewProps) {
                   reviewResult={reviewResult}
                   openAuditIssues={openAuditIssues}
                   repairStreamContent={repairStreamContent}
+                  repairStreamError={repairStreamError}
                   isRepairStreaming={isRepairStreaming}
                   repairStreamingChapterId={repairStreamingChapterId}
                   repairStreamingChapterLabel={repairStreamingChapterLabel}

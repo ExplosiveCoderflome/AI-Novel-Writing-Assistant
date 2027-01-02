@@ -1,4 +1,5 @@
 export default {
+  "agentReplyInterruptedOnRestart": "The server restarted and interrupted this reply. Resend your message or try again.",
   "modelConfigVersionConflict": "The provider settings changed. Refresh and try again.",
   "modelEndpointHtml": "The server returned HTML instead of JSON. Check whether the API URL needs /v1.",
   "modelEndpointAuth": "Authentication failed (HTTP {{status}}). Check your API key and permissions.",
@@ -976,6 +977,10 @@ export default {
   "authorPreferenceExceptionTargetRequired": "An exception needs at least one character, scene, or chapter.",
   "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
   "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
+  "personalAuthorPreferenceNotFound": "This personal preference was not found. It may have been deleted.",
+  "authorMemoryChanged": "Your writing memory changed elsewhere. Refresh and try again.",
+  "authorMemoryUnreadable": "Your saved writing memory could not be read. The original data is unchanged. Check your backup before trying again.",
+  "personalAuthorPreferenceLimitReached": "You can save up to {{max}} personal long-term preferences. Remove unused entries before adding more.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",
   "storyBranchNovelMismatch": "The branching session does not belong to this book. Cross-book preview or merge was refused.",

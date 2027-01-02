@@ -2,31 +2,37 @@
 
 ## 背景
 
-顶部模型选择会影响 Creative Hub、自动导演、章节生产、写法引擎、世界观与角色生成等多条 AI 调用入口。过去如果当前选择只存在浏览器本地存储，项目重启、桌面 userData 变化、浏览器 origin 变化或本地缓存被清理后，界面会回到前端内置默认值。内置默认值又可能落到某个厂商的旧模型名，导致新手用户在不理解模型配置细节时直接遇到不可用模型。
+模型选择会影响 Creative Hub、自动导演、章节生产、写法引擎、世界观与角色生成等多条 AI 调用入口。早期工作台同时存在「顶部全局模型下拉（`AppSetting.llm.currentSelection` + 请求头 `X-Writing-Model`）」和「系统设置中的任务级模型分配（`ModelRouteConfig`）」两套入口，容易让作者误以为改了其中一处就全局生效，实际上又被另一处覆盖。同时如果默认状态只存在浏览器本地存储，重启或清缓存后还会跌回内置旧模型名。
 
-模型厂商配置和当前模型选择必须分清事实源：厂商配置说明“这个厂商如何连接、默认模型是什么、是否可运行”；当前模型选择说明“顶部工作区现在要用哪一个厂商和模型”。
+模型厂商配置与模型分配必须分清单一事实源：厂商配置说明“这个厂商如何连接、鉴权、协议与可用模型目录是什么”；任务级模型分配（`ModelRouteConfig`）统一决定全站各创作任务实际调用哪个厂商和模型。
 
 ## 决策
 
-当前顶部模型选择以服务端 `AppSetting` 为主要事实源。前端状态只作为本次页面运行时的投影，不再用浏览器 localStorage 决定长期默认模型。
+**系统设置中的任务级模型分配（`ModelRouteConfig`）是全站模型路由的唯一真相源。**
 
-当没有已保存的当前选择，或已保存的厂商不可运行时，系统从已配置、启用且有模型列表的厂商中解析一个可运行选择。解析顺序优先尊重用户保存的厂商和模型；只有保存值缺失或失效时，才使用可运行厂商列表的首个候选。
+- 顶部栏取消独立的全局模型下拉（`LLMSelector`），改为实时模型状态胶囊入口（`NavbarModelSettingsTrigger`），点击或按 `Ctrl+,` / `⌘,` 即可在不离开当前创作页的情况下打开统一系统设置弹窗（`SystemSettingsDialog`）。
+- 常规前端 POST 请求不再由 `writingModelHeaders` 自动读取 `useLLMStore` 并注入 `X-Writing-Model`；仅当界面提供了明确的单次临时覆盖选择器（当前仅限提示词运行栏 `PromptRunBar`、任务抽屉重试覆盖 `TaskDrawer` 与拆书创建弹窗 `BookAnalysisCreateDialog`）且用户显式指定覆盖模型时，才发送 `X-Writing-Model`。
+- 服务端 `WritingModelScope.writingTargetOrDefault` 在既无 `X-Writing-Model` 又无显式 `provider`/`model` 入参时返回 `{ provider: undefined, model: undefined }`，不再默认补写 `"deepseek"`，确保全部 Prompt 驱动的业务服务直接交由 `ModelRouteConfig` 按任务类型解析。
+- 常规创作页统一展示只读的 `<ActiveRouteModelPill />` 状态条，清晰显示当前任务生效模型并支持一键直达设置弹窗中对应的任务分组，避免多处可编辑下拉互相打架。
+- `AppSetting.llm.currentSelection` 与前端 `useLLMStore` 降级为由已保存主路由（优先 `writer`，其次 `planner`）单向同步的兼容投影：每次保存/批量更新/套用模型分配预设时由 `syncPrimaryLLMSelectionFromRoutes()` 同步回写；前端 `LLMSelectionBootstrap` 优先从生效路由水合 `useLLMStore`，仅在尚无路由配置时回退读取 `llm.currentSelection`。
 
-内置厂商的静态模型清单只能作为设置页的候选提示或已有配置的兜底，不应在未保存模型时直接成为顶部当前模型。未保存模型时应优先使用服务端能获取到的模型目录；获取不到目录时，让厂商保持不可运行状态，引导用户在设置页明确选择或填写模型。
+当没有已保存的模型配置或已保存厂商不可运行时，系统仍从已配置、启用且有模型列表的厂商中解析可运行候选。内置厂商的静态模型清单仅作为设置页候选提示或已有配置的兜底，未保存模型时不应直接视为可运行。
 
 ## 当前规则
 
-- 顶部当前模型选择保存到 `AppSetting` 的 `llm.currentSelection`，内容包含 provider、model、temperature 和可选 maxTokens。
-- 前端 `useLLMStore` 保存的是运行时投影；页面启动后由设置接口和当前选择接口共同水合。
-- `LLMSelector` 只展示已配置、启用、且存在可用模型的厂商。
-- 用户在顶部切换厂商或模型后，前端应同步保存到服务端当前选择。
-- `LLMSelector` 切换厂商时必须用请求令牌忽略过期的模型目录刷新结果，避免异步回写把刚选中的厂商弹回旧值；`LLMSelectionBootstrap` 不得在水合后延迟保存把本地选择覆盖成服务端旧值。首次引导新增自定义厂商时，前后端当前选择必须立即一致；顶部切换不得重置任务抽屉里作者已选的重试模型。
+- **系统设置弹窗化与五大聚合分组**：系统设置统一收口为站内模态弹窗（`SystemSettingsDialog`，支持顶部关键词搜索、`Ctrl+,` / `⌘,` 开关与侧栏/顶栏就地唤起），按日常使用频率整理为 5 个标签页：
+  1. `routing`（模型分配）：底层继续使用既有 11 个 `ModelRouteTaskType`，无需数据库迁移；前台按复杂度渐进提供三种模式——「统一单模型」、「快慢双模型（主力 + 轻量）」与「按任务分配（5 项直白功能分组：策划与规划、正文写作、审校与修文、摘要与整理、日常对话）」，并把完整的 11 条细粒度任务路由与批量切换工具收纳在可折叠的高级明细区内。
+  2. `providers`（服务商与密钥）：采用「紧凑一览清单 ⇄ 单厂商宽屏就地工作区（零弹窗套弹窗）」交互，自动与当前模型路由联动置顶「当前路由在用」服务商，支持筛选与受控并发（并发上限 3）的一键全部测活；单厂商详情按「连接与模型 / 模型目录 / 能力与限流」三标签组织，`ModelCompatibilitySection`（`/settings/model-compat/:provider`）仅在进入「能力与限流」时按需挂载，避免打开设置即并发拉取全部厂商的兼容信息；余额 JSON 鉴权错误解析为可读提示并同步影响健康状态灯，原始返回折叠保留。低频代理、世界观超时与近期调用记录折叠收纳。
+  3. `director`（导演与创作）：收口导演策略、知识检索与写法引擎运行设置。
+  4. `appearance`（外观与语言）：主题、界面语言与排版偏好。
+  5. `maintenance`（系统维护）：诊断、导出与安全维护。
+- **路由兼容桥接**：`/settings` 与 `/settings/*` 保留为无死链兼容路由，由 `SettingsRouteBridge` 在保留原页或回到首页的同时自动打开弹窗并定位到对应标签页；共享状态 Context 抽离到无重型 UI 依赖的 `settingsModalState.ts`。
+- **兼容投影与显式覆盖隔离**：`AppSetting.llm.currentSelection`（含 provider、model、temperature、maxTokens）由路由写入接口（`PUT /llm/model-routes`、`PUT /llm/model-routes/batch`、`POST /llm/model-routes/presets/:id/apply`）自动同步；`getLLMSelectionSettings({ taskType })` 在传入 `taskType`（如 `planner`、`writer`、`chat`）时优先解析任务路由再回退全局选择。显式单次覆盖（如 `TaskDrawer` 重试模型）仍独立于全局状态，不得被路由刷新覆盖。
+- `LLMSelector` 仅保留给受控的单次覆盖选择器，只展示已配置、启用、且存在可用模型的厂商，并继续用请求令牌忽略过期模型目录刷新结果。
 - 没有保存模型的内置厂商不应因为 `PROVIDERS.*.defaultModel` 存在就被视为可运行；需要保存模型、环境模型或可拉取的模型目录。
-- 模型路由、结构化兜底和各任务的显式模型覆盖仍属于独立配置；它们不等同于顶部当前模型。
-- 设置入口保持职责分离：“模型与厂商”管理连接、鉴权和模型目录，并单独提供世界观生成的单次等待。这项等待不进入厂商连接表单，也不进入顶部模型弹窗。“模型路由管理”独立管理任务路由与结构化备用模型。两页可共享同一厂商数据，但不应重新合并成长页面。
+- 模型路由与结构化备用模型、路由备用链继续分别维护配置所有权；「模型分配」与「模型厂商」共享厂商数据但保持标签页职责分离。
 - 世界观生成的单次等待只替换按主题生成世界观和世界观骨架这两处原来写死的 120 秒。未配置时仍是 120 秒，可设置 2 到 10 分钟，保存后下一次生成才读取。写法提取、知识库、图片、配音、视频、导演租约，以及没有单独传入等待时间的正文生成，都不读这项设置。页面上这两次生成的等待要比服务端上限多 15 秒，避免页面先断开、服务端还在生成。
-- 顶部“模型设置”属于日常厂商管理入口，打开独立大弹窗，直接复用设置页的厂商配置组件与保存逻辑；配置内容按需加载。弹窗内只适配容器间距和边框，不维护第二套表单或保存接口。
-- 首次创作环境准备继续使用快速配置向导。厂商管理弹窗打开期间，自动提示和创作页面的就绪检查不得叠加向导；关闭管理界面后，未就绪环境仍按原有规则提示。
+- 首次创作环境准备继续使用快速配置向导；未配置任何厂商时打开系统设置会自动定位到「模型厂商」页。系统设置弹窗打开期间，自动提示和创作页面的就绪检查不得叠加向导；关闭弹窗后，未就绪环境仍按原有规则提示。
 - 添加、修改或移除厂商后，除厂商配置、余额和模型候选外，还应刷新快速配置状态与首次小说引导投影，避免其他入口继续显示保存前的创作可用性。
 - 自定义厂商的鉴权方式属于厂商连接合同，模型目录、连接测试和正式生成必须读取同一设置。当前只支持常见的 `Authorization: Bearer`、`x-api-key` 和无需鉴权三种模式；不得让模型目录能连接而正式生成仍固定发送 Bearer。
 - 用户填写的 API 地址可以是版本根地址，也可以直接是 `/models` 地址。模型目录请求只在路径尚未以 `/models` 结尾时追加该段，避免 Gemini 或网关地址变成重复路径。
@@ -116,18 +122,24 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 
 ## 相关模块
 
+- `server/src/platform/llm/execution/WritingModelScope.ts`
 - `server/src/services/settings/LLMSelectionSettingsService.ts`
 - `server/src/services/settings/ProviderProtocolSettingsService.ts`
 - `server/src/services/settings/modelProxy/`
 - `server/src/services/settings/worldGeneration/timeoutSettings.ts`
+- `server/src/routes/llm.ts`
 - `server/src/routes/settings/llmSelectionRoutes.ts`
 - `server/src/routes/settings.ts`
 - `server/src/llm/modelCatalog.ts`
 - `server/src/llm/capabilities.ts`
+- `client/src/lib/writingModelHeaders.ts`
 - `client/src/components/layout/LLMSelectionBootstrap.tsx`
 - `client/src/components/common/LLMSelector.tsx`
 - `client/src/store/llmStore.ts`
-- `client/src/pages/settings/SettingsPage.tsx`
+- `client/src/pages/settings/settingsModalState.ts`
+- `client/src/pages/settings/SettingsModalContext.tsx`
+- `client/src/pages/settings/SystemSettingsDialog.tsx`
+- `client/src/pages/settings/ModelRoutesPage.tsx`
 - `client/src/pages/settings/models/`
 - `client/src/components/onboarding/CreationSetupContext.tsx`
 
@@ -143,3 +155,7 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 - 删除与停用共用 `assertProviderUnused`。已保存的备用目标即使暂停也必须先切换，避免重新启用时悬空。未保存且未启用的内置默认值不是引用。删除时一并清理该 ID 的独立向量连接、停用的检索选择、兼容性和探测状态。
 - 保存连接由 `classifyProviderChange` 决定是否刷新；局部更新保留启用状态。远端失败通过 `warnings` 返回，主消息描述本地写入结果。
 - 探测和失败学习只更新观测层。`PUT /api/settings/model-compat/:provider` 的 `override: null` 清除当前模型对应主机和无主机的手动覆盖，保留其他主机的专属配置，重新读取探测结果或内置值。
+
+## 手动章节任务
+
+章节规划、重规划和审核未由作者单次指定模型时，客户端请求体不得传入顶部显示的正文模型。服务端按任务类型解析目标。配置刷新时即使模型名称不变，也需同步温度与输出上限。

@@ -69,14 +69,14 @@ export const toolsExamples: Record<string, unknown> = {
     overviewContextText: "〈全书定位与背景概要〉",
   },
   "bookAnalysis.character.identify@v1": { characterSystemContext: "〈人物背景〉", notesText: "〈笔记内容〉", existingCharacters: ["〈已有角色〉"], limit: 5 },
-  "bookAnalysis.character.profile@v1": {
+  "bookAnalysis.character.profile@v2": {
     generationDepth: "standard",
     selectedDimensions: ["motivation"],
     character: { name: "〈名称〉", role: "〈身份〉" },
     characterSystemContext: "〈人物背景〉",
     notesText: "〈笔记内容〉",
   },
-  "bookAnalysis.character.generate@v1": {
+  "bookAnalysis.character.generate@v2": {
     generationDepth: "standard",
     selectedDimensions: ["motivation"],
     characterNames: ["〈人物名单〉"],

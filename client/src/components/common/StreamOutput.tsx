@@ -10,9 +10,10 @@ interface StreamOutputProps {
   onAbort?: () => void;
   title?: string;
   emptyText?: string;
+  error?: string | null;
 }
 
-export default function StreamOutput({ isStreaming, content, onAbort, title = "AI 输出", emptyText = "等待流式输出..." }: StreamOutputProps) {
+export default function StreamOutput({ isStreaming, content, onAbort, title = "AI 输出", emptyText = "等待流式输出...", error }: StreamOutputProps) {
   useUiTranslation("commonControls");
   const wordCount = content.trim().length;
 
@@ -37,7 +38,13 @@ export default function StreamOutput({ isStreaming, content, onAbort, title = "A
         </div>
       </div>
 
-      <MarkdownViewer content={content || emptyText} />
+      {error ? (
+        <div role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-6 text-destructive">
+          {error}
+        </div>
+      ) : null}
+
+      {content || !error ? <MarkdownViewer content={content || emptyText} /> : null}
     </motion.div>
   );
 }

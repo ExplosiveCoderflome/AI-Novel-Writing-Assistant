@@ -282,7 +282,13 @@ test("ModelRoutesPage supports saving presets, one-click switching to a new prov
     assert.equal(savePresetCall.body.name, "DeepSeek 原配置");
     assert.equal(savePresetCall.body.routes.length, 2);
 
-    // 2. Quick switch all tasks to OpenAI (gpt-5 primary + gpt-5-mini lightweight) & save directly, preserving temperatures
+    // 2. Open "按任务分配（5 项）" -> expand collapsible 11-route advanced tools to run quick switch
+    await click(btn(h.t("modelManagement.routeSetupMode.tasksTab")));
+    const advancedDetails = document.querySelector('[data-testid="advanced-all-routes-details"]');
+    assert.ok(advancedDetails, "expected advanced routes details container");
+    await h.flush(() => { advancedDetails.open = true; });
+
+    // Quick switch all tasks to OpenAI (gpt-5 primary + gpt-5-mini lightweight) & save directly, preserving temperatures
     const quickCard = [...document.querySelectorAll("h3")].find((el) => el.textContent.includes(h.t("applyAModelToMultipleTasks"))).closest(".bg-card");
     const selects = quickCard.querySelectorAll("select");
     await select(selects[0], "openai");
@@ -317,7 +323,9 @@ test("ModelRoutesPage supports saving presets, one-click switching to a new prov
     assert.equal(clearedBatchCall.body.routes.find((r) => r.taskType === "summary").temperature, 0.7);
 
     // 3. One-click restore saved DeepSeek preset
-    await click(btn(h.t("routePresets.applyButton")));
+    const presetsSection = document.querySelector(`section[aria-label="${h.t("routePresets.title")}"]`);
+    assert.ok(presetsSection, "expected route presets section");
+    await click(btn(h.t("routePresets.applyButton"), presetsSection));
     const applyCall = h.calls.find((c) => c.url === "/llm/model-routes/presets/preset-1/apply" && c.method === "post");
     assert.ok(applyCall, "apply preset must POST /llm/model-routes/presets/:id/apply");
 

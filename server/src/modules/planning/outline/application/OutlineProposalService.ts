@@ -14,6 +14,7 @@ import {
   type OutlineEditOperation,
 } from "../domain/outlineEditOperations";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { AppError } from "../../../../middleware/errorHandler";
 
 export function mapOutlineGenerateFailure(error: unknown, kind: "edit" | "initial_generation"): unknown {
@@ -72,11 +73,16 @@ export class OutlineProposalService {
     if (!current || !current.revision) throw new AppError("大纲项目不存在", 404, { uiMessage: { key: "serviceErrors:outlineProjectNotFound" } });
     const document = validateOutlineDocument(JSON.parse(current.revision.documentJson));
     const baseVersion = current.project.currentVersion;
+    const stage = request.kind === "initial_generation" ? "outline_initial_generation" : "outline_edit_proposal";
+    const attribution = { stage, entrypoint: "outline_proposal", taskId: projectId };
     let result: Awaited<ReturnType<typeof runOutlineProposalStructuredCall>>;
     try {
-      result = request.kind === "initial_generation"
-        ? await runOutlineProposalStructuredCall({ asset: outlineInitialGeneratePrompt, promptInput: { idea: request.requestText, rough: true } })
-        : await runOutlineProposalStructuredCall({ asset: outlineEditProposalPrompt, promptInput: { request: request.requestText, baseVersion, document, scope: request.scope ?? "story" } });
+      result = await runWithLlmUsageTracking<Awaited<ReturnType<typeof runOutlineProposalStructuredCall>>>(
+        { outlineProjectId: projectId, stage },
+        async () => (request.kind === "initial_generation"
+          ? runOutlineProposalStructuredCall({ asset: outlineInitialGeneratePrompt, promptInput: { idea: request.requestText, rough: true }, options: attribution })
+          : runOutlineProposalStructuredCall({ asset: outlineEditProposalPrompt, promptInput: { request: request.requestText, baseVersion, document, scope: request.scope ?? "story" }, options: attribution })),
+      );
     } catch (error) {
       throw mapOutlineGenerateFailure(error, request.kind);
     }

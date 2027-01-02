@@ -19,6 +19,7 @@ import {
   ScanSearch,
   Settings2,
   ShieldCheck,
+  Sparkles,
   SquarePen,
   Tags,
   UsersRound,
@@ -34,6 +35,7 @@ import { getTaskOverview } from "@/api/tasks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { VisualAssetLibraryDialog } from "@/components/visualAssets";
+import { useSettingsModal } from "@/pages/settings/settingsModalState";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n";
 import type { ParseKeys } from "i18next";
@@ -43,7 +45,7 @@ interface NavItem {
   to: string;
   label: ParseKeys<"navigation">;
   icon: LucideIcon;
-  action?: "visual_asset_library";
+  action?: "visual_asset_library" | "open_settings";
   disabled?: boolean;
 }
 
@@ -70,6 +72,7 @@ const navGroups: NavGroup[] = [
   {
     title: "assets",
     items: [
+      { to: "/author-memory", label: "authorMemory", icon: Sparkles },
       { to: "/genres", label: "genres", icon: Tags },
       { to: "/story-modes", label: "storyModes", icon: Workflow },
       { to: "/titles", label: "titles", icon: SquarePen },
@@ -87,7 +90,7 @@ const navGroups: NavGroup[] = [
       { to: "/tasks", label: "tasks", icon: ListTodo },
       { to: "/auto-director/follow-ups", label: "followUps", icon: Workflow },
       { to: "/prompt-workbench", label: "prompts", icon: Braces },
-      { to: "/settings", label: "settings", icon: Settings2 },
+      { to: "/settings", label: "settings", icon: Settings2, action: "open_settings" },
     ],
   },
 ];
@@ -104,6 +107,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
   onOpenVisualAssets: () => void;
 }) {
   const { t } = useTranslation(["navigation", "common"]);
+  const { open: settingsOpen, openSettings } = useSettingsModal();
   const [badgeQueriesEnabled, setBadgeQueriesEnabled] = useState(false);
   const demoSession = useDemoSession();
 
@@ -224,6 +228,30 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
               if (demoSession && (item.to === "/" || !isDemoRouteAvailable(item.to) || item.action === "visual_asset_library")) return null;
               const Icon = item.icon;
               const isNovelEntry = item.to === "/novels";
+
+              if (item.action === "open_settings") {
+                return (
+                  <button
+                    key={item.to}
+                    type="button"
+                    title={collapsed ? t(item.label) : undefined}
+                    className={cn(
+                      "relative flex w-full items-center rounded-md text-sm transition-colors",
+                      settingsOpen
+                        ? "bg-accent/90 font-semibold text-accent-foreground"
+                        : "text-foreground/85 hover:bg-accent/70 hover:text-accent-foreground",
+                      collapsed ? "justify-center px-2 py-2.5" : "py-2 pl-4 pr-2",
+                    )}
+                    onClick={() => {
+                      onNavigate?.();
+                      openSettings();
+                    }}
+                  >
+                    <Icon className={cn("h-[18px] w-[18px] shrink-0", collapsed ? "mx-auto" : "mr-3", settingsOpen ? "text-foreground" : "text-muted-foreground")} />
+                    {!collapsed ? <span className="truncate">{t(item.label)}</span> : null}
+                  </button>
+                );
+              }
 
               if (item.action === "visual_asset_library") {
                 return (

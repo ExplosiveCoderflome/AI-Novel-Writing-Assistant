@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import {
   createWorld,
   generateWorldSkeleton,
@@ -294,9 +294,9 @@ export default function WorldGenerator() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
           <CardTitle>{uiI18n.t("createWorldSample", {ns: "worlds"})}</CardTitle>
-          <LLMSelector />
+          <ActiveRouteModelPill taskType="planner" compact />
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-2 md:grid-cols-4">

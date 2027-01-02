@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import LLMSelector from "@/components/common/LLMSelector";
+import { ActiveRouteModelPill } from "@/pages/settings/models";
 import StreamOutput from "@/components/common/StreamOutput";
 import CollapsibleSummary from "../CollapsibleSummary";
 import WorldInjectionHint from "../WorldInjectionHint";
@@ -47,10 +47,12 @@ interface PipelineTabProps {
   onAbortBible: () => void;
   isBibleStreaming: boolean;
   bibleStreamContent: string;
+  bibleStreamError?: string | null;
   onGenerateBeats: () => void;
   onAbortBeats: () => void;
   isBeatsStreaming: boolean;
   beatsStreamContent: string;
+  beatsStreamError?: string | null;
   onRunPipeline: (patch?: Partial<PipelineTabProps["pipelineForm"]>) => void;
   isRunningPipeline: boolean;
   pipelineMessage: string;
@@ -71,6 +73,7 @@ interface PipelineTabProps {
   repairBeforeContent: string;
   repairAfterContent: string;
   repairStreamContent: string;
+  repairStreamError?: string | null;
   isRepairStreaming: boolean;
   onAbortRepair: () => void;
   qualitySummary?: QualityScore;
@@ -121,10 +124,12 @@ export default function PipelineTab(props: PipelineTabProps) {
     onAbortBible,
     isBibleStreaming,
     bibleStreamContent,
+    bibleStreamError,
     onGenerateBeats,
     onAbortBeats,
     isBeatsStreaming,
     beatsStreamContent,
+    beatsStreamError,
     onRunPipeline,
     isRunningPipeline,
     pipelineMessage,
@@ -142,6 +147,7 @@ export default function PipelineTab(props: PipelineTabProps) {
     repairBeforeContent,
     repairAfterContent,
     repairStreamContent,
+    repairStreamError,
     isRepairStreaming,
     onAbortRepair,
     qualitySummary,
@@ -245,7 +251,7 @@ export default function PipelineTab(props: PipelineTabProps) {
               </div>
             </div>
           ) : null}
-          <StreamOutput content={repairStreamContent} isStreaming={isRepairStreaming} onAbort={onAbortRepair} />
+          <StreamOutput content={repairStreamContent} isStreaming={isRepairStreaming} onAbort={onAbortRepair} error={repairStreamError} />
           {(repairBeforeContent || repairAfterContent) ? (
             <div className="grid gap-3 md:grid-cols-2">
               <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-xl bg-background/70 p-3 text-xs">{repairBeforeContent || uiI18n.t("presentation.none", {ns: "novelPipelineTab"})}</pre>
@@ -281,7 +287,7 @@ export default function PipelineTab(props: PipelineTabProps) {
               <CardTitle>{uiI18n.t("modelAndConfiguration", {ns: "novelPipelineTab"})}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <LLMSelector />
+              <ActiveRouteModelPill taskType="writer" />
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="space-y-1">
                   <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("startChapter", {ns: "novelPipelineTab"})}</div>
@@ -462,8 +468,8 @@ export default function PipelineTab(props: PipelineTabProps) {
                   )}
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
-                  <StreamOutput content={bibleStreamContent} isStreaming={isBibleStreaming} onAbort={onAbortBible} />
-                  <StreamOutput content={beatsStreamContent} isStreaming={isBeatsStreaming} onAbort={onAbortBeats} />
+                  <StreamOutput content={bibleStreamContent} isStreaming={isBibleStreaming} onAbort={onAbortBible} error={bibleStreamError} />
+                  <StreamOutput content={beatsStreamContent} isStreaming={isBeatsStreaming} onAbort={onAbortBeats} error={beatsStreamError} />
                 </div>
               </CardContent>
             </Card>

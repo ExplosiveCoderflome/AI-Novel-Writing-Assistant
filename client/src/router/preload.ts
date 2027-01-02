@@ -45,6 +45,6 @@ export function preloadRouteForPath(pathname: string): void {
     return;
   }
   if (normalized.startsWith("/settings")) {
-    preloadOnce("settings", () => import("@/pages/settings/views/SettingsOverviewPage"));
+    preloadOnce("settings", () => import("@/pages/settings/views/ModelRoutesSettingsPage"));
   }
 }

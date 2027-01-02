@@ -1,4 +1,5 @@
 export default {
+  "agentReplyInterruptedOnRestart": "服务已重启，本轮生成已中断，请重新发送或重试。",
   "modelConfigVersionConflict": "模型配置已被其他操作更新，请刷新后重试。",
   "modelEndpointHtml": "目标地址返回了网页内容而非 JSON 数据，请检查 API 地址是否缺少 /v1 路径。",
   "modelEndpointAuth": "鉴权失败（HTTP {{status}}），请检查 API Key 和访问权限。",
@@ -976,6 +977,10 @@ export default {
   "authorPreferenceExceptionTargetRequired": "例外至少需要指定一个角色、场景或章节。",
   "authorPreferenceExceptionNotFound": "找不到这条例外，请刷新后重试。",
   "authorPreferenceNotFound": "找不到这条偏好，可能已经撤销。",
+  "personalAuthorPreferenceNotFound": "找不到这条个人长期偏好，可能已被删除。",
+  "authorMemoryChanged": "创作记忆已在别处修改，请刷新后重试。",
+  "authorMemoryUnreadable": "无法读取已有创作记忆，已保留原数据。请检查备份后再试。",
+  "personalAuthorPreferenceLimitReached": "个人长期偏好最多保存 {{max}} 条，请先整理或删除不再使用的偏好。",
   "storyBranchForkChapterEmpty": "第 {{chapterOrder}} 章尚无可用正文，无法以此作为剧情分支推演起点。",
   "storyBranchNotFound": "未找到指定的实验分支。",
   "storyBranchNovelMismatch": "分支推演会话与当前作品不匹配，拒绝跨书预览或合入。",
