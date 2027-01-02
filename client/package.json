@@ -11,7 +11,7 @@
     "prebuild:desktop": "pnpm run prepare:i18n",
     "pretest": "pnpm run prepare:i18n",
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build": "tsc -p tsconfig.json --noEmit --checkers 1 && vite build",
     "build:desktop": "tsc -p tsconfig.json --noEmit && node scripts/build-desktop.mjs",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.js tests/*.test.mjs src/**/*.test.mjs",
