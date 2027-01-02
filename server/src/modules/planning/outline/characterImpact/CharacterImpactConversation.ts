@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { ImpactConversationTurn, ImpactRequest, ImpactResultRef } from "@ai-novel/shared/types/outlineCharacterImpact";
-import { AgentConversationStore, agentReplyLive } from "../../../agentConversation";
+import { AgentConversationStore, agentReplyLive, registerActiveAgentTurn } from "../../../agentConversation";
 import { AppError } from "../../../../middleware/errorHandler";
 import { CharacterImpactService } from "./CharacterImpactService";
 
@@ -55,14 +55,19 @@ export class CharacterImpactConversation {
     const { turn, created } = await this.turns.start({ scopeKey, requestId: input.requestId, requestText: input.requestText,
       contextVersion: String(input.baseVersion), parentResultId: input.priorProposalId });
     if (!created) return { turnId: turn.id };
+    const activeTurn = registerActiveAgentTurn(turn.id);
     agentReplyLive.begin(turn.id);
-    void this.generate(projectId, scopeKey, input).catch(error => {
+    void this.generate(projectId, scopeKey, input, activeTurn.signal).catch(error => {
+      if (activeTurn.signal.aborted) return;
       console.error("[character-impact] failed to record conversation error", turn.id, error);
-    }).finally(() => agentReplyLive.end(turn.id));
+    }).finally(() => {
+      activeTurn.dispose();
+      agentReplyLive.end(turn.id);
+    });
     return { turnId: turn.id };
   }
 
-  private async generate(projectId: string, scopeKey: string, input: Input) {
+  private async generate(projectId: string, scopeKey: string, input: Input, signal?: AbortSignal) {
     try {
       const rows = (await this.turns.history(scopeKey)).filter(row => row.status === "completed");
       const results = new Map(rows.filter(row => row.resultId).map(row => [row.resultId!, row]));
@@ -91,8 +96,9 @@ export class CharacterImpactConversation {
           conversationHistory.unshift({author: original.requestText.slice(0, budget), assistant: null});
         }
       }
-      await this.impact.generate(projectId, input, { scopeKey, turnId: input.requestId, priorProposalId: input.priorProposalId, conversationHistory });
+      await this.impact.generate(projectId, input, { scopeKey, turnId: input.requestId, priorProposalId: input.priorProposalId, conversationHistory, signal });
     } catch (error) {
+      if (signal?.aborted) return;
       const message = error instanceof AppError ? error.message : "本轮生成失败。可以重新发送要求，继续讨论上一份提案。";
       await this.turns.stop(scopeKey, input.requestId, "failed", message);
     }

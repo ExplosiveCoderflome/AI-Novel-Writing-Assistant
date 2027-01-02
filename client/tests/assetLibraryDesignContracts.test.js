@@ -125,7 +125,8 @@ test("world library presents reusable story samples before handbook detail", () 
 
 test("world workspace keeps handbook reading primary and AI maintenance guided", () => {
   assert.match(worldWorkspace, /"backToWorldSampleLibrary"/);
-  assert.match(worldWorkspace, /"writingModel"/);
+  assert.match(worldWorkspace, /<ActiveRouteModelPill taskType="planner"/);
+  assert.doesNotMatch(worldWorkspace, /provider: llm\.provider|model: llm\.model/);
   assert.match(worldWorkspace, /TabsTrigger value="structure" className="rounded-full/);
   assert.match(worldHandbook, /"startWithTheWorldSImpressionAndCentralConflict"/);
   assert.match(worldOverview, /"readWorldAndGraphs"/);

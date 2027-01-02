@@ -79,6 +79,35 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   const formRef = useRef(form);
   formRef.current = form;
   const previewRequestToken = useRef(0);
+  const detailTestTokenRef = useRef(0);
+  const providerTestTokenRef = useRef<Record<string, number>>({});
+
+  const finishProviderTest = (provider: LLMProvider) => {
+    setTestingProviders((prev) => {
+      const next = new Set(prev);
+      next.delete(provider);
+      return next;
+    });
+  };
+
+  const clearProviderTestResult = (provider: LLMProvider) => {
+    finishProviderTest(provider);
+    if (provider === editingProvider) {
+      detailTestTokenRef.current += 1;
+      setDialogTestResult(null);
+    }
+    handleStopBatchTest();
+    providerTestTokenRef.current[provider] = (providerTestTokenRef.current[provider] ?? 0) + 1;
+    setProviderTestResults((prev) => {
+      if (!(provider in prev) || prev[provider] === null) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [provider]: null,
+      };
+    });
+  };
   const batchRunTokenRef = useRef(0);
 
   useEffect(() => () => {
@@ -144,6 +173,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
+    detailTestTokenRef.current += 1;
     setDialogTestResult(null);
     setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
@@ -216,10 +246,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       }),
     onSuccess: async (response, variables) => {
       resetDetailState();
-      setProviderTestResults((prev) => ({
-        ...prev,
-        [variables.provider]: null,
-      }));
+      clearProviderTestResult(variables.provider);
       setActionResult(feedbackFromResponse(response, modelMessage("saved")));
       setRefreshWarning(Boolean(response.warnings?.length));
       await invalidateProviderQueries();
@@ -236,6 +263,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       saveAPIKeySetting(payload.provider, { model: payload.model }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
+      clearProviderTestResult(variables.provider);
       setForm((prev) => ({ ...prev, model: variables.model }));
       setActionResult({
         key: "settingsPages:modelManagement.providerHub.defaultModelUpdated",
@@ -316,6 +344,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       return saveAPIKeySetting(provider.provider, { isActive: false });
     },
     onSuccess: async (response, provider) => {
+      clearProviderTestResult(provider.provider);
       resetDetailState();
       setActionResult(feedbackFromResponse(response, modelMessage(provider.kind === "builtin" ? "removed" : "deleted")));
       await invalidateProviderQueries();
@@ -350,10 +379,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       saveAPIKeySetting(payload.provider, { requestProtocol: payload.requestProtocol }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
-      setProviderTestResults((prev) => ({
-        ...prev,
-        [variables.provider]: null,
-      }));
+      clearProviderTestResult(variables.provider);
       const switchedMessageKey = variables.requestProtocol === "anthropic"
         ? "protocolSwitchedAnthropic"
         : variables.requestProtocol === "openai_responses"
@@ -383,6 +409,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
+      if (variables.reasoningEnabled !== undefined || variables.reasoningEffort !== undefined) {
+        clearProviderTestResult(variables.provider);
+      }
       setActionResult({ ...variables.message, params: { ...variables.message.params, provider: providerName } });
       await invalidateProviderQueries();
     },
@@ -422,6 +451,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: String(config.concurrencyLimit ?? 0),
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
+    detailTestTokenRef.current += 1;
     setDialogTestResult(null);
     setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
@@ -445,6 +475,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
+    detailTestTokenRef.current += 1;
     setDialogTestResult(null);
     setDialogSaveError("");
     setDialogTestAttempt((prev) => prev + 1);
@@ -482,6 +513,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       || next.authMode !== prev.authMode
       || next.key !== prev.key
     ) {
+      detailTestTokenRef.current += 1;
       setDialogTestResult(null);
     }
     setForm(next);
@@ -522,7 +554,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     });
   };
 
-  const runSingleProviderTest = async (provider: APIKeyStatus): Promise<boolean> => {
+  const runSingleProviderTest = async (provider: APIKeyStatus): Promise<boolean | undefined> => {
+    const requestToken = (providerTestTokenRef.current[provider.provider] ?? 0) + 1;
+    providerTestTokenRef.current[provider.provider] = requestToken;
     setTestingProviders((prev) => new Set(prev).add(provider.provider));
     setProviderTestResults((prev) => ({
       ...prev,
@@ -540,6 +574,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         requestProtocol: provider.requestProtocol,
         reasoningEffort: provider.reasoningEnabled ? provider.reasoningEffort : undefined,
       });
+      if (providerTestTokenRef.current[provider.provider] !== requestToken) return;
       const result: ProviderTestResult = { response };
       setProviderTestResults((prev) => ({
         ...prev,
@@ -547,17 +582,14 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       }));
       return !isProviderTestFailure(result);
     } catch (error) {
+      if (providerTestTokenRef.current[provider.provider] !== requestToken) return;
       setProviderTestResults((prev) => ({
         ...prev,
         [provider.provider]: { error },
       }));
       return false;
     } finally {
-      setTestingProviders((prev) => {
-        const next = new Set(prev);
-        next.delete(provider.provider);
-        return next;
-      });
+      if (providerTestTokenRef.current[provider.provider] === requestToken) finishProviderTest(provider.provider);
     }
   };
 
@@ -586,7 +618,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       BATCH_TEST_CONCURRENCY,
       async (provider) => {
         const ok = await runSingleProviderTest(provider);
-        if (batchRunTokenRef.current !== runToken) return;
+        if (batchRunTokenRef.current !== runToken || ok === undefined) return;
         completed += 1;
         if (ok) passed += 1;
         else failed += 1;
@@ -615,15 +647,17 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   const handleStopBatchTest = () => {
     batchRunTokenRef.current += 1;
-    setBatchTest((prev) => (prev ? { ...prev, running: false, stopped: true } : null));
+    setBatchTest((prev) => (prev?.running ? { ...prev, running: false, stopped: true } : prev));
   };
 
   const handleTestProviderDetail = () => {
+    detailTestTokenRef.current += 1;
     setDialogTestResult(null);
     setDialogTestAttempt((prev) => prev + 1);
     const supportsProtocolSelection = isCustomDialog
       || (editingProvider !== "anthropic" && editingProvider !== "ollama");
     const effectiveProtocol = supportsProtocolSelection ? form.requestProtocol : editingConfig?.requestProtocol;
+    const token = detailTestTokenRef.current;
     testMutation.mutate(
       {
         provider: editingProvider || "custom_preview",
@@ -639,10 +673,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       },
       {
         onSuccess: (response) => {
-          setDialogTestResult({ response });
+          if (token === detailTestTokenRef.current) setDialogTestResult({ response });
         },
         onError: (error) => {
-          setDialogTestResult({ error });
+          if (token === detailTestTokenRef.current) setDialogTestResult({ error });
         },
       },
     );
@@ -760,6 +794,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
             testAttempt={dialogTestAttempt}
             recommendedProtocol={getRecommendedTestProtocol(dialogTestResult)}
             onApplyRecommendedProtocol={(requestProtocol) => {
+              detailTestTokenRef.current += 1;
               setDialogTestResult(null);
               setDialogSaveError("");
               setForm((prev) => ({ ...prev, requestProtocol }));

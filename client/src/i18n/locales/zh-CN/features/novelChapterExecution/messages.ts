@@ -96,6 +96,7 @@ export default {
   "finalizing2": "收尾处理中",
   "writingLive": "实时写作中",
   "savedVersion": "已保存版本",
+  "receivedDraft": "已接收的草稿",
   "charactersShown": "当前展示 {{contentPanelWordCount}} 字",
   "theTextIsReadyToReadTheDraftAnd": "正文可读，系统正在保存草稿并回灌章节资产。",
   "watchTheChapterTakeShapeAsAiWritesYou": "AI 正在持续输出这一章的正文，先在这里观察节奏和手感，不满意时可以随时停止。",

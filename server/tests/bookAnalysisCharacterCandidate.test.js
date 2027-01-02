@@ -163,7 +163,7 @@ function withPatchedPrisma(store, fn) {
   prisma.bookAnalysis.findUnique = async (args) => {
     if (args?.select?.status) return { status: "succeeded" };
     if (args?.select?.usedTokens) return { budgetTokens: store.budgetTokens, usedTokens: store.usedTokens };
-    return createAnalysis();
+    return store.analysis ?? createAnalysis();
   };
   prisma.bookAnalysis.updateMany = async () => ({ count: 0 });
   prisma.bookAnalysis.update = async ({ data }) => {
@@ -394,4 +394,48 @@ test("legacy generateCharacters identifies then generates profiles", async () =>
     assert.equal(rows[0].status, "generated");
     assert.equal(store.usedTokens, 15);
   });
+});
+
+test("standard character generation uses only selected chapter text and saves evidence with the relation", async () => {
+  const store = createMemoryStore([{ id: "c", name: "林秋", role: "主角" }]);
+  const selected = "林秋是林溪的姐姐。";
+  const before = "林海是林秋的父亲。";
+  store.analysis = {
+    ...createAnalysis(), sourceStartChapterIndex: 1, sourceEndChapterIndex: 1,
+    sourceStartOffset: before.length, sourceEndOffset: before.length + selected.length,
+    documentVersion: { content: before + selected + "林秋还有另一个哥哥林河。" },
+  };
+  const runner = async ({ asset, promptInput }) => {
+    assert.equal(asset.version, "v2");
+    assert.deepEqual(promptInput.relationExcerpts, [selected]);
+    const parsed = asset.outputSchema.parse({ character: {
+      name: "林秋", role: "主角",
+      profile: { name: "林秋", role: "主角", keyRelations: [
+        { targetName: "林溪", relationType: "妹妹", support: "explicit", quote: selected },
+        { targetName: "林海", relationType: "父亲", support: "explicit", quote: before },
+      ] },
+    } });
+    return promptResult(asset.postValidate(parsed, promptInput, {}), { promptTokens: 20, completionTokens: 10, totalTokens: 30 });
+  };
+  await withPatchedPrisma(store, async () => {
+    const service = new BookAnalysisCharacterService(createSourceCache(), runner);
+    const result = await service.generateCharacterProfile("analysis-1", "c", {
+      generationDepth: "standard", selectedDimensions: ["basic", "relations"],
+    });
+    assert.deepEqual(result.profile.keyRelations, [{ targetName: "林溪", relationType: "妹妹" }]);
+    assert.equal(result.profileSections.find(s => s.dimension === "relations").evidence[0].quote, selected);
+    assert.equal(store.usedTokens, 30);
+  });
+});
+
+test("a long novel yields bounded original excerpts across the source range", () => {
+  const { selectRelationExcerpts } = require("../dist/services/bookAnalysis/bookAnalysisCharacter/relationExcerpts");
+  const content = "开头林秋" + ("甲".repeat(6998) + "林秋").repeat(100) + "结尾";
+  const excerpts = selectRelationExcerpts(content, "林秋");
+  assert.equal(excerpts.length, 8);
+  assert.ok(excerpts.every(text => text.length <= 322 && content.includes(text)));
+  assert.ok(excerpts[0].startsWith("开头"));
+  assert.ok(excerpts.at(-1).endsWith("结尾"));
+  assert.deepEqual(selectRelationExcerpts(content, "林海"), []);
+  assert.deepEqual(selectRelationExcerpts(content, ""), []);
 });

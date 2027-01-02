@@ -29,7 +29,9 @@ import {
   validateTurnAttachments,
 } from "../../../modules/assistantSessions";
 import { artifactContentHash } from "../../../modules/director";
+import { resolveDefaultLlmRequestTimeoutMs } from "../../../llm/invokeTimeout";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { runBookOpeningObservedTurn } from "./turnTelemetry";
 import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
@@ -300,7 +302,7 @@ export class BookOpeningAgentService {
         requestText: input.requestText,
         contextVersion,
       },
-      async () => {
+      async (signal) => {
         const catalog = await loadOpeningCatalog(this.db);
         const authorMemoryText = await resolvePreBookAssistantAuthorMemoryText({
           db: this.db,
@@ -336,64 +338,70 @@ export class BookOpeningAgentService {
           : input.requestText;
 
         await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
-          runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
-            const streamed = await streamStructuredPrompt({
-              asset: selectBookOpeningAgentPrompt(),
-              promptInput: {
-                catalogText,
-                currentBriefText,
-                authorMemoryText: authorMemoryText || undefined,
-                referenceContextText: referenceContextText || undefined,
-                conversationSummary: windowed.summaryText || undefined,
-                documentAttachments: documents.length > 0 ? documents : undefined,
-                imageAttachments: imageDelivery.promptImages.length > 0 ? imageDelivery.promptImages : undefined,
-                history,
-                requestText: effectiveRequestText,
-              },
-              options: {
+          runBookOpeningObservedTurn(
+            { sessionId, turnId: input.requestId, kind: "dialogue", signal, provider, model },
+            () => runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
+              const streamed = await streamStructuredPrompt({
+                asset: selectBookOpeningAgentPrompt(),
+                promptInput: {
+                  catalogText,
+                  currentBriefText,
+                  authorMemoryText: authorMemoryText || undefined,
+                  referenceContextText: referenceContextText || undefined,
+                  conversationSummary: windowed.summaryText || undefined,
+                  documentAttachments: documents.length > 0 ? documents : undefined,
+                  imageAttachments: imageDelivery.promptImages.length > 0 ? imageDelivery.promptImages : undefined,
+                  history,
+                  requestText: effectiveRequestText,
+                },
+                options: {
+                  writingLanguage,
+                  provider,
+                  model,
+                  reasoningEnabled: input.reasoningEnabled ?? true,
+                  temperature: 0.45,
+                  timeoutMs: resolveDefaultLlmRequestTimeoutMs(),
+                  signal,
+                  stage: "book_opening_agent",
+                  taskId: sessionId,
+                  itemKey,
+                  scope: "book_opening_agent",
+                  entrypoint: "director_next",
+                },
+              });
+              for await (const _ of streamed.stream) {
+                // Drain stream so llmLiveBroker emits live reply/reasoning deltas.
+              }
+              const result = await streamed.complete;
+              const rawOutput = result.output;
+              const mergedBrief = mergeBookOpeningBrief(
+                referenceBrief,
+                rawOutput.brief,
+                catalog,
                 writingLanguage,
-                provider,
-                model,
-                reasoningEnabled: input.reasoningEnabled ?? true,
-                temperature: 0.45,
-                stage: "book_opening_agent",
-                itemKey,
-                scope: "book_opening_agent",
-                entrypoint: "director_next",
-              },
-            });
-            for await (const _ of streamed.stream) {
-              // Drain stream so llmLiveBroker emits live reply/reasoning deltas.
-            }
-            const result = await streamed.complete;
-            const rawOutput = result.output;
-            const mergedBrief = mergeBookOpeningBrief(
-              referenceBrief,
-              rawOutput.brief,
-              catalog,
-              writingLanguage,
-              referenceBinding,
-            );
-            const payload = buildOpeningTurnPayload({
-              brief: mergedBrief,
-              quickReplies: rawOutput.quickReplies,
-              readyToLaunch: rawOutput.readyToLaunch,
-              missingNotes: rawOutput.missingNotes,
-            });
-            const replyText = rawOutput.replyText.trim() || (
-              writingLanguage === "en"
-                ? "I have updated the Book Opening Brief on the right."
-                : "已为你同步更新右侧的开书方案。"
-            );
-
-            // The terminal SSE frame must follow the commit: it tells clients to read this brief.
-            await this.db.$transaction(async tx => {
-              await AgentConversationStore.complete(
-                tx, scopeKey, input.requestId, input.requestId,
-                replyText, JSON.stringify(payload),
+                referenceBinding,
               );
-            });
-          }),
+              const payload = buildOpeningTurnPayload({
+                brief: mergedBrief,
+                quickReplies: rawOutput.quickReplies,
+                readyToLaunch: rawOutput.readyToLaunch,
+                missingNotes: rawOutput.missingNotes,
+              });
+              const replyText = rawOutput.replyText.trim() || (
+                writingLanguage === "en"
+                  ? "I have updated the Book Opening Brief on the right."
+                  : "已为你同步更新右侧的开书方案。"
+              );
+
+              // The terminal SSE frame must follow the commit: it tells clients to read this brief.
+              await this.db.$transaction(async tx => {
+                await AgentConversationStore.complete(
+                  tx, scopeKey, input.requestId, input.requestId,
+                  replyText, JSON.stringify(payload),
+                );
+              });
+            }),
+          ),
         );
       },
       error => {

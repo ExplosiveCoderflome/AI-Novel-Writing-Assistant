@@ -6,6 +6,7 @@ import { impactDialogueReviewSchema, impactRoles, type ImpactRequest, type Impac
 import { AgentConversationStore, agentReplyLive } from "../../../agentConversation";
 import { characterDialoguePrompt, characterImpactPrompt, impactScopeRetryHints, type CharacterImpactPromptInput } from "../../../../prompting/prompts/outline/characterImpact.prompt";
 import { AppError } from "../../../../middleware/errorHandler";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { runOutlineProposalStructuredCall } from "../application/outlineProposalStructuredCall";
 import { mapOutlineGenerateFailure } from "../application/OutlineProposalService";
 import { buildNoUsableImpactError, composeImpact, reviewHandoff, type ImpactComposeResult } from "./compose";
@@ -18,6 +19,7 @@ export interface ImpactDialogueContext {
   turnId: string;
   conversationHistory: { author: string; assistant: string | null }[];
   priorProposalId?: string;
+  signal?: AbortSignal;
 }
 
 export class CharacterImpactService {
@@ -81,7 +83,7 @@ export class CharacterImpactService {
       try {
         const promptInput: CharacterImpactPromptInput = {snapshot, requestText: request.requestText, role, prior: {...reviews}, previousProposal,
           ...(dialogue && {conversationHistory: dialogue.conversationHistory})};
-        const first = await this.invokeRole(role, promptInput, dialogue, modelOptions);
+        const first = await this.invokeRole(projectId, role, promptInput, dialogue, modelOptions);
         reviews[role] = reviewHandoff(first.review, reviews);
         if (first.reply) reply = first.reply;
         composed = composeImpact(snapshot, reviews, "workbench");
@@ -92,7 +94,7 @@ export class CharacterImpactService {
           // reviewers' results.
           delete reviews[role];
           const retryInput: CharacterImpactPromptInput = {...promptInput, prior: {...reviews}, scopeRetryHint: impactScopeRetryHints[role]};
-          const second = await this.invokeRole(role, retryInput, dialogue, modelOptions);
+          const second = await this.invokeRole(projectId, role, retryInput, dialogue, modelOptions);
           reviews[role] = reviewHandoff(second.review, reviews);
           if (second.reply) reply = second.reply;
           composed = composeImpact(snapshot, reviews, "workbench");
@@ -109,18 +111,31 @@ export class CharacterImpactService {
   }
 
   private async invokeRole(
+    projectId: string,
     role: ImpactRole,
     promptInput: CharacterImpactPromptInput,
     dialogue?: ImpactDialogueContext,
     modelOptions: { provider?: LLMProvider; model?: string } = {},
   ): Promise<{review: ImpactReview; reply?: {replyText: string; responseKind: "explanation" | "proposal"}}> {
+    const stage = `outline_character_impact_${role}`;
+    const attribution = { stage, entrypoint: "outline_character_impact", taskId: dialogue?.turnId ?? projectId };
     if (dialogue) {
       const result = await agentReplyLive.during(dialogue.turnId, reviewStages[role], role === "payoff", itemKey =>
-        runOutlineProposalStructuredCall({asset: characterDialoguePrompt, promptInput, options: {itemKey, ...modelOptions}}));
+        runWithLlmUsageTracking({ outlineProjectId: projectId, stage }, () =>
+          runOutlineProposalStructuredCall({
+            asset: characterDialoguePrompt,
+            promptInput,
+            options: { itemKey, ...attribution, ...modelOptions, ...(dialogue.signal ? { signal: dialogue.signal } : {}) },
+          })));
       const {replyText, responseKind, ...review} = impactDialogueReviewSchema.parse(result.output);
       return {review, reply: {replyText, responseKind}};
     }
-    const review = (await runOutlineProposalStructuredCall({asset: characterImpactPrompt, promptInput, options: modelOptions})).output;
+    const review = (await runWithLlmUsageTracking({ outlineProjectId: projectId, stage }, () =>
+      runOutlineProposalStructuredCall({
+        asset: characterImpactPrompt,
+        promptInput,
+        options: { ...attribution, ...modelOptions },
+      }))).output;
     return {review};
   }
 

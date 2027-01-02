@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
-import { useLLMStore } from "@/store/llmStore";
 import TitleSuggestionList from "./TitleSuggestionList";
 
 interface TitleFactoryPanelProps {
@@ -62,7 +61,6 @@ export default function TitleFactoryPanel({
   externalReference = null,
 }: TitleFactoryPanelProps) {
   const { t } = useUiTranslation("titles");
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
   const genreOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
   const [mode, setMode] = useState<FactoryMode>("novel");
@@ -104,11 +102,7 @@ export default function TitleFactoryPanel({
         }
         const response = await generateNovelTitles(selectedNovelId, {
           ...preferences,
-          provider: llm.provider,
-          model: llm.model,
-          temperature: llm.temperature,
           count,
-          maxTokens: llm.maxTokens,
         });
         return { scope, source, rows: sortSuggestions(response.data?.titles ?? []) };
       }
@@ -120,10 +114,6 @@ export default function TitleFactoryPanel({
         referenceTitle,
         genreId: genreId || null,
         count,
-        provider: llm.provider,
-        model: llm.model,
-        temperature: llm.temperature,
-        maxTokens: llm.maxTokens,
       });
       return { scope, source, rows: sortSuggestions(response.data?.titles ?? []) };
     },

@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import { AppError } from "../../../../middleware/errorHandler";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { outlineChapterReviewPrompt } from "../../../../prompting/prompts/outline/chapterReview.prompt";
 import { outlineVolumeReviewPrompt } from "../../../../prompting/prompts/outline/volumeReview.prompt";
 import { agentReplyLive } from "../../../agentConversation";
@@ -41,6 +42,7 @@ interface ReviewInput {
   authorMemoryText?: string;
   provider?: string;
   model?: string;
+  signal?: AbortSignal;
   documentAttachments?: PromptDocumentAttachment[];
   imageAttachments?: PromptImageAttachment[];
 }
@@ -49,6 +51,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
   const {
     provider,
     model,
+    signal,
     requestText,
     baseVersion,
     history,
@@ -60,6 +63,7 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
   const modelOptions = {
     ...(provider ? { provider: provider as LLMProvider } : {}),
     ...(model ? { model } : {}),
+    ...(signal ? { signal } : {}),
   };
   const sharedPromptInput = {
     requestText,
@@ -74,14 +78,24 @@ async function reviewFields(db: PrismaClient, projectId: string, target: ReviewT
     const volume = document.volumes.find(item => item.nodeId === target.id);
     if (!volume) throw new AppError("当前大纲中找不到这卷。", 404, { uiMessage: { key: "serviceErrors:volumeNotFoundInTheCurrentOutline" } });
     const result = await agentReplyLive.during(turnId, "正在对照本卷与前后卷的安排…", true, itemKey =>
-      runOutlineProposalStructuredCall({ asset: outlineVolumeReviewPrompt, promptInput: { volume, document, ...sharedPromptInput }, options: { itemKey, ...modelOptions } }));
+      runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_volume_review" }, () =>
+        runOutlineProposalStructuredCall({
+          asset: outlineVolumeReviewPrompt,
+          promptInput: { volume, document, ...sharedPromptInput },
+          options: { itemKey, stage: "outline_volume_review", entrypoint: "outline_workbench", taskId: turnId, ...modelOptions },
+        })));
     return { node: volume, result };
   }
   const chapter = document.chapters.find(item => item.nodeId === target.id);
   if (!chapter) throw new AppError("当前大纲中找不到这章。", 404, { uiMessage: { key: "serviceErrors:chapterNotFoundInTheCurrentOutline" } });
   if ((await readWrittenChapterIds(db, projectId)).includes(target.id)) throw new AppError("这章已有正文，请从正文编辑页调整。", 409, { uiMessage: { key: "serviceErrors:thisChapterAlreadyHasTextEditItInTheManuscript" } });
   const result = await agentReplyLive.during(turnId, "正在对照本章与前后情节…", true, itemKey =>
-    runOutlineProposalStructuredCall({ asset: outlineChapterReviewPrompt, promptInput: { chapter, document, ...sharedPromptInput }, options: { itemKey, ...modelOptions } }));
+    runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_chapter_review" }, () =>
+      runOutlineProposalStructuredCall({
+        asset: outlineChapterReviewPrompt,
+        promptInput: { chapter, document, ...sharedPromptInput },
+        options: { itemKey, stage: "outline_chapter_review", entrypoint: "outline_workbench", taskId: turnId, ...modelOptions },
+      })));
   return { node: chapter, result };
 }
 

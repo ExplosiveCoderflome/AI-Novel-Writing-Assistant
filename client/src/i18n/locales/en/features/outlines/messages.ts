@@ -679,4 +679,7 @@ export default {
   "restoreOutlineSuccess": "Restored outline “{{title}}”.",
   "restoreOutlineFailed": "Could not restore the outline. Please try again.",
   "cancelAction": "Cancel",
+  "feedbackAnalysisProvider": "Analysis provider",
+  "feedbackAnalysisModel": "Analysis model",
+  "feedbackModelFollowDefault": "Follow default route",
 } as const;

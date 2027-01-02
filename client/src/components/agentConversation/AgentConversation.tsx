@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, Feather, FileText, RefreshCw, Square } from "lucide-react";
 import MarkdownViewer from "@/components/common/MarkdownViewer";
 import { useAgentReplyPreview } from "./useAgentReplyPreview";
-import type { AgentConversationTurn, AgentTurnInput } from "@ai-novel/shared/types/agentConversation/turn";
+import { ORPHANED_TURN_REPLY_TEXT, type AgentConversationTurn, type AgentTurnInput } from "@ai-novel/shared/types/agentConversation/turn";
 import { AgentThinking } from "./AgentThinking";
 import { AssistantTurnAttachments } from "./AssistantTurnAttachments";
 import "./agentConversation.css";
@@ -157,7 +157,11 @@ export function AgentConversation<Result extends { id: string; status: string }>
                 <p role="status" className="text-muted-foreground">{live?.stage || uiI18n.t("organizing", {ns: "agentConversation"})}</p>
                 {live?.text && <div className="agent-prose"><MarkdownViewer content={live.text} /></div>}
               </> : turn.status === "completed" && turn.replyText ? <div className="agent-prose"><MarkdownViewer content={turn.replyText} /></div>
-                : turn.replyText && <p role={turn.status === "failed" ? "alert" : undefined}>{turn.replyText}</p>}
+                : turn.replyText && <p role={turn.status === "failed" ? "alert" : undefined}>
+                  {turn.status === "interrupted" && turn.replyText === ORPHANED_TURN_REPLY_TEXT
+                    ? uiI18n.t("agentReplyInterruptedOnRestart", { ns: "serviceErrors" })
+                    : turn.replyText}
+                </p>}
               {result && <button type="button" className={draft ? "agent-draft" : "agent-result-link"} aria-expanded={onOpenResult ? undefined : expanded}
                 onClick={() => { setOpenedId(expanded && !onOpenResult ? null : result.id); onOpenResult?.(result.id); }}>
                 {draft ? <>

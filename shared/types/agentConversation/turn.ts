@@ -5,6 +5,8 @@ import type {
   AssistantTurnAttachmentSummary,
 } from "../assistantEnhancements.js";
 
+export const ORPHANED_TURN_REPLY_TEXT = "服务已重启，本轮生成已中断，请重新发送或重试。";
+
 /** A turn belongs to one workbench resource. The host supplies its own result and review UI. */
 export type AgentTurnStatus = "running" | "completed" | "failed" | "interrupted";
 

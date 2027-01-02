@@ -18,6 +18,7 @@ const testIsolationFlag = nodeTestHelp.includes("--test-isolation")
 const pgLiveTests = new Set(["pgCloudAcceptance.harness.test.js"]);
 
 const integrationTests = new Set([
+  "trackA1ResilienceAndAbortSqlite.test.js",
   "novelListWorkflowSummary.test.js",
   "bookAnalysisTaskRecoverySqlite.test.js",
   "bookAnalysisCompletionSqlite.test.js",

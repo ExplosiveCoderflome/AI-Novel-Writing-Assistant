@@ -40,7 +40,6 @@ import {
 import { queryKeys } from "@/api/queryKeys";
 import { toast } from "@/components/ui/toast";
 import {readWorldAnswerIntegration} from "@ai-novel/shared/types/world";
-import { useLLMStore } from "@/store/llmStore";
 import { useSSE } from "@/hooks/useSSE";
 import { featureFlags } from "@/config/featureFlags";
 import {
@@ -71,7 +70,6 @@ function WorldWorkspaceContent({ id }: { id: string }) {
   useUiTranslation("worlds");
   const navigate = useNavigate();
   const [handbookDraft, setHandbookDraft] = useState<Pick<WorldStructurePayload, "structure" | "bindingSupport"> | null>(null);
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
 
   const [selectedLayer, setSelectedLayer] = useState<LayerKey>("foundation");
@@ -167,7 +165,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
 
   const generateLayerMutation = useMutation({
     mutationFn: (layerKey: LayerKey) =>
-      generateWorldLayer(id, layerKey, { provider: llm.provider, model: llm.model, temperature: 0.7 }),
+      generateWorldLayer(id, layerKey, { temperature: 0.7 }),
     onSuccess: async (response, layerKey) => {
       const generated = response.data?.generated ?? {};
       const text = Object.values(generated).find((item) => typeof item === "string" && item.trim()) ?? "";
@@ -178,7 +176,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
     },
   });
   const generateAllLayersMutation = useMutation({
-    mutationFn: () => generateAllWorldLayers(id, { provider: llm.provider, model: llm.model, temperature: 0.7 }),
+    mutationFn: () => generateAllWorldLayers(id, { temperature: 0.7 }),
     onSuccess: invalidateWorld,
   });
   const saveLayerMutation = useMutation({
@@ -190,7 +188,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
     onSuccess: invalidateWorld,
   });
   const deepeningQuestionMutation = useMutation({
-    mutationFn: () => generateWorldDeepeningQuestions(id, { provider: llm.provider, model: llm.model }),
+    mutationFn: () => generateWorldDeepeningQuestions(id),
     onSuccess: async (response) => {
       const nextMap: Record<string, string[]> = {};
       for (const item of response.data ?? []) {
@@ -212,7 +210,6 @@ function WorldWorkspaceContent({ id }: { id: string }) {
         Object.entries(submitted)
           .filter(([, answer]) => answer.trim())
           .map(([questionId, answer]) => ({ questionId, answer })),
-        {provider: llm.provider, model: llm.model},
       ),
     onSuccess: async (response, submitted) => {
       setAnswerDrafts(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => value !== submitted[key])));
@@ -224,7 +221,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.integrationDidNotFinishYourAnswersWereRetainedTry", {ns: "worlds"})),
   });
   const consistencyMutation = useMutation({
-    mutationFn: () => checkWorldConsistency(id, { provider: llm.provider, model: llm.model }),
+    mutationFn: () => checkWorldConsistency(id),
     onSuccess: invalidateWorld,
   });
   const patchIssueMutation = useMutation({
@@ -240,7 +237,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
     onSuccess: invalidateWorld,
   });
   const backfillStructureMutation = useMutation({
-    mutationFn: () => backfillWorldStructure(id, { provider: llm.provider, model: llm.model }),
+    mutationFn: () => backfillWorldStructure(id),
   });
   const generateStructureMutation = useMutation({
     mutationFn: (payload: Parameters<typeof generateWorldStructure>[1]) => generateWorldStructure(id, payload),
@@ -279,7 +276,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
     },
   });
   const importMutation = useMutation({
-    mutationFn: () => importWorldData({ format: importFormat, content: importContent, provider: llm.provider, model: llm.model }),
+    mutationFn: () => importWorldData({ format: importFormat, content: importContent }),
     onSuccess: async () => {
       setImportContent("");
       await invalidateWorld();
@@ -298,6 +295,8 @@ function WorldWorkspaceContent({ id }: { id: string }) {
   });
 
   const refineSSE = useSSE({ onDone: invalidateWorld });
+  const [refineSource, setRefineSource] = useState<{ worldId: string; attribute: RefineAttribute } | null>(null);
+  const showRefineOutput = refineSource?.worldId === id && refineSource?.attribute === refineAttribute;
 
   const handleExport = async (format: "markdown" | "json") => {
     const response = await exportWorldData(id, format);
@@ -415,8 +414,6 @@ function WorldWorkspaceContent({ id }: { id: string }) {
                   section,
                   structure,
                   bindingSupport,
-                  provider: llm.provider,
-                  model: llm.model,
                 });
                 return response.data
                   ? { structure: response.data.structure, bindingSupport: response.data.bindingSupport }
@@ -464,8 +461,6 @@ function WorldWorkspaceContent({ id }: { id: string }) {
                     section,
                     structure,
                     bindingSupport,
-                    provider: llm.provider,
-                    model: llm.model,
                   });
                   return response.data
                     ? { structure: response.data.structure, bindingSupport: response.data.bindingSupport }
@@ -502,19 +497,20 @@ function WorldWorkspaceContent({ id }: { id: string }) {
             setRefineMode={setRefineMode}
             refineLevel={refineLevel}
             setRefineLevel={setRefineLevel}
-            onStartRefine={() =>
+            onStartRefine={() => {
+              if (!id) return;
+              setRefineSource({ worldId: id, attribute: refineAttribute });
               void refineSSE.start(`/worlds/${id}/refine`, {
                 attribute: refineAttribute,
                 currentValue: (world?.[refineAttribute] ?? "") || "N/A",
                 refinementLevel: refineLevel,
                 mode: refineMode,
                 alternativesCount: 3,
-                provider: llm.provider,
-                model: llm.model,
-              })
-            }
+              });
+            }}
             refineStreaming={refineSSE.isStreaming}
-            refineContent={refineSSE.content}
+            refineContent={showRefineOutput ? refineSSE.content : ""}
+            refineError={showRefineOutput ? refineSSE.error : null}
             onAbortRefine={refineSSE.abort}
           />
         </TabsContent>

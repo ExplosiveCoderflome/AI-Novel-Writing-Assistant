@@ -9,6 +9,8 @@ import { OutlineProposalService } from "../../application/OutlineProposalService
 import { applyOutlinePolicy } from "../../openBook/domain/policy";
 import { outlineHash } from "../../openBook/domain/mapping";
 import { AppError } from "../../../../../middleware/errorHandler";
+import { extractStructuredOutputErrorCategory, StructuredOutputError } from "../../../../../llm/structuredOutput";
+import { runWithLlmUsageTracking } from "../../../../../llm/usageTracking";
 import { outlineFeedbackPrompt, type OutlineFeedbackPromptInput } from "../../../../../prompting/prompts/outline/feedback.prompts";
 import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
 import { runStructuredPrompt } from "../../../../../prompting/core/promptRunner";
@@ -18,13 +20,31 @@ import { feedbackDue, feedbackNodes } from "../domain/feedbackPolicy";
 type Item = OutlineFeedbackRunView["items"][number];
 interface Snapshot { prompt: OutlineFeedbackPromptInput; baseVersion: number; policyVersion: number; revisionId: string; workspaceId: string | null; workspaceHash: string | null; options: OutlineFeedbackModelOptions }
 type Db = Prisma.TransactionClient;
-type Analyzer = (input: OutlineFeedbackPromptInput, options: OutlineFeedbackModelOptions) => Promise<OutlineFeedbackOutput>;
+type AnalyzerContext = { runId: string; projectId: string; novelId: string; chapterId: string };
+type Analyzer = (input: OutlineFeedbackPromptInput, options: OutlineFeedbackModelOptions, context?: AnalyzerContext) => Promise<OutlineFeedbackOutput>;
 const conflict = (text: string) => new AppError(text, 409);
 const receipt = (run: {id: string; status: string; chapterId: string; chapterOrder: number}): OutlineFeedbackRunReceipt => ({id: run.id, status: run.status as OutlineFeedbackRunReceipt["status"], chapterId: run.chapterId, chapterOrder: run.chapterOrder});
 
 export class OutlineFeedbackService {
-  constructor(private readonly db: PrismaClient, private readonly analyze: Analyzer = async (promptInput, options) =>
-    (await withoutRequiredPromptContext(() => runStructuredPrompt({asset: outlineFeedbackPrompt, promptInput, options: {...options, maxTokens: 3500, temperature: 0.3, timeoutMs: 120000}}))).output,
+  constructor(private readonly db: PrismaClient, private readonly analyze: Analyzer = async (promptInput, options, context) =>
+    (await runWithLlmUsageTracking(
+      { outlineProjectId: context?.projectId, novelId: context?.novelId, stage: "outline_feedback" },
+      () => withoutRequiredPromptContext(() => runStructuredPrompt({
+        asset: outlineFeedbackPrompt,
+        promptInput,
+        options: {
+          ...options,
+          maxTokens: 3500,
+          temperature: 0.3,
+          timeoutMs: 120000,
+          stage: "outline_feedback",
+          entrypoint: "outline_feedback",
+          ...(context?.runId ? { taskId: context.runId } : {}),
+          ...(context?.novelId ? { novelId: context.novelId } : {}),
+          ...(context?.chapterId ? { chapterId: context.chapterId } : {}),
+        },
+      })),
+    )).output,
     private readonly dispatch: (work: () => Promise<void>) => void = work => { setImmediate(() => { void work().catch(() => {}); }); }) {}
 
   private async binding(db: Db, projectId: string) {
@@ -97,7 +117,16 @@ export class OutlineFeedbackService {
       const run = await this.db.outlineFeedbackRun.findUniqueOrThrow({where: {id}});
       await this.binding(this.db, run.projectId);
       const snapshot: Snapshot = JSON.parse(run.inputJson);
-      const output = outlineFeedbackOutputSchema.parse(snapshot.prompt.nodes.length ? await this.analyze(snapshot.prompt, snapshot.options) : {operations: []});
+      const output = outlineFeedbackOutputSchema.parse(
+        snapshot.prompt.nodes.length
+          ? await this.analyze(snapshot.prompt, snapshot.options, {
+            runId: id,
+            projectId: run.projectId,
+            novelId: run.novelId,
+            chapterId: run.chapterId,
+          })
+          : { operations: [] },
+      );
       const seen = new Set<string>();
       const fields = new Set<string>();
       for (const op of output.operations) {
@@ -121,7 +150,19 @@ export class OutlineFeedbackService {
         }
         await tx.outlineFeedbackRun.update({where: {id}, data: {status: "completed", itemsJson: JSON.stringify(items)}});
       });
-    } catch {
+    } catch (error) {
+      const category = error instanceof StructuredOutputError
+        ? error.category
+        : extractStructuredOutputErrorCategory(error instanceof Error ? error.message : String(error ?? ""));
+      console.error("[outline-feedback] run failed", {
+        runId: id,
+        projectId: claimed.projectId,
+        novelId: claimed.novelId,
+        chapterId: claimed.chapterId,
+        attempt: claimed.attempt,
+        category: category ?? null,
+        error: error instanceof Error ? error.message : String(error ?? ""),
+      });
       await this.db.outlineFeedbackRun.updateMany({where: {id, status: "running", attempt: claimed.attempt}, data: {status: "failed", error: "章节反馈分析未完成，请重试。"}});
     }
   }

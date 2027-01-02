@@ -20,6 +20,7 @@ import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ASSISTANT_ATTACHMENT_LIMITS } from "@ai-novel/shared/types/assistantEnhancements";
 import { DIAGNOSTICS_FEEDBACK_LIMITS } from "@ai-novel/shared/diagnostics";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
+import { AgentConversationStore } from "./modules/agentConversation";
 import { TimelineFinalizationStore } from "./modules/timeline";
 import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
 import { errorHandler } from "./middleware/errorHandler";
@@ -425,6 +426,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
   });
+  const stopTurnRecovery = demo ? undefined : AgentConversationStore.startRecoveryTimer(prisma);
   if (!demo) {
     ragServices.ragWorker.start();
     ragServices.ragRetrievalTraceRetention.start();
@@ -482,6 +484,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
       stopPayloadRetention();
       stopAssistantRetention?.();
       stopManuscriptWorker?.();
+      await stopTurnRecovery?.();
       directorWorker.stop();
       directorNextWorker?.stop();
       novelSideEffectWorker.stop();
@@ -555,6 +558,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     console.log("[server] imported legacy RAG env settings.", ragCompatibilityReport);
   }
   if (!isDemoSandbox() && !readOnly) {
+    await AgentConversationStore.recoverOrphanedRunningTurns(prisma);
     const anthropicProtocolMigration = await reconcileLegacyAnthropicProviderProtocols();
     if (
       anthropicProtocolMigration.migratedProviders.length > 0

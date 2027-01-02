@@ -26,6 +26,7 @@ import type {
 } from "@ai-novel/shared/types/assistantEnhancements";
 import { DEFAULT_ASSISTANT_SESSION_ID } from "@ai-novel/shared/types/assistantEnhancements";
 import { AppError } from "../../../../middleware/errorHandler";
+import { runWithLlmUsageTracking } from "../../../../llm/usageTracking";
 import { outlineWorkbenchDialogue } from "../../../../prompting/prompts/outline/workbenchDialogue.prompt";
 import { outlineInitialGeneratePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
 import {
@@ -203,11 +204,11 @@ export class OutlineWorkbenchConversation {
       await sessionStore.patchSessionMeta("outline_workbench", scopeKey, { contextConfig: input.contextConfig });
     }
     const result = await this.store.startReply({ ...input, scopeKey, contextVersion: String(input.baseVersion) },
-      () => this.generate(projectId, input, {
+      (signal) => this.generate(projectId, input, {
         documents,
         images: imageDelivery.promptImages,
         degradedNote: imageDelivery.degradedNote,
-      }), error => {
+      }, signal), error => {
       const visionError = formatVisionRejectionError(error, "zh-CN");
       if (visionError) return visionError;
       const mapped = mapOutlineGenerateFailure(error, "edit");
@@ -230,6 +231,7 @@ export class OutlineWorkbenchConversation {
       images: AssistantImageAttachmentInput[];
       degradedNote: string | null;
     },
+    signal?: AbortSignal,
   ) {
     const current = await new OutlineRepository(this.db).getCurrent(projectId);
     if (!current?.revision || current.project.currentVersion !== input.baseVersion || current.project.status !== "active") throw conflict();
@@ -301,10 +303,12 @@ export class OutlineWorkbenchConversation {
         ...(authorMemoryText ? { authorMemoryText } : {}),
         ...(input.provider ? { provider: input.provider } : {}),
         ...(input.model ? { model: input.model } : {}),
+        ...(signal ? { signal } : {}),
         ...(attachmentDelivery?.documents?.length ? { documentAttachments: attachmentDelivery.documents } : {}),
         ...(attachmentDelivery?.images?.length ? { imageAttachments: attachmentDelivery.images } : {}),
       })
       : await this.generateWhole(
+        projectId,
         { ...input, requestText: effectiveRequestText },
         filteredDocument,
         history,
@@ -314,6 +318,7 @@ export class OutlineWorkbenchConversation {
           conversationSummary: windowed.summaryText || undefined,
           documentAttachments: attachmentDelivery?.documents?.length ? attachmentDelivery.documents : undefined,
           imageAttachments: attachmentDelivery?.images?.length ? attachmentDelivery.images : undefined,
+          signal,
         },
       );
     if (answer.kind === "edit" || answer.kind === "chapter_edit" || answer.kind === "volume_edit") assertValidOutlineEditOperations(answer.payload.operations, { document });
@@ -337,6 +342,7 @@ export class OutlineWorkbenchConversation {
   }
 
   private async generateWhole(
+    projectId: string,
     input: Input,
     document: OutlineDocument | Record<string, unknown>,
     history: {author: string; assistant: string | null}[],
@@ -346,43 +352,63 @@ export class OutlineWorkbenchConversation {
       conversationSummary?: string;
       documentAttachments?: AssistantDocumentAttachmentInput[];
       imageAttachments?: AssistantImageAttachmentInput[];
+      signal?: AbortSignal;
     },
   ) {
     const modelOptions = {
       ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
       ...(input.model ? { model: input.model } : {}),
+      ...(extras?.signal ? { signal: extras.signal } : {}),
     };
     const dialogue = input.action === "generate_initial" ? null : await agentReplyLive.during(input.requestId, "大纲助手正在回复…", true, itemKey =>
-      runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: { itemKey, ...modelOptions },
-        promptInput: {
-          requestText: input.requestText,
-          baseVersion: input.baseVersion,
-          document,
-          history,
-          priorProposal,
-          ...(extras?.authorMemoryText ? { authorMemoryText: extras.authorMemoryText } : {}),
-          ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
-          ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
-          ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
-        } }));
-    let answer: NonNullable<typeof dialogue>["output"]["answer"] = dialogue?.output.answer ?? { kind: "initial_generation", payload: null };
-    let replyText = dialogue?.output.replyText ?? "";
-    let invocation = dialogue?.meta.invocation;
-    if (answer.kind === "initial_generation" && !answer.payload) {
-      const draft = await agentReplyLive.during(input.requestId, "正在根据讨论生成完整初稿…", false, itemKey =>
+      runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_dialogue" }, () =>
         runOutlineProposalStructuredCall({
-          // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
-          asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } }, options: { itemKey, ...modelOptions },
+          asset: outlineWorkbenchDialogue,
+          options: {
+            itemKey,
+            stage: "outline_dialogue",
+            entrypoint: "outline_workbench",
+            taskId: input.requestId,
+            ...modelOptions,
+          },
           promptInput: {
-            idea: input.requestText,
-            rough: true,
-            conversation: { document, history, priorProposal, draftDirection: replyText },
+            requestText: input.requestText,
+            baseVersion: input.baseVersion,
+            document,
+            history,
+            priorProposal,
             ...(extras?.authorMemoryText ? { authorMemoryText: extras.authorMemoryText } : {}),
             ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
             ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
             ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
           },
-        })).catch(error => { throw mapOutlineGenerateFailure(error, "initial_generation"); });
+        })));
+    let answer: NonNullable<typeof dialogue>["output"]["answer"] = dialogue?.output.answer ?? { kind: "initial_generation", payload: null };
+    let replyText = dialogue?.output.replyText ?? "";
+    let invocation = dialogue?.meta.invocation;
+    if (answer.kind === "initial_generation" && !answer.payload) {
+      const draft = await agentReplyLive.during(input.requestId, "正在根据讨论生成完整初稿…", false, itemKey =>
+        runWithLlmUsageTracking({ outlineProjectId: projectId, stage: "outline_initial_generation" }, () =>
+          runOutlineProposalStructuredCall({
+            // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
+            asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } },
+            options: {
+              itemKey,
+              stage: "outline_initial_generation",
+              entrypoint: "outline_workbench",
+              taskId: input.requestId,
+              ...modelOptions,
+            },
+            promptInput: {
+              idea: input.requestText,
+              rough: true,
+              conversation: { document, history, priorProposal, draftDirection: replyText },
+              ...(extras?.authorMemoryText ? { authorMemoryText: extras.authorMemoryText } : {}),
+              ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
+              ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
+              ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
+            },
+          }))).catch(error => { throw mapOutlineGenerateFailure(error, "initial_generation"); });
       answer = { kind: "initial_generation", payload: draft.output };
       invocation = draft.meta.invocation;
       replyText = "";

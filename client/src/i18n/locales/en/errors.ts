@@ -21,6 +21,8 @@ export default {
   requestFailed: "The request failed.",
   requestStatus: "The request failed with status {{status}}",
   streamFailed: "The streaming request failed.",
+  streamInterrupted: "The connection was interrupted before a complete result arrived.",
+  streamIncomplete: "The connection ended without confirmation. Check the existing content before retrying.",
   openSourcePage: "Open writing page",
   upstreamConnection: "Unable to connect to {{target}} ({{code}}). Check the provider connection or choose another model provider.",
   upstreamConnectionUnknown: "Unable to connect to the model service. Check the provider connection or choose another model provider.",

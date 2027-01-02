@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Compass, Loader2, Pencil, Sparkles } from "lucide-react";
+import { Link, useInRouterContext } from "react-router-dom";
+import { Compass, ExternalLink, Loader2, Pencil, Sparkles } from "lucide-react";
 import { normalizePromptConstraintMode, type NarrativePov, type PromptConstraintMode, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { updateNovel } from "@/api/novel";
@@ -9,6 +10,7 @@ import {
   flattenStoryModeTreeOptions,
   getStoryModeTree,
 } from "@/api/storyMode";
+import { getEffectiveAntiAiRules, getStyleBindings } from "@/api/styleEngine";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -110,6 +112,27 @@ export function BookOverviewDetail({
     enabled: editing && !preview,
     staleTime: 5 * 60_000,
   });
+  const styleBindingsQuery = useQuery({
+    queryKey: ["styleBindings", "novel", novel.id],
+    queryFn: () => getStyleBindings({ targetType: "novel", targetId: novel.id }),
+    enabled: !preview && Boolean(novel.id),
+    staleTime: 60_000,
+  });
+  const effectiveAntiAiQuery = useQuery({
+    queryKey: ["antiAiRules", "effective", novel.id, novel.writingLanguage ?? "zh-CN"],
+    queryFn: () => getEffectiveAntiAiRules({
+      novelId: novel.id,
+      writingLanguage: novel.writingLanguage ?? "zh-CN",
+    }),
+    enabled: !preview && Boolean(novel.id),
+    staleTime: 60_000,
+  });
+
+  const activeStyleBindings = useMemo(
+    () => (styleBindingsQuery.data?.data ?? []).filter((item) => item.enabled),
+    [styleBindingsQuery.data?.data],
+  );
+  const effectiveAntiAi = effectiveAntiAiQuery.data?.data ?? null;
 
   const genreOptions = useMemo(() => {
     const tree = genresQuery.data?.data ?? [];
@@ -525,6 +548,90 @@ export function BookOverviewDetail({
               />
             </dl>
 
+            {!preview ? (
+              <div className="grid gap-4 rounded-xl bg-muted/20 p-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {uiI18n.t("bookOverview.styleAndRules.styleProfilesLabel", { ns: "directorNext" })}
+                    </span>
+                    <RouterSafeLink
+                      to="/style-engine"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    >
+                      {uiI18n.t("bookOverview.styleAndRules.manageStyleCta", { ns: "directorNext" })}
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </RouterSafeLink>
+                  </div>
+                  {activeStyleBindings.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {activeStyleBindings.map((binding) => (
+                        <span
+                          key={binding.id}
+                          className="rounded-md bg-background/85 px-2 py-0.5 text-xs font-medium text-foreground"
+                        >
+                          {binding.styleProfile?.name || binding.styleProfileId}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {uiI18n.t("bookOverview.styleAndRules.styleProfilesEmpty", { ns: "directorNext" })}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {uiI18n.t("bookOverview.styleAndRules.antiAiRulesLabel", { ns: "directorNext" })}
+                    </span>
+                    <RouterSafeLink
+                      to="/anti-ai-rules"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                    >
+                      {uiI18n.t("bookOverview.styleAndRules.manageAntiAiCta", { ns: "directorNext" })}
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </RouterSafeLink>
+                  </div>
+                  {effectiveAntiAi && effectiveAntiAi.effectiveRules.length > 0 ? (
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">
+                        {uiI18n.t("bookOverview.styleAndRules.antiAiRulesCount", {
+                          ns: "directorNext",
+                          total: effectiveAntiAi.effectiveRules.length,
+                          global: effectiveAntiAi.globalBaselineRules.length,
+                          style: effectiveAntiAi.styleSpecificRules.length,
+                        })}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {effectiveAntiAi.effectiveRules.slice(0, 4).map((item) => (
+                          <span
+                            key={item.rule.id}
+                            className="rounded-md bg-background/85 px-2 py-0.5 text-xs text-muted-foreground"
+                          >
+                            {item.rule.name}
+                          </span>
+                        ))}
+                        {effectiveAntiAi.effectiveRules.length > 4 ? (
+                          <span className="px-1 py-0.5 text-xs text-muted-foreground">
+                            {uiI18n.t("bookOverview.styleAndRules.antiAiRulesMore", {
+                              ns: "directorNext",
+                              count: effectiveAntiAi.effectiveRules.length - 4,
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {uiI18n.t("bookOverview.styleAndRules.antiAiRulesEmpty", { ns: "directorNext" })}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : null}
+
             <div className="space-y-4">
               {materials.description ? (
                 <div className="space-y-1.5">
@@ -724,6 +831,22 @@ export function BookOverviewDetail({
       </section>
     </div>
   );
+}
+
+function RouterSafeLink({
+  to,
+  className,
+  children,
+}: {
+  to: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <Link to={to} className={className}>{children}</Link>;
+  }
+  return <a href={to} className={className}>{children}</a>;
 }
 
 function MetaCell({

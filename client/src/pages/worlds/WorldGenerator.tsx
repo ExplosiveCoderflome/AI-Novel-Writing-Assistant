@@ -31,7 +31,6 @@ import {
 } from "@/api/world";
 import { queryKeys } from "@/api/queryKeys";
 import { useSSE } from "@/hooks/useSSE";
-import { useLLMStore } from "@/store/llmStore";
 import WorldGeneratorStepOne from "./components/generator/WorldGeneratorStepOne";
 import WorldPropertyOptionSelector from "./components/generator/WorldPropertyOptionSelector";
 import WorldGeneratorStepTwo from "./components/generator/WorldGeneratorStepTwo";
@@ -47,7 +46,6 @@ import {
 import { useWorldGeneratorDerivedState } from "./components/generator/useWorldGeneratorDerivedState";
 export default function WorldGenerator() {
   useUiTranslation("worlds");
-  const llm = useLLMStore();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -181,8 +179,6 @@ export default function WorldGenerator() {
       forbiddenElements: isReferenceMode ? forbiddenElements : undefined,
       refinementLevel: optionRefinementLevel,
       optionsCount,
-      provider: llm.provider,
-      model: llm.model,
     });
   };
   const buildGenerationBlueprint = (): WorldGenerationBlueprint => {
@@ -245,8 +241,6 @@ export default function WorldGenerator() {
           preset: skeletonPreset,
           counts: skeletonCounts,
         },
-        provider: llm.provider,
-        model: llm.model,
       });
       return response.data;
     },

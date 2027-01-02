@@ -178,6 +178,8 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../platform/llm/live/LlmLiveBroker": {COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: {subscribe: () => () => {}}},
     });
     const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+      "node:crypto": require("node:crypto"),
+      "@ai-novel/shared/types/agentConversation/turn": require("@ai-novel/shared/types/agentConversation/turn"),
       "../../middleware/errorHandler": errors, "./AgentReplyLive": {agentReplyLive},
       "./http/streamReply": {}, "./discussionHistory": {recentAgentDiscussion: () => []},
     });
@@ -201,6 +203,8 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../../modules/agentConversation": conversation, "../../../modules/director": {artifactContentHash: () => "hash"},
       "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
       "../../../llm/usageTracking": {runWithLlmUsageTracking: (_, run) => run()},
+      "../../../llm/invokeTimeout": {resolveDefaultLlmRequestTimeoutMs: () => 60_000},
+      "./turnTelemetry": {runBookOpeningObservedTurn: (_meta, run) => run()},
       "../../../prompting/core/promptRunner": {streamStructuredPrompt: async () => ({stream: (async function* () {})(),
         complete: Promise.resolve({output: {replyText: "方案就绪", brief: {workingTitle: "小店", logline: "修表匠最后的选择"}, readyToLaunch: true, quickReplies: [], missingNotes: []}})})},
       "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": {bookOpeningAgentPrompt: {}, selectBookOpeningAgentPrompt: () => ({})},
@@ -245,6 +249,8 @@ test("relaxed over-length model output completes and persists a clamped brief in
     "../../platform/llm/live/LlmLiveBroker": { COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: { subscribe: () => () => {} } },
   });
   const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+    "node:crypto": require("node:crypto"),
+    "@ai-novel/shared/types/agentConversation/turn": require("@ai-novel/shared/types/agentConversation/turn"),
     "../../middleware/errorHandler": errors, "./AgentReplyLive": { agentReplyLive },
     "./http/streamReply": {}, "./discussionHistory": { recentAgentDiscussion: () => [] },
   });
@@ -266,6 +272,8 @@ test("relaxed over-length model output completes and persists a clamped brief in
     "../../../modules/agentConversation": conversation, "../../../modules/director": { artifactContentHash: () => "hash" },
     "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
     "../../../llm/usageTracking": { runWithLlmUsageTracking: (_, run) => run() },
+    "../../../llm/invokeTimeout": { resolveDefaultLlmRequestTimeoutMs: () => 60_000 },
+    "./turnTelemetry": { runBookOpeningObservedTurn: (_meta, run) => run() },
     "../../../prompting/core/promptRunner": {
       streamStructuredPrompt: async () => ({
         stream: (async function* () {})(),

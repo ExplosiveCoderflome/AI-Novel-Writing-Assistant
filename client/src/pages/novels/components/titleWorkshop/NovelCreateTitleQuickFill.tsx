@@ -27,7 +27,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
-import { useLLMStore } from "@/store/llmStore";
 import TitleSuggestionList from "@/pages/titles/components/TitleSuggestionList";
 import { getClickRateBadgeClass, truncateText } from "@/pages/titles/titleStudio.shared";
 
@@ -67,7 +66,6 @@ export default function NovelCreateTitleQuickFill({
   onApplyTitle,
 }: NovelCreateTitleQuickFillProps) {
   useUiTranslation("novelTitleWorkshop");
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"generate" | "library">("generate");
@@ -118,10 +116,6 @@ export default function NovelCreateTitleQuickFill({
         referenceTitle: referenceTitle.trim() || undefined,
         genreId: basicForm.genreId || null,
         count: Math.min(24, Math.max(3, Math.floor(count) || DEFAULT_TITLE_COUNT)),
-        provider: llm.provider,
-        model: llm.model,
-        temperature: llm.temperature,
-        maxTokens: llm.maxTokens,
       });
       return response.data?.titles ?? [];
     },

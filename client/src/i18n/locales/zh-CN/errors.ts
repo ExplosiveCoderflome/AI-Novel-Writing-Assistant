@@ -21,6 +21,8 @@ export default {
   requestFailed: "请求失败。",
   requestStatus: "请求失败，状态码 {{status}}",
   streamFailed: "流式请求失败。",
+  streamInterrupted: "连接中断，未收到完整结果。",
+  streamIncomplete: "连接中断，未收到完成确认。请先核对已有内容，再决定是否重试。",
   openSourcePage: "打开创作页面",
   upstreamConnection: "无法连接到 {{target}}（{{code}}）。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",
   upstreamConnectionUnknown: "无法连接上游模型服务。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",

@@ -1025,7 +1025,7 @@ test("F1.3 stream lazy fallback keeps the prompt chain and completed receipt poi
     assert.equal(text, fixture.mockTransport.writerDraft.output);
 
     const usage = await waitForUsageRecords(["gpt-lazy-primary", "gpt-lazy-backup"], 2);
-    assert.equal(usage.length, 2, "lazy fallback must record the failed primary and the backup transport");
+    assert.equal(usage.length, 2, "streamTextPrompt must record the failed primary and the backup transport");
     const primary = usage.find((row) => row.model === "gpt-lazy-primary");
     const backup = usage.find((row) => row.model === "gpt-lazy-backup");
     assert.ok(primary);
@@ -1057,15 +1057,22 @@ test("F1.3 stream lazy fallback keeps the prompt chain and completed receipt poi
       // Consume the lazy fallback stream.
     }
     await structured.complete;
-    const structuredUsage = await waitForUsageRecords(["gpt-lazy-struct-primary", "gpt-lazy-struct-backup"], 2);
-    assert.equal(structuredUsage.length, 2);
-    const structPrimary = structuredUsage.find((row) => row.model === "gpt-lazy-struct-primary");
+    const structuredUsage = await waitForUsageRecords(["gpt-lazy-struct-primary", "gpt-lazy-struct-backup"], 3);
+    assert.equal(structuredUsage.length, 3);
+    const structPrimaryAttempts = structuredUsage.filter((row) => row.model === "gpt-lazy-struct-primary").sort((a, b) => a.attemptNumber - b.attemptNumber);
+    assert.equal(structPrimaryAttempts.length, 2);
+    const structPrimary = structPrimaryAttempts[0];
+    const structPrimaryRetry = structPrimaryAttempts[1];
     const structBackup = structuredUsage.find((row) => row.model === "gpt-lazy-struct-backup");
     assert.ok(structPrimary);
+    assert.ok(structPrimaryRetry);
     assert.ok(structBackup);
+    assert.equal(structPrimary.status, "failed");
+    assert.equal(structPrimaryRetry.status, "failed");
     assert.equal(structBackup.chainId, structPrimary.chainId);
-    assert.deepEqual([structPrimary.attemptNumber, structBackup.attemptNumber], [1, 2]);
-    assert.equal(structBackup.parentInvocationId, structPrimary.id);
+    assert.deepEqual([structPrimary.attemptNumber, structPrimaryRetry.attemptNumber, structBackup.attemptNumber], [1, 2, 3]);
+    assert.equal(structPrimaryRetry.parentInvocationId, structPrimary.id);
+    assert.equal(structBackup.parentInvocationId, structPrimaryRetry.id);
   } finally {
     promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
     await routeFallbackSettings.saveRouteFallbackSettings({
