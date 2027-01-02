@@ -12,7 +12,8 @@ use crate::mission_quality::{
 };
 use crate::mission_recipes::verify_expected_artifacts;
 use crate::mission_workers::{
-    resolve_agy_bin, resolve_hermes_bin, run_agy_worker, run_hermes_worker, run_local_4090_worker,
+    resolve_agy_bin, resolve_hermes_bin, run_agy_worker, run_hermes_refusal_fallback,
+    run_hermes_worker, run_local_4090_refusal_fallback, run_local_4090_worker,
     strip_ansi,
 };
 use crate::mission_workspace::{
@@ -472,9 +473,9 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
                     }
                 }
                 let fb = if crate::mission_workers::resolve_hermes_bin().is_some() {
-                    run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted)
+                    run_hermes_refusal_fallback(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted)
                 } else {
-                    run_local_4090_worker(&worker_prompt, timeout_secs)
+                    run_local_4090_refusal_fallback(&worker_prompt, timeout_secs)
                 };
                 if fb.status == "completed" {
                     outcome = fb;

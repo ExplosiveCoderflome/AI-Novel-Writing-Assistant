@@ -7,10 +7,7 @@
 use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
 use crate::mission_runner::validate_mission_constitution;
-use crate::mission_workers::{
-    resolve_agy_bin, run_agy_worker, run_readonly_review_worker, sanitize_effort,
-    strip_ansi,
-};
+use crate::mission_workers::{resolve_agy_bin, sanitize_effort, strip_ansi};
 use crate::mission_workspace::{
     ensure_project_branch_worktree, load_workspace_aliases, validate_alias_path,
     validate_project_branch_name,
@@ -22,7 +19,8 @@ use crate::project_loop_checks::{
 use crate::project_loop_helpers::{
     append_test_report, archive_assumptions_before_commit, build_milestone_kb_brief,
     build_readonly_review_prompt, build_review_fix_prompt, check_worktree_porcelain_safety,
-    parse_review_verdict, truncate_chars, ProjectRunProgress, ReviewVerdict,
+    parse_review_verdict, run_project_review_with_fallback, run_project_worker_with_fallback,
+    truncate_chars, ProjectRunProgress, ReviewVerdict,
 };
 use chrono::Utc;
 use ga_core::ledger::FlightRecorder;
@@ -522,7 +520,9 @@ fn execute_single_milestone(
         rounds_used = round;
         update_progress(progress, &ms_clone.id, "working", round, 0);
         let prompt = build_milestone_prompt(&st.data_dir, wt_dir, ms_clone, round, &verify_out);
-        let out = run_agy_worker(&prompt, wt_dir, &[], "worktree", effort_t, 900, cancel_flag, &st.halted);
+        let (out, _fb) = run_project_worker_with_fallback(st, alias_t, &ms_clone.id, &prompt, wt_dir, effort_t, 900, cancel_flag, || {
+            update_progress(progress, &ms_clone.id, "working_ollama_fallback", round, 0);
+        });
         if out.status != "completed" {
             run_error = format!("worker {} on round {round}: {}", out.status, strip_ansi(&out.error));
             verify_out = run_error.clone();
@@ -547,10 +547,11 @@ fn execute_single_milestone(
         for rev_round in 1..=MAX_REVIEW_ROUNDS {
             update_progress(progress, &ms_clone.id, "reviewing", rounds_used, rev_round);
             let rev_prompt = build_readonly_review_prompt(&ms_clone.id, &ms_clone.title);
-            let rev = run_readonly_review_worker("agy", &rev_prompt, wt_dir, 240, cancel_flag, &st.halted);
+            let (rev, rev_fb) = run_project_review_with_fallback(st, alias_t, &ms_clone.id, &rev_prompt, wt_dir, cancel_flag);
             let clean_rev = strip_ansi(&rev.stdout).trim().to_string();
             let (verdict, summary) = parse_review_verdict(rev.status, &clean_rev);
-            review_note = format!("[agy round {rev_round}: {} / {}] {}", rev.status, verdict.as_str(), truncate_chars(&clean_rev, 3000));
+            let engine_tag = if rev_fb.is_some() { "ollama-fallback" } else { "agy" };
+            review_note = format!("[{engine_tag} round {rev_round}: {} / {}] {}", rev.status, verdict.as_str(), truncate_chars(&clean_rev, 3000));
             if verdict == ReviewVerdict::Pass { review_passed = true; break; }
             if rev_round >= MAX_REVIEW_ROUNDS || cancel_flag.load(Ordering::SeqCst) || st.halted.load(Ordering::SeqCst) {
                 run_error = format!("readonly review blocked commit (round {rev_round}): {summary}");
@@ -558,7 +559,9 @@ fn execute_single_milestone(
             }
             update_progress(progress, &ms_clone.id, "review_fixing", rounds_used, rev_round);
             let fix_prompt = build_review_fix_prompt(&ms_clone.id, &ms_clone.title, &ms_clone.verify_cmd, &clean_rev, rev_round);
-            let fix_out = run_agy_worker(&fix_prompt, wt_dir, &[], "worktree", effort_t, 900, cancel_flag, &st.halted);
+            let (fix_out, _fix_fb) = run_project_worker_with_fallback(st, alias_t, &ms_clone.id, &fix_prompt, wt_dir, effort_t, 900, cancel_flag, || {
+                update_progress(progress, &ms_clone.id, "review_fixing_ollama_fallback", rounds_used, rev_round);
+            });
             let extra_assump = archive_assumptions_before_commit(&st.data_dir, wt_dir, alias_t, &ms_clone.id);
             if !extra_assump.is_empty() { assumptions = extra_assump; }
             if fix_out.status != "completed" {
@@ -569,7 +572,9 @@ fn execute_single_milestone(
             let (mut v_ok, mut v_tail) = run_verify_cmd(&ms_clone.verify_cmd, wt_dir, cancel_flag, &st.halted);
             if !v_ok && !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
                 let retry_p = build_milestone_prompt(&st.data_dir, wt_dir, ms_clone, 2, &v_tail);
-                let _ = run_agy_worker(&retry_p, wt_dir, &[], "worktree", effort_t, 900, cancel_flag, &st.halted);
+                let _ = run_project_worker_with_fallback(st, alias_t, &ms_clone.id, &retry_p, wt_dir, effort_t, 900, cancel_flag, || {
+                    update_progress(progress, &ms_clone.id, "working_ollama_fallback", rounds_used, rev_round);
+                });
                 let _ = archive_assumptions_before_commit(&st.data_dir, wt_dir, alias_t, &ms_clone.id);
                 let (v2_ok, v2_tail) = run_verify_cmd(&ms_clone.verify_cmd, wt_dir, cancel_flag, &st.halted);
                 v_ok = v2_ok; v_tail = v2_tail;

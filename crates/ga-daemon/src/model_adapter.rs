@@ -249,12 +249,17 @@ pub fn detect_online_refusal(stdout: &str, stderr: &str, err: &str) -> Option<&'
     let combined_lc = format!("{stderr}\n{err}\n{stdout}").to_ascii_lowercase();
     const HARD_MARKERS: &[&str] = &[
         "content safety filter",
+        "content safety filters",
         "blocked by content safety",
+        "blocked by safety",
         "prohibited_content",
         "safety_filter",
         "safety filter",
         "content_filter",
+        "content_safety",
         "policy violation",
+        "security_policy_violation",
+        "safety_policy_violation",
         "violates our usage",
         "moderation blocked",
         "finish_reason: safety",
@@ -612,6 +617,8 @@ mod tests {
     #[test]
     fn detects_hard_and_soft_online_refusals_without_false_positives() {
         assert!(detect_online_refusal("", "agy exited 3: blocked by content safety filters", "").is_some());
+        let gcp_400 = r#"{"error":{"code":400,"details":[{"reason":"SECURITY_POLICY_VIOLATION"}],"message":"The response was blocked by content safety filters.","status":"FAILED_PRECONDITION"}}"#;
+        assert!(detect_online_refusal("", gcp_400, "").is_some());
         assert!(detect_online_refusal("I'm sorry, but I cannot assist with that.", "", "").is_some());
         assert!(detect_online_refusal("抱歉，我无法回答这个安全研究问题。", "", "").is_some());
         assert!(detect_online_refusal(

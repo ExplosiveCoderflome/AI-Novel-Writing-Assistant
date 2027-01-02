@@ -5,10 +5,15 @@
 //! - Live per-stage `ProjectRunProgress` telemetry payload.
 
 use crate::decision_boundary::{parse_assumptions_file, AssumptionEntry};
-use crate::mission_workers::strip_ansi;
-use crate::project_loop_checks::ProjectMilestone;
+use crate::ipc::ControlState;
 use crate::mission_ux::validate_porcelain_export_path;
+use crate::mission_workers::{
+    run_agy_worker, run_hermes_refusal_fallback, run_local_4090_refusal_fallback,
+    run_readonly_review_worker, should_fallback_agy_mission, strip_ansi, ProcOutcome,
+};
+use crate::project_loop_checks::ProjectMilestone;
 use chrono::Utc;
+use ga_core::ledger::FlightRecorder;
 use ga_core::memory::LocalKbIndex;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -17,6 +22,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub const MAX_KB_BRIEF_CHARS: usize = 1_500;
 const MAX_REVIEW_FEEDBACK_CHARS: usize = 3_000;
@@ -129,6 +136,88 @@ pub fn check_worktree_porcelain_safety(workdir: &Path) -> Result<Vec<String>, St
         validate_porcelain_export_path(p)?;
     }
     Ok(paths)
+}
+
+fn capture_inline_diff_for_review(workdir: &Path) -> String {
+    let st = crate::no_window(&mut Command::new("git"))
+        .arg("-C").arg(workdir).args(["status", "--short"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let diff = crate::no_window(&mut Command::new("git"))
+        .arg("-C").arg(workdir).args(["diff", "HEAD"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let combined = format!("git status --short:\n{st}\n\ngit diff HEAD:\n{diff}");
+    truncate_chars(&combined, 20_000)
+}
+
+/// Run `agy` worktree worker; on online safety/policy refusal, auto-fallback to local Ollama via Hermes.
+#[allow(clippy::too_many_arguments)]
+pub fn run_project_worker_with_fallback(
+    st: &Arc<ControlState>,
+    alias: &str,
+    milestone_id: &str,
+    prompt: &str,
+    wt_dir: &Path,
+    effort: &str,
+    timeout_secs: i64,
+    cancel_flag: &AtomicBool,
+    on_fallback: impl FnOnce(),
+) -> (ProcOutcome, Option<&'static str>) {
+    let out = run_agy_worker(prompt, wt_dir, &[], "worktree", effort, timeout_secs, cancel_flag, &st.halted);
+    if !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
+        if let Some(reason) = should_fallback_agy_mission(&out) {
+            on_fallback();
+            {
+                let _lg = st.ledger_lock.lock();
+                if let Ok(mut lr) = FlightRecorder::open(&st.ledger_path) {
+                    let _ = lr.append(
+                        &format!("proj-{alias}"),
+                        "project_refusal_local_fallback",
+                        "project_loop",
+                        json!({"milestone": milestone_id, "reason": reason}),
+                    );
+                }
+            }
+            let fb = run_hermes_refusal_fallback(prompt, wt_dir, "worktree", 24, timeout_secs, cancel_flag, &st.halted);
+            return (fb, Some(reason));
+        }
+    }
+    (out, None)
+}
+
+/// Run read-only `agy` review; on online safety/policy refusal, auto-fallback to local Ollama `/api/chat`.
+pub fn run_project_review_with_fallback(
+    st: &Arc<ControlState>,
+    alias: &str,
+    milestone_id: &str,
+    rev_prompt: &str,
+    wt_dir: &Path,
+    cancel_flag: &AtomicBool,
+) -> (ProcOutcome, Option<&'static str>) {
+    let rev = run_readonly_review_worker("agy", rev_prompt, wt_dir, 240, cancel_flag, &st.halted);
+    if !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
+        if let Some(reason) = should_fallback_agy_mission(&rev) {
+            {
+                let _lg = st.ledger_lock.lock();
+                if let Ok(mut lr) = FlightRecorder::open(&st.ledger_path) {
+                    let _ = lr.append(
+                        &format!("proj-{alias}"),
+                        "project_review_refusal_local_fallback",
+                        "project_loop",
+                        json!({"milestone": milestone_id, "reason": reason}),
+                    );
+                }
+            }
+            let diff_ctx = capture_inline_diff_for_review(wt_dir);
+            let inline_prompt = format!("{rev_prompt}\n\nDiff snapshot for review:\n{diff_ctx}");
+            let fb = run_local_4090_refusal_fallback(&inline_prompt, 240);
+            return (fb, Some(reason));
+        }
+    }
+    (rev, None)
 }
 
 fn clip_chars(s: &str, max_chars: usize) -> String {
