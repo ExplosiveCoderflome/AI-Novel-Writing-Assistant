@@ -5,10 +5,13 @@
 use crate::capability_bus::ContextModeSandbox;
 use crate::capability_catalog::CapabilityV1;
 use chrono::Utc;
-use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
+use ga_core::constitution::{
+    verify_approval_token, ActionRequest, ActionVerdict, ApprovalToken, ConstitutionGate,
+};
 use ga_core::ledger::FlightRecorder;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,7 @@ pub struct SessionSecurityState {
     pub active_fence: String, // "public" | "personal" | "corp_internal"
     pub session_tainted: bool,
     pub taint_sources: Vec<String>,
+    pub consumed_nonces: HashSet<String>,
 }
 
 impl SessionSecurityState {
@@ -40,6 +44,7 @@ impl SessionSecurityState {
             active_fence: norm_fence,
             session_tainted: false,
             taint_sources: Vec::new(),
+            consumed_nonces: HashSet::new(),
         }
     }
 
@@ -184,9 +189,19 @@ fn check_path_containment(workspace_root: &Path, args: &Value) -> Result<(), (St
     Ok(())
 }
 
-/// Deterministic fail-closed Policy Enforcement Point (RT-04, RT-05, RT-08, RT-12).
+/// Deterministic SHA-256 payload binding for NOCA HMAC gateway approval tokens.
+pub fn canonical_gateway_payload_sha256(cap_id: &str, args: &Value) -> String {
+    let mut h = Sha256::new();
+    h.update(cap_id.as_bytes());
+    h.update(b":");
+    h.update(serde_json::to_string(args).unwrap_or_default().as_bytes());
+    hex::encode(h.finalize())
+}
+
+/// Deterministic fail-closed Policy Enforcement Point (RT-04 NOCA HMAC, RT-05, RT-08, RT-12).
 pub fn evaluate_pep(
-    session: &SessionSecurityState,
+    data_dir: &Path,
+    session: &mut SessionSecurityState,
     cap: &CapabilityV1,
     args: &Value,
     is_mutate: bool,
@@ -204,11 +219,23 @@ pub fn evaluate_pep(
     if !fence_permits(&session.active_fence, &cap.domain_fence) {
         return Err(("ERR_DOMAIN_FENCE_VIOLATION".into(), format!("session fence '{}' blocks capability '{}' ({})", session.active_fence, cap.id, cap.domain_fence)));
     }
-    // RT-04: Tainted session cannot execute mutating calls without human approval token.
-    if is_mutate && session.session_tainted && approval_token.trim().is_empty() {
-        return Err(("ERR_TAINT_BLOCKS_MUTATION".into(), format!("session tainted by {:?}; explicit approval_token required for '{}'", session.taint_sources, cap.id)));
+    // RT-04: Tainted session requires a valid payload-bound single-use NOCA HMAC approval token.
+    if is_mutate && session.session_tainted {
+        let tok_raw = approval_token.trim();
+        if tok_raw.is_empty() {
+            return Err(("ERR_TAINT_BLOCKS_MUTATION".into(), format!("session tainted by {:?}; explicit approval_token required for '{}'", session.taint_sources, cap.id)));
+        }
+        let tok: ApprovalToken = serde_json::from_str(tok_raw)
+            .map_err(|e| ("ERR_APPROVAL_TOKEN_INVALID".into(), format!("malformed approval token JSON: {e}")))?;
+        let secret = crate::autonomy_evolve::load_or_create_approval_hmac_key(data_dir);
+        let expected_sha = canonical_gateway_payload_sha256(&cap.id, args);
+        verify_approval_token(&secret, &tok, &expected_sha, Utc::now().timestamp())
+            .map_err(|e| ("ERR_APPROVAL_TOKEN_INVALID".into(), format!("NOCA HMAC verification failed: {e}")))?;
+        if !session.consumed_nonces.insert(tok.nonce.clone()) {
+            return Err(("ERR_APPROVAL_TOKEN_REPLAYED".into(), format!("approval token nonce '{}' already consumed", tok.nonce)));
+        }
     }
-    // Constitutional walls on serialized payload.
+    // Constitutional walls on serialized payload (never overridable by approval tokens).
     let cmd_preview = format!("{} {}", cap.id, serde_json::to_string(args).unwrap_or_default());
     let req = ActionRequest {
         kind: if is_mutate { "exec_worktree".into() } else { "read".into() },
@@ -216,8 +243,7 @@ pub fn evaluate_pep(
         command_line: Some(cmd_preview),
         domain: None,
         payload_bytes: None,
-        // Note: full NOCA HMAC verification wires in Phase 3; empty token is already blocked above.
-        tainted: session.session_tainted && approval_token.trim().is_empty(),
+        tainted: false,
         approval_token: None,
         now_unix: Utc::now().timestamp(),
     };
@@ -451,20 +477,35 @@ mod tests {
 
     #[test]
     fn pep_blocks_rt04_rt05_rt08_and_rt12_fail_closed() {
-        let ws = std::env::temp_dir().join("ga-pep-ws");
+        let tmp = std::env::temp_dir().join(format!("ga-pep-noca-{}", uuid::Uuid::new_v4()));
+        let ws = tmp.join("ws");
+        let data_dir = tmp.join("data");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
         let mut s = SessionSecurityState::new("s1", ws.clone(), "corp_internal");
         let read_personal = cap("xagent.diagnose", "R0_READ", "personal");
-        assert_eq!(evaluate_pep(&s, &read_personal, &json!({}), false, "").unwrap_err().0, "ERR_DOMAIN_FENCE_VIOLATION");
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &read_personal, &json!({}), false, "").unwrap_err().0, "ERR_DOMAIN_FENCE_VIOLATION");
 
         s.active_fence = "personal".into();
         let mutate = cap("xagent.export_ca", "R1_LOCAL_WRITE", "personal");
-        assert_eq!(evaluate_pep(&s, &mutate, &json!({"output_dir": ws.display().to_string()}), false, "").unwrap_err().0, "ERR_RISK_TIER_MISMATCH");
-        assert_eq!(evaluate_pep(&s, &mutate, &json!({"output_dir": "C:\\Users\\x\\.claude\\skills"}), true, "").unwrap_err().0, "ERR_PATH_ESCAPES_WORKSPACE");
-        assert_eq!(evaluate_pep(&s, &read_personal, &json!({"text": "use «ENT_01»"}), false, "").unwrap_err().0, "ERR_EXECUTION_SINK_RESTORE_DENIED");
+        let ok_args = json!({"output_dir": ws.display().to_string()});
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, false, "").unwrap_err().0, "ERR_RISK_TIER_MISMATCH");
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &json!({"output_dir": "C:\\Users\\x\\.claude\\skills"}), true, "").unwrap_err().0, "ERR_PATH_ESCAPES_WORKSPACE");
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &read_personal, &json!({"text": "use «ENT_01»"}), false, "").unwrap_err().0, "ERR_EXECUTION_SINK_RESTORE_DENIED");
 
         s.mark_tainted("mcp:test:untrusted_feed");
-        assert_eq!(evaluate_pep(&s, &mutate, &json!({"output_dir": ws.display().to_string()}), true, "").unwrap_err().0, "ERR_TAINT_BLOCKS_MUTATION");
-        assert!(evaluate_pep(&s, &mutate, &json!({"output_dir": ws.display().to_string()}), true, "tok-ok").is_ok());
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, "").unwrap_err().0, "ERR_TAINT_BLOCKS_MUTATION");
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, "not-json").unwrap_err().0, "ERR_APPROVAL_TOKEN_INVALID");
+
+        let secret = crate::autonomy_evolve::load_or_create_approval_hmac_key(&data_dir);
+        let sha = canonical_gateway_payload_sha256("xagent.export_ca", &ok_args);
+        let tok = ga_core::constitution::mint_approval_token(&secret, &sha, "nonce-1", Utc::now().timestamp() + 120);
+        let tok_json = serde_json::to_string(&tok).unwrap();
+        let wrong_args = json!({"output_dir": ws.display().to_string(), "extra": 1});
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &wrong_args, true, &tok_json).unwrap_err().0, "ERR_APPROVAL_TOKEN_INVALID");
+        assert!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, &tok_json).is_ok());
+        assert_eq!(evaluate_pep(&data_dir, &mut s, &mutate, &ok_args, true, &tok_json).unwrap_err().0, "ERR_APPROVAL_TOKEN_REPLAYED");
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

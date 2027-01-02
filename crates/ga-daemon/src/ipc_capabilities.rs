@@ -103,6 +103,27 @@ pub fn try_handle_capabilities(
                 "tools": tools,
             })))
         }
+        ("POST", "/capabilities/gateway/mint-approval") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let cid = val.get("capability_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if cid.is_empty() {
+                return Some(write_json(stream, 400, json!({"error": "capability_id required"})));
+            }
+            let args = val.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let ttl = val.get("ttl_secs").and_then(|v| v.as_i64()).unwrap_or(300).clamp(30, 600);
+            let payload_sha = crate::mcp_gateway_policy::canonical_gateway_payload_sha256(cid, &args);
+            let secret = crate::autonomy_evolve::load_or_create_approval_hmac_key(&state.data_dir);
+            let nonce = uuid::Uuid::new_v4().simple().to_string();
+            let expires = chrono::Utc::now().timestamp() + ttl;
+            let tok = ga_core::constitution::mint_approval_token(&secret, &payload_sha, &nonce, expires);
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = ga_core::ledger::FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(cid, "gateway_approval_minted", "ipc_capabilities", json!({"payload_sha256": payload_sha, "ttl_secs": ttl}));
+                }
+            }
+            Some(write_json(stream, 200, json!({"approval_token": serde_json::to_string(&tok).unwrap_or_default(), "payload_sha256": payload_sha, "expires_at_unix": expires})))
+        }
         ("POST", "/capabilities/refresh") => {
             let t0 = Instant::now();
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
