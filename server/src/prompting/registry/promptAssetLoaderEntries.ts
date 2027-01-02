@@ -860,7 +860,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/branching/modelRecommendation.prompts").modelRecommendationPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.branching.audition_scene@v1",
+    key: "novel.branching.audition_scene@v2",
     load: () => require("../prompts/novel/branching/modelAudition.prompts").auditionScenePrompt as UnknownPromptAsset,
   },
   {

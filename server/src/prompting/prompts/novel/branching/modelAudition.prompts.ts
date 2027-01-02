@@ -11,7 +11,7 @@ export interface AuditionPromptInput {
 /** An isolated continuation exercise. No book, retrieval, profile or draft context. */
 export const auditionScenePrompt: PromptAsset<AuditionPromptInput, string> = {
   id: "novel.branching.audition_scene",
-  version: "v1",
+  version: "v2",
   taskType: "writer",
   mode: "text",
   language: "zh",

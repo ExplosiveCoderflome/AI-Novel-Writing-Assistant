@@ -512,9 +512,11 @@ export const novelExamples: Record<string, unknown> = {
       right: { alias: "M2", wins: 1, retained: 0, undone: 1 },
     }],
   },
-  "novel.branching.audition_scene@v1": {
+  "novel.branching.audition_scene@v2": {
     excerpt: "掌柜把酒壶提来，熟门熟路地摆了两只杯子。",
     question: "写兄弟决裂的一刻。两人都没有提起争执。",
+    guidance: "用分酒时的动作表现疏远。",
+    avoid: "不要让掌柜出面劝和。",
   },
   "novel.branching.explore_routes@v1": {
     bookTitle: "〈书名〉",
