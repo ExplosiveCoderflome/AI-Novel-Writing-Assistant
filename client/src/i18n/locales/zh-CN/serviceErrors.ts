@@ -970,6 +970,7 @@ export default {
   "historicalSnapshotBranchMismatch": "历史快照 {{revisionId}} 无法证明归属实验分支 {{branchId}}，已拒绝混用主线历史稿与实验分支。",
   "storyBranchMergeDisabled": "整条路线不能直接写入正文。请从已保存的试演中选择一段原文，再核对试写内容。",
   "storyBranchSceneSelection": "请选择有试写的路线和分叉后至少有两段正文的章节。只能替换其中一段，且试写需要与原文不同。",
+  "providerResolutionUnavailable": "暂时读不到运行设置，请检查是否已保存厂商和默认模型。",
   "storyBranchSceneStale": "试演已结束或章节发生变化。请重新打开试演，核对分叉章和目标章后再选择。",
   // Batch3-D3
   "authorPreferenceSceneTagRequired": "指定场景的偏好必须填写场景名称。",

@@ -1,4 +1,39 @@
 export default {
+  "resolution": {
+    "title": "当前生效的厂商设置",
+    "scope": "按本次服务启动后的默认设置查看。具体任务可能另选模型，请在调用记录中核对。",
+    "loading": "正在读取生效设置…",
+    "unavailable": "暂时读不到运行设置，请检查是否已保存厂商和默认模型。",
+    "same": "与已保存的连接和模型设置一致。",
+    "different": "当前进程与已保存的设置有差异。请核对后重新保存，或重启服务再刷新。",
+    "noSaved": "未找到启用的厂商设置。",
+    "refresh": "刷新设置摘要",
+    "copy": "复制脱敏摘要",
+    "copied": "已复制脱敏摘要。",
+    "copyFailed": "未能复制，请允许剪贴板访问后重试。",
+    "connection": "{{host}} · 协议 {{protocol}} · 鉴权 {{auth}} · 推理 {{effort}}",
+    "defaultEffort": "默认",
+    "off": "关闭",
+    "fallback": "本次使用备用模型",
+    "degraded": "本次路由已降级",
+    "source": {
+      "cache": "读取自进程缓存",
+      "saved": "读取自已保存设置",
+      "defaults": "环境或内置默认值",
+      "override": "请求指定的连接"
+    },
+    "route": {
+      "task": "任务路由",
+      "explicit": "指定模型",
+      "provider": "厂商默认模型"
+    },
+    "failure": {
+      "cancelled": "请求已取消",
+      "partial": "仅收到部分内容",
+      "request": "请求失败",
+      "structure": "返回内容未通过格式检查"
+    }
+  },
   "balanceDataMissing": "{{provider}} 未返回可用余额信息。",
   "balanceHttpError": "请求失败（{{status}}）",
   "saved": "厂商配置已保存。",

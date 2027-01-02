@@ -1,3 +1,4 @@
+import { ProviderResolution } from "./ProviderResolution";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MAX_MODEL_TOKEN_LIMIT } from "@ai-novel/shared/types/llm";
@@ -225,6 +226,13 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
           </Button>
         ) : null}
       </div>
+
+      {provider.isConfigured || provider.currentAuthMode === "none" ? (
+        <ProviderResolution
+          key={[provider.provider, provider.currentAuthMode, provider.reasoningEnabled, provider.reasoningEffort].join(":")}
+          provider={provider.provider}
+        />
+      ) : null}
 
       {availableModels.length > 0 ? (
         <div className="space-y-1">

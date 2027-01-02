@@ -1,4 +1,5 @@
 export * from "./domain/types";
+export { diagnosticHost, finishResolution, readResolution } from "./domain/resolutionDiagnostics";
 export { extractLlmTokenUsage } from "./domain/normalizeUsage";
 export { mergeStreamTokenUsage, sumTokenUsage } from "./domain/mergeUsage";
 export { summarizeUsage } from "./domain/summarizeUsage";

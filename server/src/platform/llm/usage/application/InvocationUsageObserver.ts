@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
+import type { LlmOutputBudgetTrace, LlmResolutionDiagnostics } from "@ai-novel/shared/types/llmUsage";
 import type { LlmTokenUsageSnapshot, UsageProtocol } from "../domain/types";
 export interface InvocationUsageRecord {
+    resolutionDiagnostics?: LlmResolutionDiagnostics;
     invocationId: string;
     durationMs?: number | null;
     firstTokenMs?: number | null;
