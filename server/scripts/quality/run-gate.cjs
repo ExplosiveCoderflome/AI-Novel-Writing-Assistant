@@ -276,6 +276,7 @@ const tests = [
   "tests/branchScene691HttpSqlite.test.js",
   "tests/modelAuditionSqlite.test.js",
   "tests/modelAuditionInsightsSqlite.test.js",
+  "tests/laterCluesSqlite.test.js",
   "tests/modelRecommendationsSqlite.test.js",
   "tests/antiAiRules793Sqlite.test.js",
   "tests/stageARevisionHandoffLoop.test.js",
