@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { BookFeedbackRulesDrawer } from "@/pages/directorNext/workspace/editing/BookFeedbackRulesDrawer";
 import type { ChapterEditorSessionState } from "./chapterEditorTypes";
 import { ChapterEditorActions, type ChapterEditorActionsProps } from "./assistant";
-import FocusedReviewPanel, { type FocusedReviewResult } from "./assistant/FocusedReviewPanel";
+import FocusedReviewPanel, { type FocusedReviewPanelProps } from "./assistant/FocusedReviewPanel";
 import { CandidateLoadingState } from "./CandidateLoadingState";
 
 interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
@@ -27,15 +27,8 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   saveContrastOnAccept?: boolean;
   onSaveContrastOnAcceptChange?: (checked: boolean) => void;
   onRemoveFeedbackPair?: (aiPattern: string) => void;
-  focusedReviewInstruction: string;
-  onFocusedReviewInstructionChange: (value: string) => void;
-  onRunFocusedReview: () => void;
-  focusedReviewResult: FocusedReviewResult | null;
-  focusedReviewError?: string | null;
-  focusedReviewStale?: boolean;
-  isFocusedReviewing: boolean;
-  onUseFocusedReviewSuggestion: (issue: import("@ai-novel/shared/types/novel").ReviewIssue) => void;
-  onLocateFocusedReviewIssue: (index: number) => void;
+  focusedReview: Omit<FocusedReviewPanelProps, "disabled">;
+  blockedReviewPreview?: boolean;
   onSelectCandidate: (candidateId: string) => void;
   onToggleDiffChange: (changeId: string) => void;
   onSelectAllChanges: (selected: boolean) => void;
@@ -124,18 +117,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
         {isIdle && effectivePanelTab === "polish" ? <>
           {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("analyzingChapterIssues", {ns: "chapterEditor"})}</p> : null}
           <ChapterEditorActions {...props} />
-          <FocusedReviewPanel
-            instruction={props.focusedReviewInstruction}
-            onInstructionChange={props.onFocusedReviewInstructionChange}
-            onRun={props.onRunFocusedReview}
-            isPending={props.isFocusedReviewing}
-            result={props.focusedReviewResult}
-            error={props.focusedReviewError}
-            stale={props.focusedReviewStale}
-            disabled={isGenerating || !isIdle}
-            onUseSuggestion={props.onUseFocusedReviewSuggestion}
-            onLocateIssue={props.onLocateFocusedReviewIssue}
-          />
+          <FocusedReviewPanel {...props.focusedReview} disabled={isGenerating || !isIdle} />
           {humanFeedbackSummary && humanFeedbackSummary.contrastPairs.length > 0 ? (
             <div className="space-y-2 border-t border-border/50 pt-3">
               <Button
@@ -287,8 +269,8 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button size="sm" variant="outline" onClick={onReject} disabled={isIdle || session.status === "loading" || isApplying}>{uiI18n.t("rejectAll", {ns: "chapterEditor"})}</Button>
-          <Button size="sm" variant="outline" onClick={onRegenerate} disabled={isIdle || session.status === "loading" || isApplying}>{uiI18n.t("regenerate", {ns: "chapterEditor"})}</Button>
-          <Button size="sm" onClick={onAccept} disabled={session.status !== "ready" || !activeCandidate || isApplying || selectedDiffCount === 0 || !hasSelectedChanges}>
+          <Button size="sm" variant="outline" onClick={onRegenerate} disabled={props.blockedReviewPreview || isIdle || session.status === "loading" || isApplying}>{uiI18n.t("regenerate", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" onClick={onAccept} disabled={props.blockedReviewPreview || session.status !== "ready" || !activeCandidate || isApplying || selectedDiffCount === 0 || !hasSelectedChanges}>
             {isApplying ? uiI18n.t("savingEllipsis", {ns: "chapterEditor"}) : session.mode === "continuation" ? (selectedDiffCount === diffChanges.length ? uiI18n.t("insertIntoManuscript", {ns: "chapterEditor"}) : uiI18n.t("insertSelected", {ns: "chapterEditor"})) : selectedDiffCount === diffChanges.length ? uiI18n.t("acceptAll", {ns: "chapterEditor"}) : uiI18n.t("acceptSelected", {ns: "chapterEditor"})}
           </Button>
         </div>

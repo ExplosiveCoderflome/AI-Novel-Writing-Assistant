@@ -1,26 +1,24 @@
 import { useEffect, useState } from "react";
-import type { QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
+import type { ChapterEditorTargetRange, QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import type { FocusedReviewEvidenceLocation } from "./focusedReviewEvidence";
+import type { FocusedReviewEvidenceLocation, FocusedReviewFocusState } from "./focusedReviewEvidence";
+import { reviewTarget } from "./focusedReviewRevision";
+import type { ReviewReport } from "./useChapterReview";
 
-export interface FocusedReviewResult {
-  score: QualityScore;
-  issues: ReviewIssue[];
-  contentSnapshot: string;
-  locations: FocusedReviewEvidenceLocation[];
-}
-
-interface Props {
+export interface FocusedReviewPanelProps {
+  focus: FocusedReviewFocusState;
+  selection: ChapterEditorTargetRange | null;
+  locked: boolean;
   instruction: string;
   onInstructionChange: (value: string) => void;
   onRun: () => void;
   isPending: boolean;
-  result: FocusedReviewResult | null;
+  result: (ReviewReport & { locations: FocusedReviewEvidenceLocation[] }) | null;
   error?: string | null;
   disabled?: boolean;
   stale?: boolean;
-  onUseSuggestion: (issue: ReviewIssue) => void;
+  onUseSuggestion: (index: number, instruction: string, manual: boolean) => void;
   onLocateIssue: (index: number) => void;
 }
 
@@ -63,16 +61,27 @@ export default function FocusedReviewPanel({
   error,
   disabled = false,
   stale = false,
+  focus, selection, locked,
   onUseSuggestion,
   onLocateIssue,
-}: Props) {
-  useUiTranslation("chapterEditor");
+}: FocusedReviewPanelProps) {
+  const { t } = useUiTranslation("chapterEditor");
+  const [editing, setEditing] = useState<{
+    report: ReviewReport;
+    index: number;
+    manual: boolean;
+    instruction: string;
+  } | null>(null);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const canRun = instruction.trim().length > 0 && !disabled && !isPending;
 
   useEffect(() => {
-    if (result) setOpen(true);
+    if (result) {
+      setOpen(true);
+      setExpanded(true);
+    }
+    setEditing(null);
   }, [result]);
 
   return (
@@ -107,7 +116,8 @@ export default function FocusedReviewPanel({
         {stale ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">{uiI18n.t("focusedReviewStale", { ns: "chapterEditor" })}</p> : null}
       </> : null}
       {open && result && expanded ? (
-        <div className="space-y-3 rounded-xl bg-muted/20 p-3">
+        <div className="space-y-3">
+          <p className="break-words text-xs leading-5 text-muted-foreground">{t("focusedReviewQuestion", { request: result.request })}</p>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-foreground">{uiI18n.t("focusedReviewResultTitle", { ns: "chapterEditor" })}</span>
             {scoreKeys.map((key) => (
@@ -119,31 +129,73 @@ export default function FocusedReviewPanel({
           {result.issues.length === 0 ? (
             <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("focusedReviewNoIssue", { ns: "chapterEditor" })}</p>
           ) : (
-            <div className="space-y-2">
+            <div className="divide-y divide-border/60">
               {result.issues.map((issue, index) => {
                 const location = result.locations[index];
-                const candidateLabels = location?.candidateParagraphIndices.map((paragraphIndex) => `P${paragraphIndex + 1}`).join("、");
+                const target = !stale && reviewTarget(result.contentSnapshot, location, index, focus);
+                const manual = !stale && selection && reviewTarget(result.contentSnapshot, location, index, focus, selection);
+                const active = editing?.report === result && editing.index === index ? editing : null;
+                const preview = active?.manual ? manual : target;
+                const begin = (useManual: boolean) => setEditing({
+                  report: result, index, manual: useManual, instruction: issue.fixSuggestion,
+                });
                 return (
-                  <article key={`${issue.category}:${index}`} className="space-y-2 rounded-lg bg-background/80 px-3 py-2.5 text-xs leading-5">
+                  <article key={`${issue.category}:${index}`} className="min-w-0 space-y-2 break-words py-3 text-xs leading-5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`font-medium ${issueTone(issue.severity)}`}>{uiI18n.t(severityLabels[issue.severity], { ns: "chapterEditor" })}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{uiI18n.t(categoryLabels[issue.category], { ns: "chapterEditor" })}</span>
                     </div>
                     <div><span className="text-muted-foreground">{uiI18n.t("focusedReviewEvidence", { ns: "chapterEditor" })}</span> {issue.evidence}</div>
                     <div><span className="text-muted-foreground">{uiI18n.t("focusedReviewSuggestion", { ns: "chapterEditor" })}</span> {issue.fixSuggestion}</div>
-                    {location?.status === "ambiguous" ? <p className="text-[11px] text-amber-700">{uiI18n.t("focusedReviewEvidenceAmbiguous", { ns: "chapterEditor", candidates: candidateLabels ?? "" })}</p> : null}
-                    {location?.status === "missing" ? <p className="text-[11px] text-amber-700">{uiI18n.t("focusedReviewEvidenceMissing", { ns: "chapterEditor" })}</p> : null}
-                    {location?.status === "unavailable" ? <p className="text-[11px] text-muted-foreground">{uiI18n.t("focusedReviewEvidenceUnavailable", { ns: "chapterEditor" })}</p> : null}
-                    <div className="flex flex-wrap gap-2">
-                      {location && location.status !== "missing" && location.status !== "unavailable" ? (
-                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled || stale} onClick={() => onLocateIssue(index)}>
-                          {location.status === "ambiguous" ? uiI18n.t("focusedReviewLocateNext", { ns: "chapterEditor" }) : uiI18n.t("focusedReviewLocate", { ns: "chapterEditor" })}
+                    {!stale && location.status === "ambiguous" ? (
+                      <p role="status" className="text-muted-foreground">
+                        {target ? t("focusedReviewOccurrence", { current: focus.candidateCursor + 1, total: location.candidateRanges.length })
+                          : t("focusedReviewEvidenceAmbiguous", { total: location.candidateRanges.length })}
+                      </p>
+                    ) : null}
+                    {!stale && !target && !manual && location.status !== "ambiguous" ? (
+                      <p className="text-muted-foreground">{t("focusedReviewSelectText")}</p>
+                    ) : null}
+                    {!stale ? <div className="flex flex-wrap gap-2">
+                      {location.candidateRanges.length > 0 ? (
+                        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onLocateIssue(index)}>
+                          {location.status === "ambiguous" && target ? t("focusedReviewLocateNext") : t("focusedReviewLocate")}
                         </Button>
                       ) : null}
-                      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled} onClick={() => onUseSuggestion(issue)}>
-                        {uiI18n.t("focusedReviewUseSuggestion", { ns: "chapterEditor" })}
-                      </Button>
-                    </div>
+                      {!locked && target && !active ? (
+                        <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => begin(false)}>
+                          {t("focusedReviewUseSuggestion")}
+                        </Button>
+                      ) : null}
+                      {!locked && manual && !active?.manual ? (
+                        <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => begin(true)}>
+                          {t("focusedReviewUseSelection")}
+                        </Button>
+                      ) : null}
+                    </div> : null}
+                    {active && !stale && !locked ? (
+                      <div className="space-y-2">
+                        <p className="font-medium">{t("focusedReviewRange")}</p>
+                        <blockquote aria-live="polite" className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 px-2 py-1.5">
+                          {preview ? preview.text : t("focusedReviewReselect")}
+                        </blockquote>
+                        <textarea
+                          aria-label={t("focusedReviewEditInstruction")}
+                          className="w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 focus-visible:ring-2 focus-visible:ring-ring"
+                          value={active.instruction}
+                          disabled={disabled}
+                          rows={3}
+                          onChange={(event) => setEditing({ ...active, instruction: event.target.value })}
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button type="button" size="sm" disabled={disabled || !preview || !active.instruction.trim()}
+                            onClick={() => onUseSuggestion(index, active.instruction, active.manual)}>
+                            {t("focusedReviewPreview")}
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>{t("focusedReviewCancel")}</Button>
+                        </div>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })}

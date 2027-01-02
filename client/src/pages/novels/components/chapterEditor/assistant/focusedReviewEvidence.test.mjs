@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript-legacy";
+import { replaceChapterSelection } from "@ai-novel/shared/types/chapterEditor/document";
+import { matchesReviewSource, matchesSelectionPreview, reviewTarget } from "./focusedReviewRevision.ts";
+import { mountEnvironment } from "../../../../../../tests/support/strictComponentHarness.js";
 import {
   advanceFocusedReviewFocus,
   EMPTY_FOCUSED_REVIEW_FOCUS,
@@ -194,6 +197,87 @@ test("focused review focus clears cleanly on manual cursor, selection, diagnosti
     }),
     null,
   );
+});
+
+test("review targets the confirmed occurrence and never widens or borrows a different occurrence", () => {
+  const text = "🌧️ 雨停了。她推开门。雨停了。\n\n她停下。";
+  const location = locateFocusedReviewEvidence(text, issue("雨停了。"));
+  const current = { issueIndex: 1, candidateCursor: 1 };
+  assert.equal(reviewTarget(text, location, 1, EMPTY_FOCUSED_REVIEW_FOCUS), null);
+  assert.equal(reviewTarget(text, location, 0, current), null);
+  const selected = reviewTarget(text, location, 1, current);
+  assert.equal(selected.from, text.lastIndexOf("雨停了。"));
+  assert.equal(replaceChapterSelection(text, selected, "雨又下了。"), "🌧️ 雨停了。她推开门。雨又下了。\n\n她停下。");
+  assert.ok(matchesSelectionPreview(selected, { scope: "selection", targetRange: selected }));
+  for (const wrong of [{ ...selected, from: 0 }, { ...selected, to: text.length }, { ...selected, text: "旧句" }]) {
+    assert.equal(matchesSelectionPreview(selected, { scope: "selection", targetRange: wrong }), false);
+  }
+  assert.equal(matchesSelectionPreview(selected, { scope: "chapter", targetRange: selected }), false);
+});
+
+test("normalized evidence preserves manuscript punctuation, missing evidence requires a valid manual range", () => {
+  const text = "门外，风声骤紧。  ";
+  const auto = locateFocusedReviewEvidence(text, issue("门外, 风声骤紧."));
+  const missing = locateFocusedReviewEvidence(text, issue("作者并没有写的句子"));
+  const focus = EMPTY_FOCUSED_REVIEW_FOCUS;
+  assert.equal(reviewTarget(text, auto, 0, focus).text, "门外，风声骤紧。");
+  assert.equal(reviewTarget(text, missing, 0, focus), null);
+  const manual = { from: 3, to: 7, text: "风声骤紧" };
+  assert.deepEqual(reviewTarget(text, missing, 0, focus, manual), manual);
+  for (const bad of [{ ...manual, text: "风声渐弱" }, { from: 8, to: 10, text: "  " }, { ...manual, from: -1 }, { ...manual, to: 20 }]) {
+    assert.equal(reviewTarget(text, auto, 0, focus, bad), null);
+  }
+  const source = { novelId: "book", chapterId: "chapter", updatedAt: "v1", contentSnapshot: text };
+  assert.equal(matchesReviewSource(source, { ...source }), true);
+  for (const field of Object.keys(source)) {
+    assert.equal(matchesReviewSource(source, { ...source, [field]: "changed" }), false);
+  }
+});
+
+test("review panel needs an explicit duplicate match, exposes the exact selection and disables stale suggestions", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { default as Panel } from './pages/novels/components/chapterEditor/assistant/FocusedReviewPanel';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const { act, createElement } = require("react");
+  const root = require("react-dom/client").createRoot(document.getElementById("root"));
+  const contentSnapshot = "同一句。还有同一句。";
+  const issues = [issue("同一句。"), issue(null)];
+  const calls = [];
+  const props = {
+    instruction: "", result: { request: "检查", score: {}, issues, contentSnapshot, locations: locateFocusedReviewIssues(contentSnapshot, issues) },
+    focus: EMPTY_FOCUSED_REVIEW_FOCUS, onInstructionChange() {}, onUseSuggestion: (...args) => calls.push(args),
+    onLocateIssue: (index) => { props.focus = advanceFocusedReviewFocus(props.focus, props.result.locations, index); },
+  };
+  const render = () => act(async () => root.render(createElement(components.Panel, props)));
+  const find = (text, index = 0) => [...document.querySelectorAll("article")[index].querySelectorAll("button")]
+    .find((button) => button.textContent === text);
+  try {
+    await components.setLocale("zh-CN");
+    await render();
+    assert.equal(find("只改这处"), undefined);
+    await act(async () => find("定位正文").click());
+    await render();
+    await act(async () => find("查看下一处").click());
+    await render();
+    await act(async () => find("只改这处").click());
+    assert.equal(document.querySelector("blockquote").textContent, "同一句。");
+    assert.equal(props.focus.candidateCursor, 1);
+    assert.deepEqual(calls, []);
+    await act(async () => find("生成对比预览").click());
+    assert.deepEqual(calls, [[0, issues[0].fixSuggestion, false]]);
+    props.selection = { from: 4, to: 6, text: "还有" };
+    await render();
+    await act(async () => find("用我的选段", 1).click());
+    assert.equal(document.querySelector("blockquote").textContent, "还有");
+    props.stale = true;
+    await render();
+    assert.equal(document.querySelector("blockquote"), null);
+    assert.equal(find("生成对比预览", 1), undefined);
+    assert.equal(find("用我的选段", 1), undefined);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 test("ChapterEditorShell clears focused review focus in onSelectionChange, onCursorChange, and handleFocusDiagnostic", () => {
