@@ -743,3 +743,55 @@ test("Personal Author Memory carries into Book Opening, Trial Scene, Book Edit, 
     await cleanupPersonalMemoryAndNovels(allNovels, allGenres);
   }
 });
+
+test("parallel memory writes either persist or signal a conflict, and corrupt records are never replaced", async () => {
+  const { getPersonalAuthorMemoryProfile } = require("../dist/services/novel/personalization");
+  const key = PERSONAL_AUTHOR_MEMORY_SETTING_KEY;
+  const initial = await prisma.appSetting.findUnique({ where: { key } });
+  try {
+    const writes = await Promise.allSettled(["parallelA", "parallelB"].map(title =>
+      createPersonalAuthorPreferenceRule({ dimension: "emotion", title, ruleStatement: title })));
+    assert.ok(writes.some(r => r.status === "fulfilled"));
+    const saved = await getPersonalAuthorMemoryProfile();
+    for (const result of writes) {
+      if (result.status === "fulfilled") {
+        assert.ok(saved.rules.some(rule => rule.id === result.value.rule.id));
+      } else {
+        assert.equal(result.reason.statusCode, 409);
+        assert.equal(result.reason.details.uiMessage.key, "serviceErrors:authorMemoryChanged");
+      }
+    }
+    for (const value of ["{", "{}", '{"version":2,"rules":[]}']) {
+      await prisma.appSetting.update({ where: { key }, data: { value } });
+      await assert.rejects(updatePersonalAuthorMemoryOverview({ writingIdentity: "replacement" }),
+        error => error.details?.uiMessage?.key === "serviceErrors:authorMemoryUnreadable");
+      assert.equal((await prisma.appSetting.findUniqueOrThrow({ where: { key } })).value, value);
+    }
+  } finally {
+    if (initial) await prisma.appSetting.update({ where: { key }, data: { value: initial.value } });
+    else await prisma.appSetting.deleteMany({ where: { key } });
+  }
+});
+
+test("restoring an identical archive preserves per-book mutes and excludes the rule from the actual prompt", async () => {
+  const { exportPersonalAuthorMemory, importPersonalAuthorMemory } = require("../dist/services/novel/personalization");
+  const books = ["restore-muted", "restore-inherited"];
+  await cleanupPersonalMemoryAndNovels(books, []);
+  try {
+    await prisma.novel.createMany({ data: books.map(id => ({ id, title: id })) });
+    await updatePersonalAuthorMemoryOverview({ defaultInheritForNovels: true });
+    const { rule } = await createPersonalAuthorPreferenceRule({
+      dimension: "emotion", title: "shared preference", ruleStatement: "Use concrete details",
+    });
+    await saveNovelPersonalPreferencePolicy(books[0], { mutedPersonalRuleIds: [rule.id] });
+    const { bundle } = await exportPersonalAuthorMemory();
+    assert.ok(!JSON.stringify(bundle).includes(rule.id));
+    await importPersonalAuthorMemory({ mode: "replace", bundle });
+    for (const novelId of books) {
+      const text = await resolveNovelAssistantAuthorMemoryText({ novelId });
+      assert.equal(text.includes(rule.ruleStatement), novelId === books[1]);
+    }
+  } finally {
+    await cleanupPersonalMemoryAndNovels(books, []);
+  }
+});

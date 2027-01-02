@@ -191,3 +191,46 @@ test("P0-1 regression: ModelRoutesPage switches cleanly between unified single-m
     cache.clear();
   }
 });
+
+test("chapter plan, replan and audit requests leave the model to their task routes", async (t) => {
+  const { require, document, components: c } = await mountEnvironment(t, "http://localhost/", [
+    "export { useNovelEditChapterRuntime } from './pages/novels/hooks/useNovelEditChapterRuntime';",
+    "export { apiClient } from './api/client';",
+  ]);
+  const { act, createElement: h } = require("react");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const root = require("react-dom/client").createRoot(document.getElementById("root"));
+  const queryClient = new QueryClient({ defaultOptions: { mutations: { gcTime: 0, retry: false } } });
+  const bodies = [];
+  c.apiClient.defaults.adapter = async (config) => {
+    bodies.push(JSON.parse(config.data ?? "{}"));
+    return { config, status: 200, statusText: "OK", headers: {}, data: { success: true, data: {} } };
+  };
+  let actions;
+  function Fixture() {
+    actions = c.useNovelEditChapterRuntime({
+      novelId: "book", selectedChapterId: "chapter", openAuditIssueIds: [], queryClient,
+      llm: { provider: "deepseek", model: "writer-only", temperature: 0.75 },
+      chapterSSE: {}, repairSSE: {}, setChapterOperationMessage() {}, setReviewResult() {},
+      invalidateNovelDetail: async () => {},
+    });
+    return null;
+  }
+  try {
+    await act(async () => root.render(h(QueryClientProvider, { client: queryClient }, h(Fixture))));
+    await act(async () => {
+      await actions.generateChapterPlanMutation.mutateAsync();
+      await actions.replanChapterMutation.mutateAsync();
+      await actions.fullAuditMutation.mutateAsync();
+    });
+    assert.equal(bodies.length, 3);
+    for (const body of bodies) {
+      assert.equal(body.provider, undefined);
+      assert.equal(body.model, undefined);
+    }
+    assert.deepEqual(bodies.map(body => body.temperature), [undefined, undefined, 0.1]);
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
+  }
+});

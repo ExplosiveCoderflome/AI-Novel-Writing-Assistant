@@ -115,18 +115,14 @@ function StandardLLMSelectionBootstrap() {
     }
   }, [resolvedSelection, saveSelectionMutation, selectionQuery.data?.data, store]);
 
-  // Keep llmStore synchronized whenever the author updates primary model routes in System Settings.
+  // Apply new route parameters even when only temperature or the output cap changed.
+  // Depend on the stable setter, not on the values normalized by that setter.
+  const { hasHydratedSelection, setSelection } = store;
   useEffect(() => {
-    if (!store.hasHydratedSelection || !primaryRouteSelection) {
-      return;
+    if (hasHydratedSelection && primaryRouteSelection) {
+      setSelection(primaryRouteSelection);
     }
-    if (
-      store.provider !== primaryRouteSelection.provider
-      || store.model !== primaryRouteSelection.model
-    ) {
-      store.setSelection(primaryRouteSelection);
-    }
-  }, [primaryRouteSelection, store]);
+  }, [primaryRouteSelection, hasHydratedSelection, setSelection]);
 
   return null;
 }

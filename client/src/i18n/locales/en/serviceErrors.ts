@@ -977,6 +977,8 @@ export default {
   "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
   "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
   "personalAuthorPreferenceNotFound": "This personal preference was not found. It may have been deleted.",
+  "authorMemoryChanged": "Your writing memory changed elsewhere. Refresh and try again.",
+  "authorMemoryUnreadable": "Your saved writing memory could not be read. The original data is unchanged. Check your backup before trying again.",
   "personalAuthorPreferenceLimitReached": "You can save up to {{max}} personal long-term preferences. Remove unused entries before adding more.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",
