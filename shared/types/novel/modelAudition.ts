@@ -34,7 +34,7 @@ export const auditionSourceSchema = z.object({
 export const auditionBallots = ["a", "b", "tie", "neither", "skip"] as const;
 export const auditionLimits = [512, 1024, 2048] as const;
 const revision = { id, version: id };
-const outputLimit = z.union([z.literal(512), z.literal(1024), z.literal(2048)]);
+export const auditionOutputLimitSchema = z.union([z.literal(512), z.literal(1024), z.literal(2048)]);
 export const auditionCurrencies = ["CNY", "USD"] as const;
 const bill = z.object({
   currency: z.enum(auditionCurrencies),
@@ -48,7 +48,10 @@ export const auditionCommandSchema = z.discriminatedUnion("action", [
     confirmed: z.literal(true),
     targets: z.tuple([auditionTargetSchema, auditionTargetSchema]),
     reader: auditionTargetSchema.optional(),
-    outputLimit,
+    outputLimit: auditionOutputLimitSchema,
+  }).strict(),
+  z.object({
+    action: z.literal("review_rechallenge"), ...revision, decision: z.enum(["prefer", "keep", "undecided"]),
   }).strict(),
   z.object({ action: z.literal("resolve"), ...revision }).strict(),
   z.object({
@@ -56,7 +59,7 @@ export const auditionCommandSchema = z.discriminatedUnion("action", [
     clue: clueReferenceSchema.optional(),
   }).strict(),
   z.object({
-    action: z.literal("solve"), ...revision, confirmed: z.literal(true), target: auditionTargetSchema, outputLimit,
+    action: z.literal("solve"), ...revision, confirmed: z.literal(true), target: auditionTargetSchema, outputLimit: auditionOutputLimitSchema,
   }).strict(),
   z.object({ action: z.literal("vote"), ...revision, vote: z.enum(auditionBallots), reason: note }).strict(),
   z.object({
@@ -100,6 +103,8 @@ export interface AuditionEntry {
   revisit?: boolean;
   resolved?: boolean;
   challengeOf?: string;
+  rechallengeId?: string;
+  reviewDecision?: Extract<AuditionCommand, { action: "review_rechallenge" }>["decision"];
   lastClueCheck?: { chapterId: string; order: number; part: number; found: boolean };
   id: string;
   version: string;

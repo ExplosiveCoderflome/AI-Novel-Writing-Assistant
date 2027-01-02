@@ -34,6 +34,7 @@ export function conflict(): never {
 function entry(view: AuditionEntry): AuditionEntry {
   const { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf } = view;
   return { id, version, state, createdAt, question, chapterOrder, reworked, revisit, resolved, challengeOf,
+    rechallengeId: view.rechallengeId, reviewDecision: view.reviewDecision,
     lastClueCheck: revisit && state !== "running" && state !== "blind" ? view.lastClueCheck : undefined,
   };
 }
@@ -45,6 +46,21 @@ function encode(data: RecordData) {
     chapterId: last.chapterId, order: last.order, part: last.part, found: last.clues.length > 0,
   };
   return { label: JSON.stringify(entry({ ...data.view, lastClueCheck })), snapshotData: JSON.stringify(data) };
+}
+
+/** Stream private rows in bounded pages. Callers must project away sealed fields. */
+export async function* trialPages(novelId: string) {
+  let lastId: string | undefined;
+  while (true) {
+    const rows: Array<{ id: string; snapshotData: string }> = await prisma.novelSnapshot.findMany({
+      where: { novelId, triggerType, ...(lastId ? { id: { gt: lastId } } : {}) },
+      orderBy: { id: "asc" }, take: 32, select: { id: true, snapshotData: true },
+    });
+    if (!rows.length) break;
+    yield rows.map((row) => JSON.parse(row.snapshotData) as RecordData);
+    lastId = rows[rows.length - 1].id;
+    if (rows.length < 32) break;
+  }
 }
 
 export async function listTrials(novelId: string) {
@@ -88,7 +104,9 @@ export async function capture(novelId: string, source: AuditionSource) {
 }
 
 /** Keep an independent, reviewable brief. Notes and discarded drafts never follow a link implicitly. */
-export function saveChallenge(novelId: string, data: RecordData, guidance: string, avoid: string, clueSource?: ClueSource) {
+export function saveChallenge(
+  novelId: string, data: RecordData, guidance: string, avoid: string, clueSource?: ClueSource, rechallengeId?: string,
+) {
   const { source, language, excerpt, clipped, challengeOf, id } = data.view;
   const { chapterId, chapterOrder, question, task } = source;
   return insert(novelId, {
@@ -96,6 +114,7 @@ export function saveChallenge(novelId: string, data: RecordData, guidance: strin
     view: {
       ...initial({ chapterId, chapterOrder, question, task, note: "" }),
       language, excerpt, clipped, challengeOf: challengeOf ?? id, guidance, avoid, clueChapterOrder: clueSource?.order,
+      rechallengeId,
     },
   });
 }

@@ -188,5 +188,5 @@ export const queryKeys = {
 
 // Saved providers and routes affect model availability and book recommendations, not trial details.
 export function dependsOnAuditionSettings({ queryKey }: { queryKey: readonly unknown[] }) {
-  return queryKey[0] === "audition-models" || (queryKey[0] === "model-auditions" && (queryKey[2] === "insights" || queryKey[2] === "clues"));
+  return queryKey[0] === "audition-models" || (queryKey[0] === "model-auditions" && (queryKey[2] === "insights" || queryKey[2] === "clues" || queryKey[2] === "rechallenge"));
 }

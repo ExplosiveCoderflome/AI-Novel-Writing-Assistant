@@ -1,11 +1,19 @@
 import { randomInt } from "node:crypto";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { AuditionCommand, AuditionStart, AuditionView, ChallengeStart } from "@ai-novel/shared/types/novel/modelAudition";
+import type { RechallengeRequest } from "@ai-novel/shared/types/novel/modelRechallenge";
+import { runRechallenge } from "./rechallenge";
 import { AppError } from "../../../middleware/errorHandler";
 import { checkClueSource, selectedClueSource } from "./laterClues";
 import { adoptScene, withAdoption } from "./adoption";
 import { capture, conflict, loadTrial, repeat, saveChallenge } from "./store";
 import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
+
+export { getRechallengeBoard, latestRechallenge } from "./rechallenge";
+
+export function startRechallenge(novelId: string, request: RechallengeRequest, signal: AbortSignal) {
+  return runRechallenge(novelId, request, signal, start);
+}
 
 export { previewClues, scanClues } from "./laterClues";
 export { getPassage } from "./adoption";
@@ -145,6 +153,11 @@ async function executeCommand(
       if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
       return saveChallenge(novelId, data, command.guidance, command.avoid,
         command.clue && await selectedClueSource(novelId, data, command.clue));
+    case "review_rechallenge":
+      if (!view.rechallengeId || view.state !== "drafted" || !view.draft) conflict();
+      view.reviewDecision = command.decision;
+      await store.save();
+      return withAdoption(novelId, data);
     case "resolve":
       if (!view.revisit || view.challengeOf || view.state === "blind") conflict();
       view.resolved = true;
