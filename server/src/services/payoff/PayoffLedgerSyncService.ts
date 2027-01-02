@@ -41,6 +41,7 @@ interface PayoffLedgerSyncOptions {
 }
 
 interface PayoffLedgerReadOptions extends PayoffLedgerSyncOptions {
+  /** Opt in to model-backed initialization. Ordinary reads must not start sync. */
   syncIfMissing?: boolean;
 }
 
@@ -507,7 +508,7 @@ export class PayoffLedgerSyncService {
   async getPayoffLedger(novelId: string, options: PayoffLedgerReadOptions = {}): Promise<PayoffLedgerResponse> {
     const outline = await this.readOutlinePlans(novelId);
     let rows = await this.loadLedgerRows(novelId);
-    if (!outline && rows.length === 0 && options.syncIfMissing !== false && !payoffLedgerReadOnly() && !isDemoSandbox()) {
+    if (options.syncIfMissing === true && !outline && rows.length === 0 && !payoffLedgerReadOnly() && !isDemoSandbox()) {
       try {
         const synced = await this.syncLedger(novelId, options);
         return synced;
