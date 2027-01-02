@@ -48,7 +48,7 @@ export function BlindScenes({ view, busy, onVote }: {
       })}
       {result ? (
         <div className="space-y-1">
-          <p className="font-medium">{t("readerStudio.audition.yourChoice")} {t(`readerStudio.audition.ballot.${result.vote}`)}</p>
+          <p className="font-medium">{t("readerStudio.audition.yourChoice")} {result.vote === "withdrawn" ? t("readerStudio.audition.withdrawn") : t(`readerStudio.audition.ballot.${result.vote}`)}</p>
           {result.reason && <p className="whitespace-pre-wrap break-words">{result.reason}</p>}
           <p className="text-muted-foreground">{t("readerStudio.audition.unchanged")}</p>
         </div>

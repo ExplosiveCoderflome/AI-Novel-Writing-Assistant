@@ -82,6 +82,7 @@ const integrationTests = new Set([
   "authorPersonalizationD3Sqlite.test.js",
   "personalAuthorMemorySqlite.test.js",
   "modelAuditionSqlite.test.js",
+  "modelAuditionInsightsSqlite.test.js",
   "secondDraftD7Sqlite.test.js",
   "secondDraftBatch4Sqlite.test.js",
   "adaptiveBranchingAgencyD4D5D8Sqlite.test.js",

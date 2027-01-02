@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auditionCommandSchema, type AuditionCommand } from "@ai-novel/shared/types/novel/modelAudition";
 import { createResponseAbortController } from "../../../../llm/streaming";
 import { validate } from "../../../../middleware/validate";
-import { actOnTrial, getPassage, getTrial, listTrials } from "../../../../services/novel/audition";
+import { actOnTrial, getAuditionInsights, getPassage, getTrial, listTrials } from "../../../../services/novel/audition";
 
 const params = z.object({ id: z.string().trim().min(1) });
 
@@ -12,6 +12,12 @@ export function registerModelAuditionRoutes(router: Router) {
   router.get(path, validate({ params }), async (req, res, next) => {
     try {
       const data = await listTrials(String(req.params.id));
+      res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+  router.get(path + "/insights", validate({ params }), async (req, res, next) => {
+    try {
+      const data = await getAuditionInsights(String(req.params.id));
       res.set("Cache-Control", "no-store").json({ success: true, data });
     } catch (error) { next(error); }
   });
