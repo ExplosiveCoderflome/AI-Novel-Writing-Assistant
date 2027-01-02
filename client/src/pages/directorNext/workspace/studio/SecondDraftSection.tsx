@@ -21,7 +21,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "../model";
 import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
@@ -97,7 +96,6 @@ export function SecondDraftSection({
 }: SecondDraftSectionProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
-  const llm = useLLMStore();
   const [selectedPasses, setSelectedPasses] = useState<SecondDraftPassType[]>(CORE_PASSES);
   const [fromOrder, setFromOrder] = useState(1);
   const [toOrder, setToOrder] = useState(() => Math.max(1, Math.min(maxReadableChapterOrder || 1, 20)));
@@ -281,10 +279,7 @@ export function SecondDraftSection({
     if (preview || verifyingProposalId) return;
     setVerifyingProposalId(proposalId);
     try {
-      const response = await verifyNovelSecondDraftIssue(novelId, proposalId, {
-        provider: llm.provider,
-        model: llm.model,
-      });
+      const response = await verifyNovelSecondDraftIssue(novelId, proposalId);
       if (!response.success || !response.data) {
         toast.error(response.error || t("readerStudio.handoff.verifyIssueFailedToast"));
         return;
@@ -552,8 +547,6 @@ export function SecondDraftSection({
         fromChapterOrder: safeFrom,
         toChapterOrder: safeTo,
         passes,
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));

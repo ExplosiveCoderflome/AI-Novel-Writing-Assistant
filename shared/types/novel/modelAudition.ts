@@ -1,0 +1,107 @@
+import { z } from "zod";
+import type { UiMessage } from "../api.js";
+import type { SecondDraftUndoReceiptSummary } from "./secondDraftEdit.js";
+
+const id = z.string().trim().min(1).max(180);
+const note = z.string().trim().max(800);
+export const auditionTargetSchema = z.object({
+  provider: id,
+  model: z.string().trim().min(1).max(300),
+}).strict();
+
+export const auditionSourceSchema = z.object({
+  chapterId: id,
+  chapterOrder: z.number().int().positive(),
+  question: z.string().trim().min(1).max(1600),
+  note,
+  // Only explicitly marked options count as preferences or rejections.
+  selection: z.object({
+    baselineHash: id,
+    routes: z.array(z.object({
+      label: z.string().max(500),
+      summary: z.string().max(5000),
+      trialSceneDraft: z.string().max(24000).nullish(),
+      decision: z.enum(["preferred", "rejected", "unmarked"]),
+    }).strict()).min(2).max(4),
+  }).strict().optional(),
+}).strict();
+
+export const auditionBallots = ["a", "b", "tie", "neither", "skip"] as const;
+export const auditionLimits = [512, 1024, 2048] as const;
+const revision = { id, version: id };
+export const auditionCommandSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("save"), source: auditionSourceSchema }).strict(),
+  z.object({
+    action: z.literal("start"), ...revision,
+    confirmed: z.literal(true),
+    targets: z.tuple([auditionTargetSchema, auditionTargetSchema]),
+    reader: auditionTargetSchema.optional(),
+    outputLimit: z.union([z.literal(512), z.literal(1024), z.literal(2048)]),
+  }).strict(),
+  z.object({ action: z.literal("vote"), ...revision, vote: z.enum(auditionBallots), reason: note }).strict(),
+  z.object({
+    action: z.literal("adopt"), ...revision, confirmed: z.literal(true),
+    candidate: z.enum(["a", "b"]), chapterId: id, targetHash: id, forkHash: id,
+    quote: z.string().min(1).max(60000), reviewedChangedFork: z.boolean(),
+  }).strict(),
+  z.object({ action: z.literal("cancel"), ...revision }).strict(),
+  z.object({ action: z.literal("retry"), ...revision }).strict(),
+  z.object({ action: z.literal("forget"), ...revision }).strict(),
+]);
+
+export type AuditionTarget = z.infer<typeof auditionTargetSchema>;
+export type AuditionSource = z.infer<typeof auditionSourceSchema>;
+export type AuditionCommand = z.infer<typeof auditionCommandSchema>;
+export type AuditionStart = Extract<AuditionCommand, { action: "start" }>;
+export type AuditionVote = typeof auditionBallots[number];
+
+export interface AuditionReceipt {
+  target: AuditionTarget;
+  actual: AuditionTarget | null;
+  attempts: number;
+  elapsedMs: number;
+  tokens: { input: number; output: number; total: number } | null;
+  status: "complete" | "failed" | "cancelled" | "budget" | "mismatch" | "unverified";
+}
+
+export interface AuditionEntry {
+  id: string;
+  version: string;
+  createdAt: string;
+  question: string;
+  chapterOrder: number;
+  state: "saved" | "running" | "blind" | "revealed" | "failed" | "cancelled" | "interrupted";
+}
+
+export type AuditionAdoption = Extract<AuditionCommand, { action: "adopt" }>;
+
+export interface AuditionPassage {
+  chapterId: string;
+  chapterOrder: number;
+  targetHash: string;
+  content: string;
+  forkHash: string;
+  changedExcerpt?: string;
+}
+
+export interface AuditionView extends AuditionEntry {
+  adoption?: {
+    candidate: AuditionAdoption["candidate"];
+    state: "adopted" | "undone" | "unavailable";
+    receipt?: SecondDraftUndoReceiptSummary;
+  };
+  warnings?: UiMessage[];
+  source: AuditionSource;
+  excerpt: string;
+  language: string;
+  clipped: boolean;
+  outputLimit?: number;
+  candidates?: [string, string];
+  outcome?: {
+    vote: AuditionVote;
+    reason: string;
+    writers: [AuditionReceipt, AuditionReceipt];
+    readings?: Array<{ quote: string; observation: string; receipt: AuditionReceipt }>;
+  };
+  unsuccessful?: AuditionReceipt[];
+}

@@ -13,7 +13,6 @@ import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import { StudioEmptyState } from "./StudioEmptyState";
 import { StudioFeatureIntro } from "./StudioFeatureIntro";
@@ -115,7 +114,6 @@ export function ReaderCurveSection({
 }: ReaderCurveSectionProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
-  const llm = useLLMStore();
   const initialCacheRef = useRef(preview ? null : loadReaderStudioCache(novelId));
   const initialPersona: ReaderPersonaType = initialCacheRef.current?.activePersona ?? "target_reader";
   const initialEntry = initialCacheRef.current?.byPersona[initialPersona] ?? null;
@@ -216,8 +214,6 @@ export function ReaderCurveSection({
         mode: "cumulative_chapter_read",
         standaloneMode: request.standalone,
         includeCurveDiagnosis: request.toChapterOrder - request.fromChapterOrder + 1 >= 3,
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.reader.runError"));

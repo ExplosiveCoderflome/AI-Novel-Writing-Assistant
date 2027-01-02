@@ -7,17 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import { AuthorPreferenceCandidateBanner, useManualEditPreferenceProposal } from "@/components/chapterEditing";
 import { buildRouteChoiceSignal } from "@/lib/authorPreferences/authorSignals";
 import { readableChapter, type WorkspaceChapter } from "../model";
 import { StudioEmptyState } from "./StudioEmptyState";
+import { SceneAudition } from "./audition/SceneAudition";
 import { StudioFeatureIntro } from "./StudioFeatureIntro";
 
 interface StoryBranchingSectionProps {
   novelId: string;
   chapters: readonly WorkspaceChapter[];
   preview?: boolean;
+  onApplied?: () => Promise<void> | void;
   initialPrefill?: {
     forkAfterChapterOrder: number;
     authorQuestion: string;
@@ -31,12 +32,12 @@ export function StoryBranchingSection({
   novelId,
   chapters,
   preview = false,
+  onApplied,
   initialPrefill = null,
   onOpenProductionFlow,
   onOpenPreferences,
 }: StoryBranchingSectionProps) {
   const { t } = useTranslation("directorNext");
-  const llm = useLLMStore();
 
   const readableChapters = useMemo(
     () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
@@ -84,8 +85,6 @@ export function StoryBranchingSection({
         authorQuestion: question.trim(),
         projectionChapters: 5,
         includeTrialScene,
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.branching.runError"));
@@ -198,6 +197,19 @@ export function StoryBranchingSection({
           </Button>
         </div>
       </div>
+
+      {!preview && novelId !== "preview" && (
+        <SceneAudition
+          key={novelId}
+          novelId={novelId}
+          onApplied={onApplied}
+          chapter={readableChapters.find((ch) => ch.order === forkOrder)}
+          question={question.trim()}
+          session={session?.novelId === novelId && session.forkAfterChapterOrder === forkOrder
+            && session.authorQuestion.trim() === question.trim() ? session : null}
+          preferredBranchId={preferredBranchId}
+        />
+      )}
 
       {!session ? (
         <StudioFeatureIntro

@@ -1,11 +1,12 @@
 /**
- * NovelSnapshot rows used as internal second-draft workspace / undo ledger.
+ * NovelSnapshot rows used for the internal second-draft workspace, undo ledger and model auditions.
  * They must never appear in author-facing version history, chapter versions,
  * director book history, or restore / copy-restore candidates.
  */
 export const INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES = [
   "second_draft_session",
   "second_draft_apply",
+  "model_audition",
 ] as const;
 
 export type InternalNovelSnapshotTriggerType = typeof INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES[number];

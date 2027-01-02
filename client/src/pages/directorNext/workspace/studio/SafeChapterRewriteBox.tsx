@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
 export interface SafeChapterRewriteLifecycleState {
@@ -58,7 +57,6 @@ export function SafeChapterRewriteBox({
 }: SafeChapterRewriteBoxProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
-  const llm = useLLMStore();
 
   const readableChapters = useMemo(
     () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
@@ -99,8 +97,6 @@ export function SafeChapterRewriteBox({
     mutationFn: async () => {
       const response = await generateSafeWholeChapterRewrite(novelId, effectiveChapterId, {
         reason: reason.trim() || t("readerStudio.safeRewrite.defaultReason"),
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));

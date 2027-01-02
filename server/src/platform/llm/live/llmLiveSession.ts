@@ -2,7 +2,8 @@ import { getPromptLiveLabelUiMessage } from "@ai-novel/shared/promptUi";
 import type { LlmLiveContext } from "@ai-novel/shared/types/llmLive";
 import type { PromptInvocationMeta } from "../../../prompting/core/promptTypes";
 import { formatPromptLiveLabel } from "../../../prompting/promptCatalog";
-import { llmLiveBroker, type LlmLiveSession } from "./LlmLiveBroker";
+import { isPrivateLlmTranscript } from "../execution/LLMExecutionScope";
+import { llmLiveBroker, LlmLiveBroker, type LlmLiveSession } from "./LlmLiveBroker";
 
 export interface BeginLlmLiveSessionInput {
   label: string;
@@ -38,5 +39,6 @@ export function assembleLlmLiveContext(
 }
 
 export function beginLlmLiveSession(input: BeginLlmLiveSessionInput): LlmLiveSession {
-  return llmLiveBroker.begin(assembleLlmLiveContext(input));
+  const broker = isPrivateLlmTranscript() ? new LlmLiveBroker() : llmLiveBroker;
+  return broker.begin(assembleLlmLiveContext(input));
 }

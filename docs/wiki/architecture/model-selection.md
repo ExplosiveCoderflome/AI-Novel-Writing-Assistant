@@ -12,6 +12,7 @@
 
 - 顶部栏取消独立的全局模型下拉（`LLMSelector`），改为实时模型状态胶囊入口（`NavbarModelSettingsTrigger`），点击或按 `Ctrl+,` / `⌘,` 即可在不离开当前创作页的情况下打开统一系统设置弹窗（`SystemSettingsDialog`）。
 - 常规前端 POST 请求不再由 `writingModelHeaders` 自动读取 `useLLMStore` 并注入 `X-Writing-Model`；仅当界面提供了明确的单次临时覆盖选择器（当前仅限提示词运行栏 `PromptRunBar`、任务抽屉重试覆盖 `TaskDrawer` 与拆书创建弹窗 `BookAnalysisCreateDialog`）且用户显式指定覆盖模型时，才发送 `X-Writing-Model`。
+- 「试读与精修」的试读、推演、二稿、重写、偏好提炼等常规请求不从 `useLLMStore` 复制厂商或模型。只有作者确认的[双模型试写](../debugging/writing-eval-harness.md#作者在书内发起的模型盲选789)在请求体内逐一指定两位写手和可选试读模型。每个请求在独立调用范围内限制次数、输出额度与目标，禁止自动回退，不能修改任务路由。普通任务继续使用原有用量与调用历史设置。
 - 服务端 `WritingModelScope.writingTargetOrDefault` 在既无 `X-Writing-Model` 又无显式 `provider`/`model` 入参时返回 `{ provider: undefined, model: undefined }`，不再默认补写 `"deepseek"`，确保全部 Prompt 驱动的业务服务直接交由 `ModelRouteConfig` 按任务类型解析。
 - 常规创作页统一展示只读的 `<ActiveRouteModelPill />` 状态条，清晰显示当前任务生效模型并支持一键直达设置弹窗中对应的任务分组，避免多处可编辑下拉互相打架。
 - `AppSetting.llm.currentSelection` 与前端 `useLLMStore` 降级为由已保存主路由（优先 `writer`，其次 `planner`）单向同步的兼容投影：每次保存/批量更新/套用模型分配预设时由 `syncPrimaryLLMSelectionFromRoutes()` 同步回写；前端 `LLMSelectionBootstrap` 优先从生效路由水合 `useLLMStore`，仅在尚无路由配置时回退读取 `llm.currentSelection`。

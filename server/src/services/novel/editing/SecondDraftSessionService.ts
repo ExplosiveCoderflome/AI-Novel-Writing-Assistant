@@ -127,6 +127,23 @@ function toUndoReceiptSummary(
   };
 }
 
+/** Project one recorded adoption, including an undo made outside its original source page. */
+export async function getSecondDraftApplication(novelId: string, snapshotId: string, proposalId: string) {
+  const row = await prisma.novelSnapshot.findFirst({
+    where: { novelId, id: snapshotId, triggerType: SECOND_DRAFT_APPLY_TRIGGER },
+    select: { snapshotData: true, createdAt: true },
+  });
+  if (!row) return { state: "unavailable" as const };
+  const payload = JSON.parse(row.snapshotData) as StoredApplyUndoPayload;
+  if (!payload.secondDraftUndoEntries?.some((entry) => entry.proposalId === proposalId)) {
+    return { state: "unavailable" as const };
+  }
+  if (payload.secondDraftUndoneProposalIds?.includes(proposalId)) return { state: "undone" as const };
+  const receipt = parseUndoReceiptFromSnapshot({ novelId, snapshotId, ...row });
+  if (!receipt) return { state: "unavailable" as const };
+  return { state: "adopted" as const, receipt: toUndoReceiptSummary(receipt, row.createdAt) };
+}
+
 export function deriveNextPassHint(input: {
   completedPasses: readonly SecondDraftPassType[];
   lastPassesExecuted: readonly SecondDraftPassType[];

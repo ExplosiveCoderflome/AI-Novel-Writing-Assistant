@@ -1,0 +1,245 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { StoryBranchSession } from "@ai-novel/shared/types/novel";
+import type { AuditionCommand, AuditionSource, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { changeModelAudition, getModelAudition, listModelAuditions } from "@/api/novel/modelAudition";
+import { undoNovelSecondDraftReceipt } from "@/api/novel";
+import { toast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
+import { SceneAdoption } from "./SceneAdoption";
+import { AuditionSetup } from "./AuditionSetup";
+import { BlindScenes, ReceiptLine } from "./BlindScenes";
+
+interface Props {
+  novelId: string;
+  onApplied?: () => Promise<void> | void;
+  chapter?: { id: string; order: number };
+  question: string;
+  session: StoryBranchSession | null;
+  preferredBranchId: string | null;
+}
+
+function CaptureTask({ chapter, question, session, preferredBranchId, save, busy }: Props & {
+  save: (source: AuditionSource) => void;
+  busy: boolean;
+}) {
+  const { t } = useTranslation("directorNext");
+  const [note, setNote] = useState("");
+  const [rejected, setRejected] = useState<string[]>([]);
+  return (
+    <div className="space-y-3">
+      <p>{t("readerStudio.audition.captureHint")}</p>
+      {session && session.routes.map((route) => (
+        <label key={route.branchId} className="flex items-start gap-2">
+          {route.branchId === preferredBranchId ? (
+            <span className="font-semibold text-primary">{t("readerStudio.audition.preferred")}</span>
+          ) : (
+            <>
+              <input type="checkbox" className="mt-1" checked={rejected.includes(route.branchId)}
+                onChange={(e) => setRejected(e.target.checked ? [...rejected, route.branchId] : rejected.filter((id) => id !== route.branchId))} />
+              <span>{t("readerStudio.audition.reject")}</span>
+            </>
+          )}
+          <span className="break-words">{route.label}</span>
+        </label>
+      ))}
+      <textarea value={note} maxLength={800} onChange={(event) => setNote(event.target.value)}
+        className="min-h-16 w-full rounded-md border border-input bg-background p-2"
+        aria-label={t("readerStudio.audition.note")} placeholder={t("readerStudio.audition.note")} />
+      <Button size="sm" variant="outline" disabled={busy || !chapter || !question || question.length > 1600}
+        onClick={() => chapter && save({
+          chapterId: chapter.id, chapterOrder: chapter.order, question, note,
+          selection: session && session.forkChapterId === chapter.id ? {
+            baselineHash: session.baselineChapterHash,
+            routes: session.routes.map((route) => ({
+              label: route.label, summary: route.summary, trialSceneDraft: route.trialSceneDraft,
+              decision: preferredBranchId === route.branchId ? "preferred"
+                : rejected.includes(route.branchId) ? "rejected" : "unmarked",
+            })),
+          } : undefined,
+        })}>{t("readerStudio.audition.save")}</Button>
+      {question.length > 1600 && <p role="alert">{t("readerStudio.audition.tooLong")}</p>}
+    </div>
+  );
+}
+
+function FrozenTask({ view }: { view: AuditionView }) {
+  const { t } = useTranslation("directorNext");
+  const { source } = view;
+  return (
+    <>
+      <p className="font-medium">{t("readerStudio.audition.frozen", { order: view.chapterOrder, language: view.language })}</p>
+      <p className="whitespace-pre-wrap break-words">{view.question}</p>
+      <details open={view.state === "saved"}>
+        <summary className="cursor-pointer text-muted-foreground">
+          {t(view.clipped ? "readerStudio.audition.clipped" : "readerStudio.audition.excerpt")}
+        </summary>
+        <p className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words bg-muted/30 p-3 leading-6">{view.excerpt}</p>
+      </details>
+      {(source.note || source.selection) && view.state !== "blind" && (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">{t("readerStudio.audition.privateNotes")}</summary>
+          {source.selection?.routes.map((route, index) => (
+            <p key={index} className="mt-2 break-words">
+              {t(`readerStudio.audition.selection.${route.decision}`)} · {route.label} · {route.summary}
+              {route.trialSceneDraft && <span className="mt-1 block whitespace-pre-wrap">{route.trialSceneDraft}</span>}
+            </p>
+          ))}
+          <p className="mt-2 whitespace-pre-wrap break-words">{source.note}</p>
+        </details>
+      )}
+    </>
+  );
+}
+
+export function SceneAudition(props: Props) {
+  const { t, i18n } = useTranslation("directorNext");
+  const { novelId } = props;
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [forgetting, setForgetting] = useState(false);
+  const key = ["model-auditions", novelId];
+  const entries = useQuery({
+    queryKey: key, queryFn: () => listModelAuditions(novelId), enabled: open,
+  });
+  const trial = useQuery({
+    queryKey: [...key, current],
+    queryFn: () => getModelAudition(novelId, current),
+    enabled: open && !!current, retry: false,
+    refetchInterval: (q) => q.state.data?.state === "running" ? 1800 : false,
+  });
+  async function refreshManuscript() {
+    await Promise.all([
+      ...["directorBookWorkspace", "director-book-history", "director-workspace-chapter-prose", "novel-v1-second-draft-session"]
+        .map((prefix) => queryClient.invalidateQueries({ queryKey: [prefix, novelId] })),
+      props.onApplied?.(),
+    ]);
+  }
+  const undo = useMutation({
+    mutationFn: async (view: AuditionView) => {
+      const receipt = view.adoption?.receipt;
+      if (!receipt) throw new Error(t("readerStudio.audition.unavailable"));
+      const response = await undoNovelSecondDraftReceipt(novelId, { receipt });
+      const blocked = response.data?.blockedItems[0];
+      if (!response.success || !response.data?.restoredProposalIds.includes(receipt.entries[0].proposalId)) {
+        throw new Error(localizeMessage(blocked?.uiMessage, blocked?.reason || response.error || t("readerStudio.audition.unavailable")));
+      }
+    },
+    retry: false,
+    onSuccess: refreshManuscript,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+  const action = useMutation({
+    mutationFn: (command: AuditionCommand) => changeModelAudition(novelId, command),
+    retry: false,
+    onSuccess: (result, command) => {
+      if (result) queryClient.setQueryData([...key, result.id], result);
+      else if (command.action === "forget") queryClient.removeQueries({ queryKey: [...key, command.id] });
+      setForgetting(false);
+      setCurrent(result?.id ?? "");
+      if (command.action === "adopt") {
+        result?.warnings?.forEach((warning) => toast.info(localizeMessage(warning)));
+        return refreshManuscript();
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+  const stop = useMutation({
+    mutationFn: (view: AuditionView) => changeModelAudition(novelId, {
+      action: "cancel", id: view.id, version: view.version,
+    }),
+    retry: false,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+  const view = trial.data;
+  const running = view?.state === "running" || (action.isPending && action.variables.action === "start");
+  const error = action.error ?? undo.error ?? stop.error ?? trial.error ?? entries.error;
+  const busy = action.isPending || stop.isPending || undo.isPending || running;
+  return (
+    <section className="space-y-3 text-sm leading-6">
+      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t(open ? "readerStudio.audition.collapse" : "readerStudio.audition.title")}
+      </Button>
+      {open && (
+        <div className="space-y-3">
+          <p className="text-muted-foreground">{t("readerStudio.audition.summary")}</p>
+          <Select aria-label={t("readerStudio.audition.history")} value={current}
+            disabled={action.isPending || stop.isPending || undo.isPending} onValueChange={(id) => {
+              setCurrent(id); setForgetting(false); action.reset(); stop.reset(); undo.reset();
+            }}
+            options={[
+              { value: "", label: t("readerStudio.audition.new") },
+              ...(entries.data ?? []).map((row) => ({
+                value: row.id,
+                label: [
+                  new Date(row.createdAt).toLocaleString(i18n.language),
+                  t(`readerStudio.audition.state.${row.id === view?.id ? view.state : row.state}`),
+                  row.question.slice(0, 50),
+                ].join(" · "),
+              })),
+            ]}
+          />
+          {error && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
+              {presentErrorMessage(error)}
+              <Button size="sm" variant="outline" onClick={() => {
+                action.reset(); stop.reset(); undo.reset(); void queryClient.invalidateQueries({ queryKey: key });
+              }}>{t("readerStudio.audition.reload")}</Button>
+            </div>
+          )}
+          {!current ? (
+            <CaptureTask {...props} key={props.session?.sessionId ?? props.chapter?.id}
+              busy={busy} save={(source) => action.mutate({ action: "save", source })} />
+          ) : !view ? (
+            !error && <p role="status">{t("readerStudio.audition.loading")}</p>
+          ) : running ? (
+            <div role="status" className="space-y-2">
+              <p>{t("readerStudio.audition.running")}</p>
+              <Button variant="outline" size="sm" disabled={stop.isPending} onClick={() => stop.mutate(view)}>
+                {t("readerStudio.audition.stop")}
+              </Button>
+            </div>
+          ) : (
+            <div key={view.id} className="space-y-3">
+              <FrozenTask view={view} />
+              {view.state === "saved" && <AuditionSetup view={view} busy={busy} start={action.mutate} />}
+              {view.candidates && <BlindScenes view={view} busy={busy}
+                onVote={(vote, reason) => action.mutate({ action: "vote", id: view.id, version: view.version, vote, reason })} />}
+              {view.outcome && (
+                <SceneAdoption key={view.version + String(action.isError)} novelId={novelId} view={view} busy={busy}
+                  adopt={action.mutate} undo={() => undo.mutate(view)} />
+              )}
+              {["failed", "cancelled", "interrupted"].includes(view.state) && (
+                <div role="status">
+                  <p>{t(`readerStudio.audition.state.${view.state}`)} · {t("readerStudio.audition.incomplete")}</p>
+                  {view.unsuccessful?.map((receipt, index) => <ReceiptLine key={index} receipt={receipt} />)}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {view.state !== "saved" && view.state !== "blind" && (
+                  <Button size="sm" disabled={busy} variant="outline"
+                    onClick={() => action.mutate({ action: "retry", id: view.id, version: view.version })}>
+                    {t("readerStudio.audition.again")}
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(!forgetting)}>
+                  {t(forgetting ? "readerStudio.audition.keep" : "readerStudio.audition.forget")}
+                </Button>
+                {forgetting && view.adoption?.state === "adopted" && <p>{t("readerStudio.audition.forgetNotice")}</p>}
+                {forgetting && (
+                  <Button size="sm" disabled={busy} variant="destructive"
+                    onClick={() => action.mutate({ action: "forget", id: view.id, version: view.version })}>
+                    {t("readerStudio.audition.confirmForget")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

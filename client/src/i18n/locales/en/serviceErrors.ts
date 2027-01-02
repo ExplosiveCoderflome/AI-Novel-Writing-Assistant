@@ -1,4 +1,8 @@
 export default {
+  "auditionNoPassage": "The next chapter has no prose yet. Your drafts are saved for when you return.",
+  "auditionQuote": "Select a unique passage that differs from the draft.",
+  "auditionStale": "The draft or audition has changed. Reload and check the saved passage.",
+  "auditionSameTarget": "Choose two different writing models.",
   "modelConfigVersionConflict": "The provider settings changed. Refresh and try again.",
   "modelEndpointHtml": "The server returned HTML instead of JSON. Check whether the API URL needs /v1.",
   "modelEndpointAuth": "Authentication failed (HTTP {{status}}). Check your API key and permissions.",
