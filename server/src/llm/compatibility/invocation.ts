@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isPrivateLlmTranscript } from "../../platform/llm/execution/LLMExecutionScope";
 import { randomUUID } from "node:crypto";
 import type { ChatOpenAI } from "@langchain/openai";
 import { finishResolution, PrismaInvocationUsageRepository, captureInvocationUsageObserver, extractLlmTokenUsage, mergeStreamTokenUsage, getInvocationHistorySettings, invocationPayloadStore, type InvocationUsageRecord, type LlmTokenUsageSnapshot } from "../../platform/llm/usage";
@@ -27,7 +28,10 @@ function beginAttempt(
     const invocationId = randomUUID();
     const identity = nextInvocationAttempt(invocationId);
     const attachParse = captureInvocationParse(invocationId, secrets);
-    const settings = getInvocationHistorySettings().catch(() => { console.warn("[llm-history] settings read failed"); return { enabled: false }; });
+    const privateTranscript = isPrivateLlmTranscript();
+    const settings = privateTranscript
+        ? Promise.resolve({ enabled: false })
+        : getInvocationHistorySettings().catch(() => { console.warn("[llm-history] settings read failed"); return { enabled: false }; });
     let firstTokenMs: number | null = null;
     let response = "";
     let finishReason: string | null = null;
@@ -76,7 +80,7 @@ function beginAttempt(
                     model: record.model,
                     durationMs: record.durationMs ?? 0,
                     status: record.status,
-                    error,
+                    error: privateTranscript ? undefined : error,
                     cancelled: options?.cancelled,
                     requestProtocol: record.requestProtocol,
                     operation: record.stage ?? meta?.taskType ?? "llm",

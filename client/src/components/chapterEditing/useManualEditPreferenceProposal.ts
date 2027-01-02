@@ -17,7 +17,6 @@ import {
 import { queryKeys } from "@/api/queryKeys";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, presentErrorMessage } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import {
   buildCandidateSignature,
   dismissPreferenceCandidate,
@@ -52,7 +51,6 @@ export function useManualEditPreferenceProposal({
   sceneChapterOrder,
   enabled = true,
 }: UseManualEditPreferenceProposalOptions) {
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [candidates, setCandidates] = useState<AuthorPreferenceCandidate[]>([]);
   const [recentlyConfirmed, setRecentlyConfirmed] = useState<ConfirmedAuthorPreferenceRule[]>([]);
@@ -85,8 +83,6 @@ export function useManualEditPreferenceProposal({
     try {
       const response = await proposeNovelAuthorPreferences(requestNovelId, {
         observations: readyBatch.map(({ fingerprint: _fp, recordedAt: _at, ...obs }) => obs),
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error);
@@ -110,7 +106,7 @@ export function useManualEditPreferenceProposal({
         setIsProposing(false);
       }
     }
-  }, [llm.model, llm.provider, novelId]);
+  }, [novelId]);
 
   const recordManualSave = useCallback(async (input: {
     chapterId: string;

@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
-import { useLLMStore } from "@/store/llmStore";
 import { AuthorPreferenceCandidateBanner, useManualEditPreferenceProposal } from "@/components/chapterEditing";
 import { buildRouteChoiceSignal } from "@/lib/authorPreferences/authorSignals";
 import { readableChapter, type WorkspaceChapter } from "../model";
 import { BranchSceneEditor } from "./BranchSceneEditor";
 import { StudioEmptyState } from "./StudioEmptyState";
+import { SceneAudition } from "./audition/SceneAudition";
 import { StudioFeatureIntro } from "./StudioFeatureIntro";
 
 interface StoryBranchingSectionProps {
@@ -39,7 +39,6 @@ export function StoryBranchingSection({
   onOpenPreferences,
 }: StoryBranchingSectionProps) {
   const { t } = useTranslation("directorNext");
-  const llm = useLLMStore();
 
   const readableChapters = useMemo(
     () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
@@ -88,8 +87,6 @@ export function StoryBranchingSection({
         projectionChapters: 5,
         includeTrialScene,
         saveDraft: true,
-        provider: llm.provider,
-        model: llm.model,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.branching.runError"));
@@ -236,6 +233,19 @@ export function StoryBranchingSection({
           ) : null}
         </div>
       </div>
+
+      {!preview && novelId !== "preview" && (
+        <SceneAudition
+          key={novelId}
+          novelId={novelId}
+          onApplied={onApplied}
+          chapter={readableChapters.find((ch) => ch.order === forkOrder)}
+          question={question.trim()}
+          session={session?.novelId === novelId && session.forkAfterChapterOrder === forkOrder
+            && session.authorQuestion.trim() === question.trim() ? session : null}
+          preferredBranchId={preferredBranchId}
+        />
+      )}
 
       {!session ? (
         <StudioFeatureIntro

@@ -128,6 +128,100 @@ test("R3 BeginnerAuthorFocusStrip is wired cleanly with 1:1 i18n", () => {
   assert.match(focusStripSrc, /onHandoffToBookEdit/);
 });
 
+test("auditions hide identities until a ballot and require a separate, scoped prose confirmation", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BlindScenes } from './pages/directorNext/workspace/studio/audition/BlindScenes';",
+    "export { SceneAdoption } from './pages/directorNext/workspace/studio/audition/SceneAdoption';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const { act, createElement: h } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  const original = components.apiClient.defaults.adapter;
+  const votes = [];
+  const applied = [];
+  const view = { id: "trial", version: "v1", chapterOrder: 3, candidates: ["杯子响了。", "一人付了一半。"] };
+  const writer = (model) => ({
+    actual: { provider: "hidden-provider", model }, status: "complete", attempts: 1, elapsedMs: 70,
+    tokens: { input: 10, output: 15, total: 25 },
+  });
+  const zh = zhReaderStudio.audition;
+  const button = (label) => {
+    const found = [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === label);
+    assert.ok(found, "Missing button " + label + " in " + document.body.textContent);
+    return found;
+  };
+  const click = async (label) => {
+    await act(async () => button(label).click());
+    await flushUi(act);
+  };
+  function render() {
+    return act(async () => root.render(h(QueryClientProvider, { client },
+      h(components.BlindScenes, { view, onVote: (...args) => votes.push(args) }),
+      view.outcome && h(components.SceneAdoption, { novelId: "novel", view, adopt: (command) => applied.push(command) }),
+    )));
+  }
+  try {
+    await components.setLocale("zh-CN");
+    await render();
+    assert.equal(document.querySelectorAll("article").length, 2);
+    assert.doesNotMatch(document.body.textContent, /hidden-provider|writer-one|writer-two/);
+    assert.equal(button(zh.reveal).disabled, true);
+    for (const label of Object.values(zh.ballot)) button(label);
+    await click(zh.ballot.b);
+    assert.deepEqual(votes, []);
+    await click(zh.reveal);
+    assert.deepEqual(votes, [["b", ""]]);
+    assert.doesNotMatch(document.body.textContent, /hidden-provider/);
+    view.outcome = { vote: "b", writers: [writer("writer-two"), writer("writer-one")] };
+    await render();
+    assert.match(document.querySelector("article").textContent, /writer-two/);
+    assert.equal(document.querySelector("fieldset"), null);
+    assert.deepEqual(applied, []);
+    components.apiClient.defaults.adapter = async (config) => {
+      assert.equal(config.url, "/novels/novel/v1/model-auditions/trial/passage");
+      return { status: 200, statusText: "OK", headers: {}, config, data: { success: true, data: {
+        chapterOrder: 4, chapterId: "next", targetHash: "current", forkHash: "changed",
+        changedExcerpt: "更新后的前文", content: "开头。\r\n原文。\r\n尾声。",
+      } } };
+    };
+    await click(zh.compare);
+    await click(zh.a);
+    const textarea = document.querySelector("textarea");
+    await act(async () => {
+      textarea.focus();
+      textarea.setSelectionRange(4, 7);
+      document.dispatchEvent(new document.defaultView.Event("selectionchange"));
+    });
+    const confirm = zh.confirm.replace("{{order}}", "4");
+    assert.equal(button(confirm).disabled, true);
+    await act(async () => document.querySelector('input[type="checkbox"]').click());
+    assert.deepEqual(applied, []);
+    await click(confirm);
+    assert.deepEqual(applied, [{
+      action: "adopt", id: "trial", version: "v1", confirmed: true, candidate: "a",
+      chapterId: "next", targetHash: "current", forkHash: "changed", quote: "原文。", reviewedChangedFork: true,
+    }]);
+    await act(async () => components.setLocale("en"));
+    assert.ok(document.body.textContent.includes(enReaderStudio.audition.ballot.b));
+    assert.ok(document.body.textContent.includes(enReaderStudio.audition.reviewed));
+  } finally {
+    components.apiClient.defaults.adapter = original;
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+test("ordinary reader, editing, preference and branching tasks leave model routing to the server", () => {
+  for (const file of ["ReaderCurveSection", "StoryBranchingSection", "SecondDraftSection", "SafeChapterRewriteBox"]) {
+    assert.doesNotMatch(read("../src/pages/directorNext/workspace/studio/" + file + ".tsx"), /useLLMStore/);
+  }
+  assert.doesNotMatch(read("../src/components/chapterEditing/useManualEditPreferenceProposal.ts"), /useLLMStore/);
+});
+
 async function flushUi(act, rounds = 4) {
   for (let i = 0; i < rounds; i += 1) {
     await act(async () => {

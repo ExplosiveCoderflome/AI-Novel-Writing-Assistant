@@ -856,6 +856,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.branching.audition_scene@v1",
+    load: () => require("../prompts/novel/branching/modelAudition.prompts").auditionScenePrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.branching.explore_routes@v1",
     load: () => require("../prompts/novel/branching/storyBranching.prompts").storyBranchExplorePrompt as UnknownPromptAsset,
   },

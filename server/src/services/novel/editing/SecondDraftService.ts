@@ -433,6 +433,8 @@ export async function applySecondDraftProposals(input: {
   proposals: SecondDraftProposalItem[];
   excludeProposalIds?: string[];
   label?: string;
+  /** Bind a source record to the authoritative receipt. A stale source aborts the same transaction. */
+  recordApplication?: (tx: Prisma.TransactionClient, snapshotId: string) => Promise<void>;
   expectedSessionId?: string;
   expectedPlanId?: string;
   expectedUpdatedAt?: string;
@@ -706,6 +708,8 @@ export async function applySecondDraftProposals(input: {
             snapshotData: JSON.stringify(enrichedPayload),
           },
         });
+
+        await input.recordApplication?.(tx, createdSnapshot.id);
 
         const wholeChapterRewriteChapterIds = new Set(
           readyToApply

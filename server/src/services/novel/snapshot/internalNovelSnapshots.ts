@@ -1,5 +1,5 @@
 /**
- * NovelSnapshot rows used as internal studio workspace / undo ledger.
+ * Internal studio workspaces, undo receipts and blind model auditions.
  * They must never appear in author-facing version history, chapter versions,
  * director book history, or restore / copy-restore candidates.
  */
@@ -7,6 +7,7 @@ export const INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES = [
   "second_draft_session",
   "second_draft_apply",
   "story_branch_draft",
+  "model_audition",
 ] as const;
 
 export type InternalNovelSnapshotTriggerType = typeof INTERNAL_NOVEL_SNAPSHOT_TRIGGER_TYPES[number];

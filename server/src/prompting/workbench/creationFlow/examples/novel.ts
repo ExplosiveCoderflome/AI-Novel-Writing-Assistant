@@ -505,6 +505,10 @@ export const novelExamples: Record<string, unknown> = {
     recentReaderFeedbackSummary: "〈近期独立读者反馈摘要〉",
     plannedChapters: [{ order: 1, title: "〈章节名〉", summary: "〈章节预期摘要〉" }],
   },
+  "novel.branching.audition_scene@v1": {
+    excerpt: "掌柜把酒壶提来，熟门熟路地摆了两只杯子。",
+    question: "写兄弟决裂的一刻。两人都没有提起争执。",
+  },
   "novel.branching.explore_routes@v1": {
     bookTitle: "〈书名〉",
     forkAfterChapterOrder: 1,

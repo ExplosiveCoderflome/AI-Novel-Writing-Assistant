@@ -1,0 +1,36 @@
+import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { AuditionCommand, AuditionEntry, AuditionPassage, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { apiClient } from "../client";
+
+function url(novelId: string) {
+  return `/novels/${encodeURIComponent(novelId)}/v1/model-auditions`;
+}
+
+export async function listModelAuditions(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<AuditionEntry[]>>(url(novelId));
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function getModelAudition(novelId: string, id: string) {
+  const { data } = await apiClient.get<ApiResponse<AuditionView>>(`${url(novelId)}/${encodeURIComponent(id)}`);
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function getAuditionPassage(novelId: string, id: string) {
+  const { data } = await apiClient.get<ApiResponse<AuditionPassage>>(
+    `${url(novelId)}/${encodeURIComponent(id)}/passage`, { errorPresentation: "inline" },
+  );
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function changeModelAudition(novelId: string, command: AuditionCommand) {
+  const { data } = await apiClient.post<ApiResponse<AuditionView | null>>(url(novelId), command, {
+    ...(command.action === "start" ? { timeout: 450_000 } : {}),
+    errorPresentation: "inline",
+  });
+  if (!data.success || (command.action !== "forget" && !data.data)) throw new Error(data.error);
+  return data.data ?? null;
+}

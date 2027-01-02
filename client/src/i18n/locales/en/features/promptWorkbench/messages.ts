@@ -570,6 +570,7 @@ export default {
   "flowAssessDirectorIssues": "Assess director issues",
   "flowAssessAStateProposal": "Assess a state proposal",
   "flowExploreMultiRouteStoryBranches": "Explore multi-route story branches",
+  "flowAuditionScene": "Compare two anonymous drafts of a scene",
   "flowSimulateCharacterAgencyDraft": "Simulate a character agency draft",
   "flowExtractAuthorWritingPreferences": "Extract author writing preferences",
   "flowRunIndependentReaderColdRead": "Run an independent reader cold read",

@@ -162,6 +162,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.draft_optimize.full", "整体优化大纲草稿"],
           ["novel.compact_book.structure", "规划紧凑篇幅的全书结构", ["strategy"]],
           ["novel.branching.explore_routes", "推演多路线剧情分支"],
+          ["novel.branching.audition_scene", "匿名试写同一场戏"],
         ] },
       { id: "volume-continuity", title: "卷内人物与伏笔", description: "排章时对照人物出场、关系走向以及大纲对伏笔的安排。", steps: [],
         prompts: [

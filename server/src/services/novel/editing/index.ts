@@ -13,6 +13,7 @@ export {
   clearSecondDraftPendingSession,
   readSecondDraftPendingSession,
   listSecondDraftUndoableReceipts,
+  getSecondDraftApplication,
   getSecondDraftSessionView,
   recordSecondDraftApplyOnSession,
   enqueueRevisionIssueIntoSecondDraftSession,

@@ -4,6 +4,8 @@ import type { ResolvedLLMClientOptions } from "../../../llm/factory";
 import type { StructuredFallbackSettings } from "../../../llm/structuredFallbackSettings";
 
 export interface LlmExecutionPolicy {
+  /** Keep blind comparisons out of shared transcript surfaces. Usage still counts. */
+  privateTranscript?: boolean;
   fallback: StructuredFallbackSettings;
   assertConfiguration(configuration: ResolvedLLMClientOptions): void;
   assertRequest(configuration: ResolvedLLMClientOptions, request: {input: unknown; options: unknown}): void;
@@ -16,6 +18,9 @@ export async function withLlmExecutionPolicy<T>(policy: LlmExecutionPolicy, run:
     try {const result=await run();if(state.unsafe)throw state.unsafe;return result;}
     catch(error){throw state.unsafe ?? error;}
   });
+}
+export function isPrivateLlmTranscript(): boolean {
+  return execution.getStore()?.policy.privateTranscript === true;
 }
 export function hasActiveLlmExecutionPolicy(): boolean {
   return Boolean(execution.getStore());

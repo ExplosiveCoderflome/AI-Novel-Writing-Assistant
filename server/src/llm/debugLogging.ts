@@ -1,3 +1,4 @@
+import { isPrivateLlmTranscript } from "../platform/llm/execution/LLMExecutionScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ChatOpenAI } from "@langchain/openai";
 import type { TaskType } from "./modelRouter";
@@ -636,7 +637,7 @@ function wrapLoggedStream(stream: AsyncIterable<unknown>, meta: LLMDebugMeta, re
 }
 
 export function attachLLMDebugLogging(llm: ChatOpenAI, meta: LLMDebugMeta): ChatOpenAI {
-  if (!shouldLogLLMRequests()) {
+  if (isPrivateLlmTranscript() || !shouldLogLLMRequests()) {
     return llm;
   }
 

@@ -1,6 +1,6 @@
 export {attachExecutionSignal} from "./ExecutionSignal";
 export { withLlmExecutionPolicy, attachLlmExecutionPolicy, assertLlmExecutionConfiguration,
-  currentStructuredFallbackSnapshot, hasActiveLlmExecutionPolicy } from "./LLMExecutionScope";
+  currentStructuredFallbackSnapshot, hasActiveLlmExecutionPolicy, isPrivateLlmTranscript } from "./LLMExecutionScope";
 export type { LlmExecutionPolicy } from "./LLMExecutionScope";
 export {MissingTaskOutputBudgetError, withLlmTaskOutputBudgets, withoutLlmTaskOutputBudgets,
   resolveScopedTaskOutputTokens, useLegacyStructuredThinking} from "./TaskOutputBudget";

@@ -1,4 +1,8 @@
 export default {
+  "auditionNoPassage": "下一章还没有可替换的正文。试写已保留，写好下一章后可以回来对照。",
+  "auditionQuote": "请选中一段与试写不同、在本章只出现一次的原文。",
+  "auditionStale": "稿件或试写记录已变化，请重新读取并核对前文。",
+  "auditionSameTarget": "请选择两个不同的试写模型。",
   "agentReplyInterruptedOnRestart": "服务已重启，本轮生成已中断，请重新发送或重试。",
   "modelConfigVersionConflict": "模型配置已被其他操作更新，请刷新后重试。",
   "modelEndpointHtml": "目标地址返回了网页内容而非 JSON 数据，请检查 API 地址是否缺少 /v1 路径。",
