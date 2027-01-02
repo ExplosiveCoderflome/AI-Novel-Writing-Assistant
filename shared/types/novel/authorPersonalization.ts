@@ -214,6 +214,7 @@ export const personalAuthorPreferenceRuleCreateSchema = z.object({
 });
 
 export const personalAuthorPreferenceRuleUpdateSchema = z.object({
+  expectedUpdatedAt: z.string().trim().min(1),
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS).optional(),
   memoryKind: z.enum(PERSONAL_MEMORY_KINDS).optional(),
   title: z.string().trim().min(1).max(120).optional(),
@@ -233,6 +234,8 @@ export const personalAuthorPreferenceRuleUpdateSchema = z.object({
   ),
   { message: "请至少修改一项个人偏好内容" },
 );
+
+export type PersonalAuthorPreferenceRuleUpdate = z.infer<typeof personalAuthorPreferenceRuleUpdateSchema>;
 
 export const personalAuthorMemoryExportRuleSchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
@@ -279,6 +282,10 @@ export type PersonalAuthorMemoryExportBundle = z.infer<typeof personalAuthorMemo
 export interface PersonalAuthorMemoryImportResult {
   importedCount: number;
   skippedDuplicateCount: number;
+  skippedLimitCount: number;
+  importedRedLineCount: number;
+  skippedDuplicateRedLineCount: number;
+  skippedRedLineLimitCount: number;
   profile: PersonalAuthorMemoryProfile;
 }
 

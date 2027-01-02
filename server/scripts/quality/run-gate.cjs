@@ -268,6 +268,7 @@ const tests = [
   "tests/prismaMigrationCompleteness.test.js",
   "tests/modelOutputLimit.test.js",
   "tests/authorPersonalizationD3Sqlite.test.js",
+  "tests/personalAuthorMemorySqlite.test.js",
   "tests/novelContextReaderSqlite.test.js",
   "tests/secondDraftD7Sqlite.test.js",
   "tests/secondDraftBatch4Sqlite.test.js",

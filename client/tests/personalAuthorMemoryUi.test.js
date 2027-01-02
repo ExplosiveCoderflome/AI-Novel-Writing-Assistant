@@ -77,6 +77,13 @@ test("AuthorMemoryPage renders personal profile, toggles global inheritance, and
   const origGet = components.apiClient.get;
   const origPut = components.apiClient.put;
   const origPost = components.apiClient.post;
+  const origPatch = components.apiClient.patch;
+  components.apiClient.patch = async (url, body) => {
+    requests.push({ method: "PATCH", url, body });
+    if (body.expectedUpdatedAt !== profileState.rules[0].updatedAt) throw new Error("Stale memory");
+    return { data: { success: true, data: { profile: profileState, rule: profileState.rules[0] } } };
+  };
+  t.after(() => { components.apiClient.patch = origPatch; });
   components.apiClient.get = async (url) => {
     requests.push({ method: "GET", url });
     if (url === "/author-memory") {
@@ -143,6 +150,44 @@ test("AuthorMemoryPage renders personal profile, toggles global inheritance, and
     const putCall = requests.find((req) => req.method === "PUT" && req.url === "/author-memory/profile");
     assert.ok(putCall, "clicking switch must PUT /author-memory/profile");
     assert.equal(putCall.body.defaultInheritForNovels, true);
+
+    const edit = () => container.querySelector('article button[aria-label="编辑"]');
+    await act(async () => edit().click());
+    const tags = container.querySelector('article form input[type="text"]');
+    assert.ok(tags);
+    const view = document.defaultView;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value").set.call(tags, "历史");
+      tags.dispatchEvent(new view.Event("input", { bubbles: true }));
+    });
+    // A background refresh must not advance an already open form's edit version.
+    const original = profileState.rules[0];
+    const newer = { ...original, ruleStatement: "新内容", updatedAt: "2027-01-01T00:01:00.000Z" };
+    profileState = { ...profileState, rules: [newer] };
+    await act(async () => queryClient.invalidateQueries());
+    await flush();
+    assert.match(container.textContent, /新内容/);
+    await act(async () => tags.form.querySelector('button[type="submit"]').click());
+    await flush();
+    const patch = requests.find(req => req.method === "PATCH");
+    assert.equal(patch.url, "/author-memory/rules/pap-1");
+    assert.deepEqual(patch.body, { expectedUpdatedAt: original.updatedAt, genreTags: ["历史"] });
+    assert.equal(container.querySelector('article form input[type="text"]').value, "历史");
+    const cancel = Array.from(tags.form.querySelectorAll("button")).find(button => button.textContent === "取消");
+    await act(async () => cancel.click());
+    await act(async () => edit().click());
+    const text = container.querySelector("article form textarea");
+    assert.equal(text.value, newer.ruleStatement);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(view.HTMLTextAreaElement.prototype, "value").set.call(text, "新句子");
+      text.dispatchEvent(new view.Event("input", { bubbles: true }));
+    });
+    await act(async () => text.form.querySelector('button[type="submit"]').click());
+    await flush();
+    assert.deepEqual(requests.filter(req => req.method === "PATCH").at(-1).body, {
+      expectedUpdatedAt: newer.updatedAt, title: "新句子", ruleStatement: "新句子",
+    });
+    assert.equal(container.querySelector("article form"), null);
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();

@@ -4,6 +4,7 @@ import {
   AUTHOR_PREFERENCE_DIMENSIONS,
   type AuthorPreferenceDimension,
   type PersonalAuthorPreferenceRule,
+  type PersonalAuthorPreferenceRuleUpdate,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -27,14 +28,7 @@ export interface AuthorMemoryRuleRowProps {
   isBusy: boolean;
   onUpdate: (
     ruleId: string,
-    patch: {
-      dimension?: AuthorPreferenceDimension;
-      title?: string;
-      ruleStatement?: string;
-      rationale?: string | null;
-      genreTags?: string[];
-      active?: boolean;
-    },
+    patch: PersonalAuthorPreferenceRuleUpdate,
   ) => Promise<unknown>;
   onDelete: (ruleId: string) => void;
 }
@@ -46,7 +40,7 @@ export function AuthorMemoryRuleRow({
   onDelete,
 }: AuthorMemoryRuleRowProps) {
   const { t } = useTranslation(["settingsPages", "directorNext"]);
-  const [editing, setEditing] = useState(false);
+  const [editBase, setEditBase] = useState<PersonalAuthorPreferenceRule | null>(null);
   const [dimension, setDimension] = useState<AuthorPreferenceDimension>(rule.dimension);
   const [title, setTitle] = useState(rule.title);
   const [ruleStatement, setRuleStatement] = useState(rule.ruleStatement);
@@ -59,7 +53,7 @@ export function AuthorMemoryRuleRow({
     setRuleStatement(rule.ruleStatement);
     setRationale(rule.rationale ?? "");
     setTagsText(rule.genreTags.join("、"));
-    setEditing(true);
+    setEditBase(rule);
   };
 
   const sourceLabel = rule.source === "promoted_from_novel" && rule.sourceNovelTitle
@@ -125,7 +119,7 @@ export function AuthorMemoryRuleRow({
             variant="ghost"
             className={ACTION_CLASS}
             disabled={isBusy}
-            onClick={() => void onUpdate(rule.id, { active: !rule.active }).catch(() => undefined)}
+            onClick={() => void onUpdate(rule.id, { active: !rule.active, expectedUpdatedAt: rule.updatedAt }).catch(() => undefined)}
           >
             <Power aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{rule.active ? t("authorMemory.pauseAction") : t("authorMemory.enableAction")}</span>
@@ -155,19 +149,23 @@ export function AuthorMemoryRuleRow({
         </div>
       </div>
 
-      {editing ? (
+      {editBase ? (
         <form
           className="space-y-2.5 rounded-lg bg-muted/35 p-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             if (!title.trim() || !ruleStatement.trim()) return;
-            void onUpdate(rule.id, {
-              dimension,
-              title: title.trim(),
-              ruleStatement: ruleStatement.trim(),
-              rationale: rationale.trim() || null,
-              genreTags: parseTagInput(tagsText),
-            }).then(() => setEditing(false), () => undefined);
+            const patch: PersonalAuthorPreferenceRuleUpdate = { expectedUpdatedAt: editBase.updatedAt };
+            if (dimension !== editBase.dimension) patch.dimension = dimension;
+            if (title.trim() !== editBase.title) patch.title = title.trim();
+            if (ruleStatement.trim() !== editBase.ruleStatement) patch.ruleStatement = ruleStatement.trim();
+            if (rationale.trim() !== (editBase.rationale ?? "")) patch.rationale = rationale.trim() || null;
+            if (tagsText !== editBase.genreTags.join("、")) patch.genreTags = parseTagInput(tagsText);
+            if (Object.keys(patch).length === 1) {
+              setEditBase(null);
+              return;
+            }
+            void onUpdate(rule.id, patch).then(() => setEditBase(null), () => undefined);
           }}
         >
           <div className="grid gap-2.5 sm:grid-cols-[11rem_minmax(0,1fr)]">
@@ -215,7 +213,7 @@ export function AuthorMemoryRuleRow({
             />
           </div>
           <div className="flex justify-end gap-1.5">
-            <Button type="button" size="sm" variant="ghost" className={ACTION_CLASS} onClick={() => setEditing(false)}>
+            <Button type="button" size="sm" variant="ghost" className={ACTION_CLASS} onClick={() => setEditBase(null)}>
               {t("authorMemory.cancelAction")}
             </Button>
             <Button

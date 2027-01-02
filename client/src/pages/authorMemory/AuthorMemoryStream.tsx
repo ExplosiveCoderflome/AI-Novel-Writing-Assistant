@@ -18,6 +18,7 @@ import {
   type AuthorPreferenceDimension,
   type PersonalAuthorMemoryExportBundle,
   type PersonalAuthorPreferenceRule,
+  type PersonalAuthorPreferenceRuleUpdate,
   type PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import {
@@ -98,19 +99,13 @@ function MemoryNoteRow({
   compact: boolean;
   onUpdate: (
     ruleId: string,
-    patch: {
-      memoryKind?: PersonalMemoryKind;
-      title?: string;
-      ruleStatement?: string;
-      genreTags?: string[];
-      active?: boolean;
-    },
+    patch: PersonalAuthorPreferenceRuleUpdate,
   ) => Promise<unknown>;
   onDelete: (ruleId: string) => void;
 }) {
   const { t } = useTranslation("settingsPages");
   const kind = inferPersonalMemoryKind(rule);
-  const [editing, setEditing] = useState(false);
+  const [editBase, setEditBase] = useState<PersonalAuthorPreferenceRule | null>(null);
   const [editKind, setEditKind] = useState<PersonalMemoryKind>(kind);
   const [editText, setEditText] = useState(rule.ruleStatement);
   const [editTags, setEditTags] = useState(rule.genreTags.join("、"));
@@ -177,7 +172,7 @@ function MemoryNoteRow({
             disabled={isBusy}
             aria-label={rule.active ? t("authorMemory.pauseAction") : t("authorMemory.enableAction")}
             title={rule.active ? t("authorMemory.pauseAction") : t("authorMemory.enableAction")}
-            onClick={() => void onUpdate(rule.id, { active: !rule.active }).catch(() => undefined)}
+            onClick={() => void onUpdate(rule.id, { active: !rule.active, expectedUpdatedAt: rule.updatedAt }).catch(() => undefined)}
             className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <Power className="h-3.5 w-3.5" aria-hidden="true" />
@@ -191,7 +186,7 @@ function MemoryNoteRow({
               setEditKind(kind);
               setEditText(rule.ruleStatement);
               setEditTags(rule.genreTags.join("、"));
-              setEditing(true);
+              setEditBase(rule);
             }}
             className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
@@ -210,19 +205,25 @@ function MemoryNoteRow({
         </div>
       </div>
 
-      {editing ? (
+      {editBase ? (
         <form
           className="space-y-2.5 rounded-lg bg-muted/35 p-3"
           onSubmit={(event) => {
             event.preventDefault();
             const trimmed = editText.trim();
             if (!trimmed) return;
-            void onUpdate(rule.id, {
-              memoryKind: editKind,
-              title: deriveMemoryTitle(trimmed),
-              ruleStatement: trimmed,
-              genreTags: parseTagInput(editTags),
-            }).then(() => setEditing(false), () => undefined);
+            const patch: PersonalAuthorPreferenceRuleUpdate = { expectedUpdatedAt: editBase.updatedAt };
+            if (editKind !== inferPersonalMemoryKind(editBase)) patch.memoryKind = editKind;
+            if (trimmed !== editBase.ruleStatement) {
+              patch.title = deriveMemoryTitle(trimmed);
+              patch.ruleStatement = trimmed;
+            }
+            if (editTags !== editBase.genreTags.join("、")) patch.genreTags = parseTagInput(editTags);
+            if (Object.keys(patch).length === 1) {
+              setEditBase(null);
+              return;
+            }
+            void onUpdate(rule.id, patch).then(() => setEditBase(null), () => undefined);
           }}
         >
           <div className="flex flex-wrap gap-1">
@@ -258,7 +259,7 @@ function MemoryNoteRow({
             className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-base text-foreground sm:text-xs"
           />
           <div className="flex justify-end gap-1.5">
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(false)}>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditBase(null)}>
               {t("authorMemory.cancelAction")}
             </Button>
             <Button type="submit" size="sm" className="h-7 px-3 text-xs" disabled={isBusy || !editText.trim()}>
