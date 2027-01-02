@@ -440,13 +440,13 @@ pub fn run_readonly_review_worker(
             error: "only agy reviewer is supported".into(),
         };
     }
-    run_agy_worker(prompt, workdir, None, "ro", "medium", timeout_secs, cancel_flag, halted_flag)
+    run_agy_worker(prompt, workdir, &[], "ro", "medium", timeout_secs, cancel_flag, halted_flag)
 }
 
 pub fn run_agy_worker(
     prompt: &str,
     workdir: &Path,
-    extra_read_dir: Option<&Path>,
+    extra_read_dirs: &[PathBuf],
     workspace_mode: &str,
     effort: &str,
     timeout_secs: i64,
@@ -481,9 +481,15 @@ pub fn run_agy_worker(
         .arg(format!("{}s", timeout_secs.max(15)))
         .arg("--add-dir")
         .arg(workdir);
-    if let Some(ro) = extra_read_dir {
-        if ro.is_dir() && ro != workdir {
-            cmd.arg("--add-dir").arg(ro);
+    let mut seen_dirs = std::collections::HashSet::new();
+    let wd_canon = std::fs::canonicalize(workdir).unwrap_or_else(|_| workdir.to_path_buf());
+    seen_dirs.insert(wd_canon);
+    for ro in extra_read_dirs {
+        if ro.is_dir() {
+            let ro_canon = std::fs::canonicalize(ro).unwrap_or_else(|_| ro.clone());
+            if seen_dirs.insert(ro_canon) {
+                cmd.arg("--add-dir").arg(ro);
+            }
         }
     }
     cmd.arg(format!("--print={prompt}"));

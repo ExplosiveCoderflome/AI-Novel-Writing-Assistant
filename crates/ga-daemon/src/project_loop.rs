@@ -454,7 +454,7 @@ pub fn start_project_step(state: &Arc<ControlState>, payload: &Value) -> Result<
             for round in 1..=max_rounds {
                 rounds_used = round;
                 let prompt = build_milestone_prompt(&wt_dir, &ms_clone, round, &verify_out);
-                let out = run_agy_worker(&prompt, &wt_dir, None, "worktree", &effort_t, 900, &cancel_flag, &st.halted);
+                let out = run_agy_worker(&prompt, &wt_dir, &[], "worktree", &effort_t, 900, &cancel_flag, &st.halted);
                 if out.status != "completed" {
                     run_error = format!("worker {} on round {round}: {}", out.status, strip_ansi(&out.error));
                     verify_out = run_error.clone();
