@@ -1,6 +1,6 @@
 # GeneralAgent (Always-On v2.18.1) — Architecture & Design Specification
 
-> Status: **Active (`v2.18.1`, `2027-01-02`)** | Branch: `main` | Companion Docs: [`docs/requirements.md`](./docs/requirements.md) · [`docs/testing.md`](./docs/testing.md) · [`docs/deployment.md`](./docs/deployment.md) · [`docs/wiki/architecture-baseline.md`](./docs/wiki/architecture-baseline.md)
+> Status: **Active (`v2.18.1`, `2027-01-02`)** | Branch: `main` | Companion Docs: [`docs/requirements.md`](./docs/requirements.md) · [`docs/testing.md`](./docs/testing.md) · [`docs/deployment.md`](./docs/deployment.md) · [`docs/architecture/ecosystem-rsi-design.md`](./docs/architecture/ecosystem-rsi-design.md) · [`docs/wiki/architecture-baseline.md`](./docs/wiki/architecture-baseline.md)
 
 ## 1. Mission & Core Axioms
 

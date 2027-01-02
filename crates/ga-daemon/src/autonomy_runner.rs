@@ -104,10 +104,11 @@ pub fn run_target_cycle_with_source(
     let mut run_status = "ok".to_string();
     let outcome = match target.kind.as_str() {
         "machine_b_health" => {
+            let default_runner = crate::ecosystem_topology::resolve_cats_runner_root();
             let runner_root = cfg_val
                 .get("runner_root")
                 .and_then(|v| v.as_str())
-                .unwrap_or(r"Z:\ca-ts\.runner");
+                .unwrap_or(&default_runner);
             let bridge = state.repo_root.join(
                 cfg_val
                     .get("bridge")
@@ -220,10 +221,14 @@ pub fn run_target_cycle_with_source(
             }
         }
         "memory_maintenance" => {
+            let default_kb = PathBuf::from(crate::ecosystem_topology::resolve_xagent_root())
+                .join("kb")
+                .display()
+                .to_string();
             let xagent_dir = cfg_val
                 .get("xagent_dir")
                 .and_then(|v| v.as_str())
-                .unwrap_or(r"C:\Users\lilin\xagent\kb");
+                .unwrap_or(&default_kb);
             let ttl_days = cfg_val.get("hot_ttl_days").and_then(|v| v.as_i64()).unwrap_or(7);
             let mut decayed = 0usize;
             let mut consolidated = 0usize;
@@ -238,7 +243,7 @@ pub fn run_target_cycle_with_source(
             } else {
                 None
             };
-            let brain_core_dir = Path::new(crate::brain_bridge::DEFAULT_BRAIN_ROOT).join("core");
+            let brain_core_dir = Path::new(&crate::brain_bridge::default_brain_root()).join("core");
             let brain_kb_stats = if !dry_run && brain_core_dir.is_dir() {
                 ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
                     .and_then(|idx| idx.sync_markdown_root_with_prefix(&brain_core_dir, "brain/"))

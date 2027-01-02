@@ -120,7 +120,10 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             .upsert_autonomy_target(
                 "nightly-memory-maintenance",
                 "memory_maintenance",
-                &json!({"xagent_dir": r"C:\Users\lilin\xagent\kb", "hot_ttl_days": 7}).to_string(),
+                &json!({
+                    "xagent_dir": PathBuf::from(crate::ecosystem_topology::resolve_xagent_root()).join("kb").display().to_string(),
+                    "hot_ttl_days": 7
+                }).to_string(),
                 true,
                 43_200,
             )
@@ -205,7 +208,7 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
                     "brain-sync-distill",
                     "brain_sync",
                     &json!({
-                        "brain_root": crate::brain_bridge::DEFAULT_BRAIN_ROOT,
+                        "brain_root": crate::brain_bridge::default_brain_root(),
                         "quiet_start_hour": 23,
                         "quiet_end_hour": 8
                     })
@@ -220,7 +223,7 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
                 .upsert_autonomy_target(
                     "brain-daily-dream",
                     "brain_dream",
-                    &json!({"brain_root": crate::brain_bridge::DEFAULT_BRAIN_ROOT}).to_string(),
+                    &json!({"brain_root": crate::brain_bridge::default_brain_root()}).to_string(),
                     true,
                     86_400,
                 )
@@ -234,7 +237,7 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
                 "z_cache_sync",
                 &json!({
                     "script": "scripts/sync_z_cache.ps1",
-                    "cache_root": r"C:\Users\lilin\z-cache"
+                    "cache_root": crate::ecosystem_topology::resolve_z_cache_root()
                 })
                 .to_string(),
                 true,

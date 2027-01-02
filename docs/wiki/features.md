@@ -8,7 +8,7 @@
 - **Catalog Version**: `v2.18.1`
 - **Last Updated**: `2027-01-02`
 - **Categories**: `8`
-- **Features**: `44` total (`43` active, `1` standby)
+- **Features**: `45` total (`44` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -158,6 +158,7 @@
 | **Self-Improvement RSI Flywheel & Optional Remote Runner** | Active | `v1.1` | Tracks promoted vs refuted improvement hypotheses (never deleting failures) with anti-bloat regularization. Provides a decoupled .runner/ queue adapter so external evaluation projects (such as ca-ts) can be tested without becoming built-in daemon jobs. | Check progress with /rsi in Telegram, or register external test targets explicitly via POST /autonomy/target. | `GET /rsi`, `POST /autonomy/trigger`, `crates/ga-daemon/src/rsi_flywheel.rs`, `crates/ga-daemon/src/autonomy_evolve.rs`, `crates/ga-daemon/src/remote_runner.rs` |
 | **my-agent-brain Cross-Machine RSI Bridge** | Active | `v1.6.0` | Integrates C:\Users\lilin\my-agent-brain (v2.7, 3-machine, 4-agent Skill/Rule RSI) without modifying its core: scheduled sync/dream jobs, Telegram & Control Room 1-tap proposal review, namespace-isolated brain/ KB indexing, and Leak-Guard checked lesson export. | Send /brain or '待审提案' in Telegram, open the '🧠 大脑进化' panel at http://127.0.0.1:18790, or run ga-cli brain. | `GET /brain/status`, `POST /brain/review`, `POST /brain/export-lesson`, `scripts/ga_brain_bridge.py`, `crates/ga-daemon/src/brain_bridge.rs`, `services/ga-gateway/internal/telegram/commands_brain.go` |
 | **Generic Offline SkillOpt Text-Space Optimizer** | Active | `v2.17.0` | Domain-agnostic offline optimizer inspired by microsoft/SkillOpt (arXiv:2605.23904 + SkillOpt-Sleep) that treats SKILL.md rules as bounded trainable parameters over pluggable evaluators, combining immutable locked sections, cosine/linear textual LR budgets, Rejected-Edit Buffer reflection, Coach meta-skill updates, held-out gate_no_regression validation, and leave-one-out edit ablation. | Run ga-daemon skillopt --config <cfg.json> [--data-dir <dir>], ga-daemon skillopt-ablate --config <cfg.json>, or POST /capabilities/skillopt/run \| /ablate; inspect runs via ga-daemon skillopt-status or GET /capabilities/skillopt/history. | `POST /capabilities/skillopt/run`, `POST /capabilities/skillopt/ablate`, `GET /capabilities/skillopt/history`, `crates/ga-daemon/src/skillopt.rs`, `crates/ga-daemon/src/skillopt_io.rs`, `crates/ga-daemon/src/skillopt_runner.rs` |
+| **Dual-Zone 8-Repo Ecosystem RSI Topology & Drop-Box Protocol** | Active | `v2.19.0` | Unifies all 8 ecosystem repos into .ga-data/ecosystem_topology.v1.json with deterministic Zero-Git-On-Z, DropBox-Only (.ga-proposals/ and .runner/inbox/), QA monotonic tightening, RSIBench held-out eval gate, host-derived path resolvers (zero hardcoded usernames), atomic Account A -> Account B proposal bundles, laptop apply script, and SkillHone decision feedback ingestion. | Inspect topology via GET /ecosystem/topology, collect Account B decisions via POST /ecosystem/decisions/collect, and review/apply bundles on Machine B with scripts/apply_ga_proposal.ps1. | `GET /ecosystem/topology`, `POST /ecosystem/decisions/collect`, `crates/ga-core/src/ecosystem/mod.rs`, `crates/ga-daemon/src/ecosystem_topology.rs`, `crates/ga-daemon/src/seed_loop_ops.rs` |
 
 ### 8. Self-Verification & Opt-In Channels
 

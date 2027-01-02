@@ -251,6 +251,18 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             Ok(rep) => write_json(&mut stream, 200, serde_json::to_value(rep).unwrap_or_default()),
             Err(err) => write_json(&mut stream, 500, json!({"error": err})),
         },
+        ("GET", "/ecosystem/topology") => {
+            match crate::ecosystem_topology::build_topology_status(&state.data_dir, &state.repo_root) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/decisions/collect") => {
+            match crate::ecosystem_topology::collect_remote_decisions(&state.data_dir, &state.repo_root) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {

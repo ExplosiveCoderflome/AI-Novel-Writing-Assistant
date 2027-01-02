@@ -1,4 +1,5 @@
-//! Read-only bridge mounting `C:\Users\lilin\xagent\experts` cognitive reflexes.
+//! Read-only bridge mounting `xagent/experts` cognitive reflexes (resolved via
+//! `ecosystem_topology::resolve_xagent_root()`).
 //! Strictly zero writes (uses `PYTHONDONTWRITEBYTECODE=1`, scrubbed env, `CREATE_NO_WINDOW`).
 
 use serde_json::{json, Value};
@@ -8,9 +9,6 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-const DEFAULT_XAGENT_ROOT: &str = r"C:\Users\lilin\xagent";
-const DEFAULT_EXPERTS_DIR: &str = r"C:\Users\lilin\xagent\experts";
 
 const COGNITIVE_RUNNER_PY: &str = r#"
 import importlib.util, json, sys, os
@@ -73,12 +71,7 @@ sys.stdout.write(json.dumps(out, ensure_ascii=False))
 "#;
 
 pub fn resolve_xagent_root() -> PathBuf {
-    env::var("GA_XAGENT_ROOT")
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_XAGENT_ROOT))
+    PathBuf::from(crate::ecosystem_topology::resolve_xagent_root())
 }
 
 pub fn resolve_experts_dir() -> PathBuf {
@@ -87,7 +80,7 @@ pub fn resolve_experts_dir() -> PathBuf {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_EXPERTS_DIR))
+        .unwrap_or_else(|| resolve_xagent_root().join("experts"))
 }
 
 fn validate_expert_id(raw: &str) -> Result<String, String> {
@@ -430,9 +423,9 @@ mod tests {
 
     #[test]
     fn rejects_traversal_and_private_expert_ids() {
-        let dir = Path::new(DEFAULT_EXPERTS_DIR);
-        assert!(matches!(run_cognitive_expert(dir, "../eval", "hi", "auto"), Err((400, _))));
-        assert!(matches!(run_cognitive_expert(dir, "_router", "hi", "auto"), Err((400, _))));
+        let dir = resolve_experts_dir();
+        assert!(matches!(run_cognitive_expert(&dir, "../eval", "hi", "auto"), Err((400, _))));
+        assert!(matches!(run_cognitive_expert(&dir, "_router", "hi", "auto"), Err((400, _))));
     }
 
     #[test]

@@ -108,7 +108,7 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
         "brain_sync" => KindDescriptor {
             title_zh: "跨机大脑（my-agent-brain）同步与提炼",
             title: "my-agent-brain Sync & Distill",
-            what_it_runs_zh: "调用 C:\\Users\\lilin\\my-agent-brain 的 brain.py sync，跨 3 台机器做 P2P 同步、会话增量提炼 Skills/规则并检测冲突，有新提案或节点告警时推到 Telegram 一键审批。",
+            what_it_runs_zh: "调用 my-agent-brain 的 brain.py sync，跨 3 台机器做 P2P 同步、会话增量提炼 Skills/规则并检测冲突，有新提案或节点告警时推到 Telegram 一键审批。",
             what_it_runs: "Runs my-agent-brain `brain.py sync` for P2P sync, incremental cross-agent session distillation, and conflict detection, surfacing new proposals and peer alerts to Telegram.",
             script_or_module: "scripts/ga_brain_bridge.py sync".into(),
         },
@@ -122,8 +122,8 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
         "z_cache_sync" => KindDescriptor {
             title_zh: "Z 盘项目与工具本机缓存同步",
             title: "Z-Drive Local Cache Sync",
-            what_it_runs_zh: "检测到 Windows 笔记本共享盘 Z:\\ 在线时（离线 2 秒快速跳过），非破坏增量同步全部仓库与 QA 工具到 C:\\Users\\lilin\\z-cache 和 C:\\Users\\lilin\\qa（绝不删除旧文件）。",
-            what_it_runs: "Non-destructively syncs all Z:\\ repos and QA tooling to C:\\Users\\lilin\\z-cache and C:\\Users\\lilin\\qa when online (<2s offline skip; zero deletion).",
+            what_it_runs_zh: "检测到 Windows 笔记本共享盘 Z:\\ 在线时（离线 2 秒快速跳过），非破坏增量同步全部仓库与 QA 工具到 <cache_root> 和 <home>\\qa（绝不删除旧文件）。",
+            what_it_runs: "Non-destructively syncs all Z:\\ repos and QA tooling to <cache_root> and <home>\\qa when online (<2s offline skip; zero deletion).",
             script_or_module: script_from_cfg("scripts/sync_z_cache.ps1"),
         },
         "recipe_mission" => KindDescriptor {

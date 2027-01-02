@@ -7,7 +7,8 @@
 //! - Hotspot reader (`xagent/.ontology_runtime/`) + append-only staleness/archival audit
 
 use crate::capability_catalog::{
-    catalog_dir, load_persisted_catalog_and_embeddings, DEFAULT_SKILLMARTS_ROOT, DEFAULT_XAGENT_ROOT,
+    catalog_dir, default_skillmarts_root, default_xagent_root,
+    load_persisted_catalog_and_embeddings,
 };
 use crate::capability_router::tokenize;
 use chrono::Utc;
@@ -446,8 +447,8 @@ pub fn run_lifecycle_audit(data_dir: &Path, xagent_root: &Path, usage_samples: &
         "archived_append_only": archived_append_only,
         "zero_deletions": true,
         "decision_history_count": total_history,
-        "skillmarts_root_read_only": DEFAULT_SKILLMARTS_ROOT,
-        "xagent_root_read_only": DEFAULT_XAGENT_ROOT,
+        "skillmarts_root_read_only": default_skillmarts_root(),
+        "xagent_root_read_only": default_xagent_root(),
     })
 }
 

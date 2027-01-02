@@ -37,8 +37,10 @@ pub(crate) fn proposal_json_schema() -> Value {
     })
 }
 
-/// Fail-Closed constitutional gate executed before ANY shell command runs.
+/// Fail-Closed constitutional & Zero-Git-On-Z gate executed before ANY shell command runs.
 pub fn guard_shell_command(kind: &str, target: &str, cmd_str: &str, tainted: bool) -> Result<(), String> {
+    let topo = crate::ecosystem_topology::default_topology_for_repo(Path::new("."));
+    ga_core::ecosystem::check_git_command_on_path(cmd_str, target, &topo)?;
     let gate = ConstitutionGate;
     let req = ActionRequest {
         kind: kind.to_string(),
@@ -206,4 +208,18 @@ pub(crate) fn reject_and_archive(
         brier_score: Some(brier),
         promoted_patch: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guard_shell_blocks_mutating_git_on_z_and_cache_but_allows_readonly_and_local() {
+        assert!(guard_shell_command("exec_worktree", r"Z:\ca-ts", "git commit -m test", false).is_err());
+        let cache_cats = crate::ecosystem_topology::resolve_cats_cache_root();
+        assert!(guard_shell_command("exec_worktree", &cache_cats, "git checkout -b bad", false).is_err());
+        assert!(guard_shell_command("exec_worktree", r"Z:\ca-ts", "git status --short", false).is_ok());
+        assert!(guard_shell_command("exec_worktree", r"C:\temp\my-local-repo", "git commit -m ok", false).is_ok());
+    }
 }
