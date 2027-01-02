@@ -61,6 +61,8 @@ mod security_sentinel;
 mod security_win32;
 mod seed_loop;
 mod seed_loop_ops;
+mod skillopt;
+mod skillopt_runner;
 mod web_research;
 
 use ga_core::ledger::FlightRecorder;
@@ -115,6 +117,9 @@ fn main() {
         "backup-restore" => run_backup_restore(&args[1..]),
         "ip-bundle" | "ip-verify" | "ip-restore" => {
             ip_sovereignty::run_ip_cli(cmd, &args[1..], capability_catalog::DEFAULT_XAGENT_ROOT);
+        }
+        "skillopt" | "skillopt-status" => {
+            skillopt_runner::run_skillopt_cli(cmd, &args[1..]);
         }
         "context-stress-test" => run_context_stress_test_cli(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
@@ -661,6 +666,8 @@ fn print_usage() {
          Usage:\n\
            ga-daemon serve [--repo-root <dir>] [--data-dir <dir>] [--listen 127.0.0.1:18790]\n\
            ga-daemon evolve --target <rel> --scope <spec> --dev-cmd <cmd> --blind-cmd <cmd> --baseline <f64> [--live-agy | --proposal-file <path>] [--promote]\n\
+           ga-daemon skillopt --config <path> [--data-dir <dir>]\n\
+           ga-daemon skillopt-status [--data-dir <dir>] [--run-id <id>]\n\
            ga-daemon --simulate-crash",
         env!("CARGO_PKG_VERSION")
     );

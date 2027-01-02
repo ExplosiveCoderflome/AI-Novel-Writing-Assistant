@@ -414,6 +414,7 @@ dependencies = [
  "chrono",
  "ga-core",
  "hex",
+ "hmac",
  "rand 0.8.8",
  "rusqlite",
  "serde",
