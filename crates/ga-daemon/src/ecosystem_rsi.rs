@@ -341,6 +341,12 @@ pub fn handle_stage_proposal_json(
 
 /// Scheduled `ecosystem-rsi-sync` orchestrator.
 pub fn run_ecosystem_rsi_sync(data_dir: &Path, repo_root: &Path, dry_run: bool) -> Value {
+    let obs_res = if dry_run {
+        json!({"ok": true, "newly_observed": 0, "skipped_dry_run": true})
+    } else {
+        crate::ecosystem_sync::observe_remote_git_feedback(data_dir, repo_root)
+            .unwrap_or_else(|e| json!({"ok": false, "error": e, "newly_observed": 0}))
+    };
     let dec_res = if dry_run {
         json!({"ok": true, "newly_ingested": 0, "skipped_dry_run": true})
     } else {
@@ -350,10 +356,13 @@ pub fn run_ecosystem_rsi_sync(data_dir: &Path, repo_root: &Path, dry_run: bool) 
     let audit_res = run_handoff_contract_audit(data_dir, repo_root, !dry_run)
         .unwrap_or_else(|e| json!({"ok": false, "error": e, "edges_passed": 0, "edges_failed": 0, "edges_degraded": 0}));
     let clusters = cluster_open_heuristics(data_dir);
-    let ok = dec_res["ok"].as_bool().unwrap_or(false) && audit_res["ok"].as_bool().unwrap_or(false);
+    let ok = obs_res["ok"].as_bool().unwrap_or(false)
+        && dec_res["ok"].as_bool().unwrap_or(false)
+        && audit_res["ok"].as_bool().unwrap_or(false);
     json!({
         "ok": ok,
         "dry_run": dry_run,
+        "sync_outcomes_observed": obs_res["newly_observed"].as_u64().unwrap_or(0),
         "decisions_ingested": dec_res["newly_ingested"].as_u64().unwrap_or(0),
         "edges_passed": audit_res["edges_passed"].as_u64().unwrap_or(0),
         "edges_failed": audit_res["edges_failed"].as_u64().unwrap_or(0),

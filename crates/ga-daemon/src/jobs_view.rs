@@ -127,11 +127,11 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             script_or_module: script_from_cfg("scripts/sync_z_cache.ps1"),
         },
         "ecosystem_rsi_sync" => KindDescriptor {
-            title_zh: "8 仓联邦 RSI 决策回收与交接契约体检",
-            title: "Ecosystem RSI Sync & Handoff Audit",
-            what_it_runs_zh: "回收 B 机 Account B 决定（拒绝原因喂入 SkillHone），只读体检 6 条跨仓交接边契约，并将失败签名聚类成确定性改进优先级。",
-            what_it_runs: "Collects Account B proposal decisions into SkillHone, audits all 6 cross-repo handoff contracts read-only, and clusters open HeuristicCards via AutoFaClusterer.",
-            script_or_module: "crates/ga-daemon/src/ecosystem_rsi.rs".into(),
+            title_zh: "8 仓联邦 RSI 反馈观测与交接契约体检",
+            title: "Ecosystem RSI Git-Diff Feedback & Handoff Audit",
+            what_it_runs_zh: "自动对比本机同步账本与笔记本回流 Git 历史（提取你的修改 diff 成 HeuristicCard、回滚喂入 SkillHone），并只读体检 6 条跨仓交接边契约。",
+            what_it_runs: "Observes laptop Git-diff feedback (exact accept / human edits -> HeuristicCard / revert -> SkillHone), collects optional legacy decisions, and audits all 6 cross-repo handoff contracts read-only.",
+            script_or_module: "crates/ga-daemon/src/ecosystem_sync.rs + ecosystem_rsi.rs".into(),
         },
         "recipe_mission" => KindDescriptor {
             title_zh: "定时任务配方",
@@ -273,12 +273,13 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
             }
         }
         "ecosystem_rsi_sync" => {
+            let obs = outcome.get("sync_outcomes_observed").and_then(|v| v.as_u64()).unwrap_or(0);
             let ing = outcome.get("decisions_ingested").and_then(|v| v.as_u64()).unwrap_or(0);
             let pass = outcome.get("edges_passed").and_then(|v| v.as_u64()).unwrap_or(0);
             let fail = outcome.get("edges_failed").and_then(|v| v.as_u64()).unwrap_or(0);
             let deg = outcome.get("edges_degraded").and_then(|v| v.as_u64()).unwrap_or(0);
             let clust = outcome.get("open_heuristic_clusters").and_then(|v| v.as_u64()).unwrap_or(0);
-            format!("回收决定 {ing} 条；交接边 通过={pass} 失败={fail} 降级={deg}；待处理启发聚类 {clust}。")
+            format!("观测同步反馈 {obs} 条，回收旧回执 {ing} 条；交接边 通过={pass} 失败={fail} 降级={deg}；待处理启发聚类 {clust}。")
         }
         _ => format!("执行完成（状态：{status}）。"),
     }

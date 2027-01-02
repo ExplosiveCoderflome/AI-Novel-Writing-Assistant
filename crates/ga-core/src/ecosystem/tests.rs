@@ -121,3 +121,47 @@ fn monotonic_qa_patch_blocks_deletions_and_net_test_removals() {
     let tighten_patch = "--- a/test_a.py\n+++ b/test_a.py\n@@ -1,1 +1,3 @@\n+def test_new_guard():\n+    assert check_strict()\n";
     assert!(check_monotonic_qa_patch(tighten_patch).is_ok());
 }
+
+#[test]
+fn safe_direct_sync_guard_allows_clean_code_and_blocks_secrets_git_eval() {
+    let topo = sample_topology();
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\src\tra\palette.ts", &topo).is_ok());
+    assert!(check_safe_direct_sync_path(r"Z:\SkillMarts\registry\reviews.json", &topo).is_ok());
+    assert!(check_safe_direct_sync_path(r"Z:\", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\.git\config", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\.env.local", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\certs\server.key", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\eval\gold.json", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\src\..\.git\HEAD", &topo).is_err());
+    assert!(check_safe_direct_sync_path(r"Z:\ca-ts\control.token", &topo).is_err());
+}
+
+#[test]
+fn classify_sync_outcome_covers_all_four_states() {
+    let rec = SyncedFileRecord {
+        rel_path: "src/a.ts".into(),
+        pre_sha256: "pre1".into(),
+        synced_sha256: "syn1".into(),
+    };
+    assert_eq!(
+        classify_sync_outcome("h1", "h1", &[(&rec, Some("syn1"))]),
+        SyncObservedOutcome::Pending
+    );
+    assert_eq!(
+        classify_sync_outcome("h1", "h1", &[(&rec, Some("pre1"))]),
+        SyncObservedOutcome::RejectedReverted
+    );
+    assert_eq!(
+        classify_sync_outcome("h1", "h2", &[(&rec, Some("syn1"))]),
+        SyncObservedOutcome::AcceptedExact
+    );
+    assert_eq!(
+        classify_sync_outcome("h1", "h2", &[(&rec, Some("human1"))]),
+        SyncObservedOutcome::AcceptedWithHumanEdits
+    );
+    assert_eq!(
+        classify_sync_outcome("h1", "h2", &[(&rec, Some("pre1"))]),
+        SyncObservedOutcome::RejectedReverted
+    );
+}
