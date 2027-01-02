@@ -6,12 +6,14 @@ test("world wizard passes the selected genre to both steps and excludes unchecke
   const { require, document, components, dom } = await mountEnvironment(t, "http://localhost/worlds", [
     "export { default as Wizard } from './pages/worlds/WorldGenerator';",
     "export { apiClient } from './api/client';",
+    "export { useLLMStore } from './store/llmStore';",
   ], { visual: true });
   const { act, createElement: h } = require("react");
   const { MemoryRouter } = require("react-router-dom");
   const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
   const root = require("react-dom/client").createRoot(document.getElementById("root"));
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } } });
+  components.useLLMStore.getState().setSelection({ provider: "deepseek", model: "writer-only" });
   let analysis, skeleton;
   components.apiClient.defaults.adapter = async config => {
     if (config.url === "/worlds/skeleton/generate") skeleton = JSON.parse(config.data);
@@ -47,6 +49,10 @@ test("world wizard passes the selected genre to both steps and excludes unchecke
     await type(document.querySelector('textarea[aria-label="邮路"]'), "只在城内");
     await flush(() => button("生成世界骨架").click());
     assert.equal(skeleton.genreId, "child");
+    for (const request of [analysis, skeleton]) {
+      assert.equal(request.provider, undefined);
+      assert.equal(request.model, undefined);
+    }
     assert.deepEqual(skeleton.blueprint.propertySelections.map(p => [p.name, p.detail]), [["邮路", "只在城内"]]);
   } finally {
     await act(() => root.unmount());

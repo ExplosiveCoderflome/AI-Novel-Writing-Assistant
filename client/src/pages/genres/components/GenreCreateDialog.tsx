@@ -14,7 +14,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { useLLMStore } from "@/store/llmStore";
 import GenreTreeEditor from "./GenreTreeEditor";
 import { cloneGenreDraft, createEmptyGenreDraft } from "../genreManagement.shared";
 import SelectControl from "@/components/common/SelectControl";
@@ -43,7 +42,6 @@ export default function GenreCreateDialog({
   defaultParentId,
 }: GenreCreateDialogProps) {
   useUiTranslation("genres");
-  const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [parentId, setParentId] = useState(defaultParentId ?? "");
   const [draft, setDraft] = useState<GenreTreeDraft>(createEmptyGenreDraft());
@@ -80,10 +78,6 @@ export default function GenreCreateDialog({
   const generateMutation = useMutation({
     mutationFn: () => generateGenreTree({
       prompt: generationPrompt.trim(),
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
-      maxTokens: llm.maxTokens,
     }),
     onSuccess: (response) => {
       if (!response.data) {
