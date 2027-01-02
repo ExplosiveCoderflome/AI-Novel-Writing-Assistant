@@ -263,6 +263,33 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 Err(err) => write_json(&mut stream, 500, json!({"error": err})),
             }
         }
+        ("POST", "/ecosystem/proposals/stage") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            match crate::ecosystem_rsi::handle_stage_proposal_json(&state.data_dir, &state.repo_root, &val) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 400, json!({"error": err})),
+            }
+        }
+        ("GET", "/ecosystem/heuristics") => {
+            let cards = crate::ecosystem_rsi::list_heuristic_cards(&state.data_dir, 50);
+            let clusters = crate::ecosystem_rsi::cluster_open_heuristics(&state.data_dir);
+            write_json(&mut stream, 200, json!({"count": cards.len(), "cards": cards, "clustering": clusters}))
+        }
+        ("POST", "/ecosystem/heuristics") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            match crate::ecosystem_rsi::handle_append_heuristic_json(&state.data_dir, &val) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 400, json!({"error": err})),
+            }
+        }
+        ("POST", "/ecosystem/handoffs/audit") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let record_failures = val.get("record_failures").and_then(|v| v.as_bool()).unwrap_or(false);
+            match crate::ecosystem_rsi::run_handoff_contract_audit(&state.data_dir, &state.repo_root, record_failures) {
+                Ok(rep) => write_json(&mut stream, 200, rep),
+                Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+            }
+        }
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {

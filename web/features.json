@@ -1250,19 +1250,32 @@
       "triggers": [
         "GET /ecosystem/topology",
         "POST /ecosystem/decisions/collect",
-        "scripts/apply_ga_proposal.ps1"
+        "POST /ecosystem/proposals/stage",
+        "GET /ecosystem/heuristics",
+        "POST /ecosystem/heuristics",
+        "POST /ecosystem/handoffs/audit",
+        "ecosystem-rsi-sync",
+        "scripts/apply_ga_proposal.ps1",
+        "scripts/machine_b_proposal_watcher.ps1"
       ],
       "endpoints": [
         "GET /ecosystem/topology",
-        "POST /ecosystem/decisions/collect"
+        "POST /ecosystem/decisions/collect",
+        "POST /ecosystem/proposals/stage",
+        "GET /ecosystem/heuristics",
+        "POST /ecosystem/heuristics",
+        "POST /ecosystem/handoffs/audit"
       ],
       "files": [
         "crates/ga-core/src/ecosystem/mod.rs",
         "crates/ga-daemon/src/ecosystem_topology.rs",
+        "crates/ga-daemon/src/ecosystem_rsi.rs",
         "crates/ga-daemon/src/seed_loop_ops.rs",
         "scripts/apply_ga_proposal.ps1",
+        "scripts/machine_b_proposal_watcher.ps1",
         "docs/architecture/ecosystem-rsi-design.md",
-        "scripts/eval_phase1_ecosystem_rsi.py"
+        "scripts/eval_phase1_ecosystem_rsi.py",
+        "scripts/eval_phase2_ecosystem_rsi.py"
       ]
     }
   ]

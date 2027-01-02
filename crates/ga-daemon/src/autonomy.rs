@@ -245,6 +245,17 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("ecosystem-rsi-sync") {
+        store
+            .upsert_autonomy_target(
+                "ecosystem-rsi-sync",
+                "ecosystem_rsi_sync",
+                &json!({"record_failures": true}).to_string(),
+                true,
+                14_400,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

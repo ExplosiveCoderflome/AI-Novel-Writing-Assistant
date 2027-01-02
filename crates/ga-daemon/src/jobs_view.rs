@@ -126,6 +126,13 @@ pub fn describe_target_kind(kind: &str, cfg: &Value) -> KindDescriptor {
             what_it_runs: "Non-destructively syncs all Z:\\ repos and QA tooling to <cache_root> and <home>\\qa when online (<2s offline skip; zero deletion).",
             script_or_module: script_from_cfg("scripts/sync_z_cache.ps1"),
         },
+        "ecosystem_rsi_sync" => KindDescriptor {
+            title_zh: "8 仓联邦 RSI 决策回收与交接契约体检",
+            title: "Ecosystem RSI Sync & Handoff Audit",
+            what_it_runs_zh: "回收 B 机 Account B 决定（拒绝原因喂入 SkillHone），只读体检 6 条跨仓交接边契约，并将失败签名聚类成确定性改进优先级。",
+            what_it_runs: "Collects Account B proposal decisions into SkillHone, audits all 6 cross-repo handoff contracts read-only, and clusters open HeuristicCards via AutoFaClusterer.",
+            script_or_module: "crates/ga-daemon/src/ecosystem_rsi.rs".into(),
+        },
         "recipe_mission" => KindDescriptor {
             title_zh: "定时任务配方",
             title: "Scheduled Recipe Mission",
@@ -264,6 +271,14 @@ pub fn summarize_job_outcome(kind: &str, status: &str, outcome: &Value) -> Strin
                 let qa_m5 = outcome.get("qa_m5_ready").and_then(|v| v.as_bool()).unwrap_or(false);
                 format!("已同步 Z 盘目录 {synced} 个（失败 {failed}），本机 QA M5={qa_m5}。")
             }
+        }
+        "ecosystem_rsi_sync" => {
+            let ing = outcome.get("decisions_ingested").and_then(|v| v.as_u64()).unwrap_or(0);
+            let pass = outcome.get("edges_passed").and_then(|v| v.as_u64()).unwrap_or(0);
+            let fail = outcome.get("edges_failed").and_then(|v| v.as_u64()).unwrap_or(0);
+            let deg = outcome.get("edges_degraded").and_then(|v| v.as_u64()).unwrap_or(0);
+            let clust = outcome.get("open_heuristic_clusters").and_then(|v| v.as_u64()).unwrap_or(0);
+            format!("回收决定 {ing} 条；交接边 通过={pass} 失败={fail} 降级={deg}；待处理启发聚类 {clust}。")
         }
         _ => format!("执行完成（状态：{status}）。"),
     }

@@ -61,7 +61,7 @@ Because Machine A (Account A) has read-write SMB access to Machine B's repositor
 
 ## 5. Four-Phase Rollout Roadmap
 
-- **Phase 1 (This Branch — `feat/ecosystem-rsi-phase1`)**: Formal design doc, `ga-core::ecosystem` deterministic guards, `ga-daemon::ecosystem_topology` loader/stager/collector, elimination of hardcoded `C:\Users\lilin\` paths, IPC routes (`GET /ecosystem/topology`, `POST /ecosystem/decisions/collect`), `scripts/apply_ga_proposal.ps1`, and deterministic E2E verification (`scripts/eval_phase1_ecosystem_rsi.py`).
-- **Phase 2**: Cross-repo `HeuristicCard` append-only bus (`rsi_heuristics.jsonl`) + automated *GraphMeta* handoff checks on `xagent -> generalagent/ca-ts` and `skillmarts -> generalagent`.
+- **Phase 1 (Implemented)**: Formal design doc, `ga-core::ecosystem` deterministic guards (tests split to `tests.rs`), `ga-daemon::ecosystem_topology` loader/stager/collector, elimination of hardcoded `Users\lilin` paths, IPC routes (`GET /ecosystem/topology`, `POST /ecosystem/decisions/collect`), `scripts/apply_ga_proposal.ps1`, and `scripts/eval_phase1_ecosystem_rsi.py`.
+- **Phase 2 (Implemented)**: Cross-repo `HeuristicCard` append-only bus (`rsi_heuristics.jsonl` + DLP + `AutoFaClusterer`), read-only *GraphMeta* handoff contract audit across all 6 declared edges (`POST /ecosystem/handoffs/audit`), live drop-box staging route (`POST /ecosystem/proposals/stage`), `GET/POST /ecosystem/heuristics`, scheduled `ecosystem-rsi-sync` job (`4h`), isolated Account B watcher (`scripts/machine_b_proposal_watcher.ps1` using temp `git worktree` without touching `main`), and `scripts/eval_phase2_ecosystem_rsi.py`.
 - **Phase 3**: *Ruler-SI* noise-calibrated early stopping in `skillopt_runner` and `seed_loop`, plus per-repo 4-week SRE error budget enforcement.
 - **Phase 4**: Wire `qa` (`testagent`/`relman`) and `cybersecurityagent` read-only judge verdicts into slow-loop `JudgeHierarchy`, plus ecosystem-wide weekly `AblationPruner` sweeps.

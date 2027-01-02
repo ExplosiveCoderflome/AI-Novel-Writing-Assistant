@@ -469,10 +469,30 @@ pub fn run_target_cycle_with_source(
             }
             .into();
             mark_run(&run_status);
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(target_id, "z_cache_sync_completed", "autonomy", parsed.clone());
+            }
+            parsed
+        }
+        "ecosystem_rsi_sync" => {
+            let parsed = crate::ecosystem_rsi::run_ecosystem_rsi_sync(
+                &state.data_dir,
+                &state.repo_root,
+                dry_run,
+            );
+            let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            run_status = if ok { "ok" } else { "degraded" }.into();
+            mark_run(&run_status);
             {
                 let _lg = state.ledger_lock.lock();
                 if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
-                    let _ = rec.append(target_id, "z_cache_sync_completed", "autonomy", parsed.clone());
+                    let _ = rec.append(
+                        target_id,
+                        "ecosystem_rsi_sync_completed",
+                        "autonomy",
+                        parsed.clone(),
+                    );
                 }
             }
             parsed
