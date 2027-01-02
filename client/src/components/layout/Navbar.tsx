@@ -91,7 +91,8 @@ export default function Navbar(props: NavbarProps) {
               title={t("authorMemoryHint")}
               aria-label={t("authorMemory")}
               className="gap-1.5 whitespace-nowrap"
-              onClick={() => setMemoryDrawerOpen(true)}
+              aria-expanded={memoryDrawerOpen}
+              onClick={() => setMemoryDrawerOpen((open) => !open)}
             >
               <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
               <span className="hidden xl:inline">{t("authorMemory")}</span>

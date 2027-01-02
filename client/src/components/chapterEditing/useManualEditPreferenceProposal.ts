@@ -9,7 +9,7 @@ import {
   proposeNovelAuthorPreferences,
   revokeNovelAuthorPreference,
 } from "@/api/novel";
-import { deletePersonalAuthorPreference } from "@/api/authorMemory";
+import { decideMemoryObservation, deletePersonalAuthorPreference } from "@/api/authorMemory";
 import {
   confirmNovelPersonalAuthorPreference,
   getManagedNovelAuthorPreferences,
@@ -87,6 +87,14 @@ export function useManualEditPreferenceProposal({
       if (!response.success || !response.data) {
         throw new Error(response.error);
       }
+      if (response.data.observationSaveFailed) {
+        markObservationsConsumed(requestNovelId, batchIds);
+        toast.error(uiI18n.t("authorMemory.learning.storageFailed", { ns: "settingsPages" }));
+        return;
+      }
+      if (response.data.candidates.some((candidate) => candidate.learningId)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.memoryObservations });
+      }
       if (activeNovelIdRef.current !== requestNovelId || requestSeqRef.current !== requestSeq) {
         return;
       }
@@ -106,7 +114,7 @@ export function useManualEditPreferenceProposal({
         setIsProposing(false);
       }
     }
-  }, [novelId]);
+  }, [novelId, queryClient]);
 
   const recordManualSave = useCallback(async (input: {
     chapterId: string;
@@ -168,6 +176,16 @@ export function useManualEditPreferenceProposal({
       if (!target.ok) {
         throw new Error(uiI18n.t(`preferenceProposal.missingTarget.${target.missing}`, { ns: "chapterEditor" }));
       }
+      if (candidate.learningId) {
+        const { rule } = await decideMemoryObservation({
+          id: candidate.learningId, novelId, action: "confirm", scope: target.scope, fromEditor: true,
+          chapterOrder: target.scope === "once" ? target.chapterOrder : undefined,
+          sceneTag: target.scope === "scene" ? target.sceneTag : undefined,
+          characterId: target.scope === "character" ? target.characterId : undefined,
+        });
+        if (!rule) throw new Error(uiI18n.t("preferenceProposal.confirmError", { ns: "chapterEditor" }));
+        return { rule, candidate };
+      }
       if (target.scope === "author_long_term") {
         const response = await confirmNovelPersonalAuthorPreference(novelId, {
           dimension: candidate.dimension,
@@ -196,6 +214,7 @@ export function useManualEditPreferenceProposal({
       return { rule: response.data, candidate };
     },
     onSuccess: async ({ rule, candidate }) => {
+      if (candidate.learningId) void queryClient.invalidateQueries({ queryKey: queryKeys.memoryObservations });
       const signature = buildCandidateSignature(candidate);
       dismissPreferenceCandidate(novelId, candidate);
       if (activeBatchIdsRef.current.length > 0) {
@@ -246,7 +265,18 @@ export function useManualEditPreferenceProposal({
     },
   });
 
-  const dismissCandidate = useCallback((candidate: AuthorPreferenceCandidate) => {
+  const dismissCandidate = useCallback(async (candidate: AuthorPreferenceCandidate) => {
+    if (candidate.learningId) {
+      try {
+        await decideMemoryObservation({ id: candidate.learningId, novelId, action: "dismiss" });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.memoryObservations });
+      } catch (error) {
+        toast.error(error instanceof Error ? presentErrorMessage(error)
+          : uiI18n.t("authorMemory.saveError", { ns: "settingsPages" }));
+        return;
+      }
+      if (activeNovelIdRef.current !== novelId) return;
+    }
     const signature = buildCandidateSignature(candidate);
     dismissPreferenceCandidate(novelId, candidate);
     setCandidates((prev) => {
@@ -256,7 +286,7 @@ export function useManualEditPreferenceProposal({
       }
       return remaining;
     });
-  }, [novelId]);
+  }, [novelId, queryClient]);
 
   const dismissConfirmedNotice = useCallback((ruleId: string) => {
     setRecentlyConfirmed((prev) => prev.filter((item) => item.id !== ruleId));

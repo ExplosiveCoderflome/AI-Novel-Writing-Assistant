@@ -804,7 +804,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/reader/independentReader.prompts").readingCurveDiagnosisPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.author.preference_extract@v1",
+    key: "novel.author.preference_extract@v2",
     load: () => require("../prompts/novel/personalization/authorPreference.prompts").authorPreferenceExtractPrompt as UnknownPromptAsset,
   },
   {

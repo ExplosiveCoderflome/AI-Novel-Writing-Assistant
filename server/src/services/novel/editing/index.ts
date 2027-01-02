@@ -15,6 +15,7 @@ export {
   listSecondDraftUndoableReceipts,
   getSecondDraftApplication,
   getSecondDraftApplicationStates,
+  getRetainedSceneEdit,
   getSecondDraftSessionView,
   recordSecondDraftApplyOnSession,
   enqueueRevisionIssueIntoSecondDraftSession,

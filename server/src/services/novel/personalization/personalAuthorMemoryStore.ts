@@ -290,16 +290,18 @@ function unreadableMemory(): never {
   });
 }
 
-async function saveSetting(key: string, previous: string | undefined, value: string) {
+type MemoryWriter = Pick<typeof prisma, "appSetting">;
+
+async function saveSetting(key: string, previous: string | undefined, value: string, db: MemoryWriter = prisma) {
   if (previous === undefined) {
     try {
-      await prisma.appSetting.create({ data: { key, value } });
+      await db.appSetting.create({ data: { key, value } });
       return;
     } catch (error) {
       if ((error as { code?: string })?.code !== "P2002") throw error;
     }
   } else {
-    const result = await prisma.appSetting.updateMany({ where: { key, value: previous }, data: { value } });
+    const result = await db.appSetting.updateMany({ where: { key, value: previous }, data: { value } });
     if (result.count === 1) return;
   }
   memoryChanged();
@@ -316,12 +318,12 @@ function memoryChanged(): never {
   });
 }
 
-async function readProfileForUpdate() {
-  const row = await prisma.appSetting.findUnique({ where: { key: PERSONAL_AUTHOR_MEMORY_SETTING_KEY } });
+async function readProfileForUpdate(db: MemoryWriter = prisma) {
+  const row = await db.appSetting.findUnique({ where: { key: PERSONAL_AUTHOR_MEMORY_SETTING_KEY } });
   return { previous: row?.value, current: parsePersonalAuthorMemoryProfile(row?.value) };
 }
 
-async function saveProfile(previous: string | undefined, profile: PersonalAuthorMemoryProfile): Promise<PersonalAuthorMemoryProfile> {
+async function saveProfile(previous: string | undefined, profile: PersonalAuthorMemoryProfile, db: MemoryWriter = prisma): Promise<PersonalAuthorMemoryProfile> {
   const next: PersonalAuthorMemoryProfile = {
     ...profile,
     version: 1,
@@ -330,7 +332,7 @@ async function saveProfile(previous: string | undefined, profile: PersonalAuthor
     rules: profile.rules.slice(0, PERSONAL_RULES_MAX),
     updatedAt: new Date().toISOString(),
   };
-  await saveSetting(PERSONAL_AUTHOR_MEMORY_SETTING_KEY, previous, JSON.stringify(next));
+  await saveSetting(PERSONAL_AUTHOR_MEMORY_SETTING_KEY, previous, JSON.stringify(next), db);
   return next;
 }
 
@@ -378,8 +380,8 @@ export async function createPersonalAuthorPreferenceRule(input: {
   source?: PersonalAuthorPreferenceSource;
   sourceNovelId?: string | null;
   sourceNovelTitle?: string | null;
-}): Promise<{ rule: PersonalAuthorPreferenceRule; created: boolean; profile: PersonalAuthorMemoryProfile }> {
-  const { current, previous } = await readProfileForUpdate();
+}, db: MemoryWriter = prisma, createOnly = false): Promise<{ rule: PersonalAuthorPreferenceRule; created: boolean; profile: PersonalAuthorMemoryProfile }> {
+  const { current, previous } = await readProfileForUpdate(db);
   const now = new Date().toISOString();
   const title = input.title.trim().slice(0, 120);
   const ruleStatement = input.ruleStatement.trim().slice(0, 600);
@@ -388,7 +390,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
   const dedupeKey = buildPersonalRuleDedupeKey({ dimension: input.dimension, title, ruleStatement });
 
   const matches = current.rules.filter(item => buildPersonalRuleDedupeKey(item) === dedupeKey);
-  if (matches.length > 1) duplicateMemory();
+  if (matches.length > 1 || (createOnly && current.rules.some((item) => item.ruleStatement === ruleStatement))) duplicateMemory();
   const existing = matches[0];
   if (existing) {
     const mergedTags = existing.genreTags.length === 0 || genreTags.length === 0
@@ -403,7 +405,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
       updatedAt: nextRuleVersion(existing.updatedAt),
     };
     const nextRules = current.rules.map(item => item === existing ? updatedRule : item);
-    const profile = await saveProfile(previous, { ...current, rules: nextRules });
+    const profile = await saveProfile(previous, { ...current, rules: nextRules }, db);
     return { rule: updatedRule, created: false, profile };
   }
 
@@ -434,7 +436,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
   const profile = await saveProfile(previous, {
     ...current,
     rules: [rule, ...current.rules],
-  });
+  }, db);
   return { rule, created: true, profile };
 }
 
@@ -690,9 +692,10 @@ export async function saveNovelPersonalPreferencePolicy(
     muteWritingIdentity?: boolean;
     mutedRedLines?: string[];
   },
+  db: MemoryWriter = prisma,
 ): Promise<NovelPersonalPreferencePolicy> {
   const key = novelPersonalPolicyKey(novelId);
-  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const row = await db.appSetting.findUnique({ where: { key } });
   const current = parseNovelPersonalPreferencePolicy(novelId, row?.value);
   const next: NovelPersonalPreferencePolicy = {
     ...current,
@@ -709,7 +712,7 @@ export async function saveNovelPersonalPreferencePolicy(
     ...(patch.mutedRedLines !== undefined ? { mutedRedLines: normalizeRedLines(patch.mutedRedLines) } : {}),
     updatedAt: new Date().toISOString(),
   };
-  await saveSetting(key, row?.value, JSON.stringify(next));
+  await saveSetting(key, row?.value, JSON.stringify(next), db);
   return next;
 }
 

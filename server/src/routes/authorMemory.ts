@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  historyReviewRequest,
+  learningDecisionSchema,
   personalAuthorMemoryImportRequestSchema,
   personalAuthorMemoryOverviewUpdateSchema,
   personalAuthorPreferenceRuleCreateSchema,
@@ -9,6 +11,10 @@ import {
 import { authMiddleware } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
+  learnHistory,
+  previewHistory,
+  decideObservation,
+  listObservations,
   createPersonalAuthorPreferenceRule,
   deletePersonalAuthorPreferenceRule,
   exportPersonalAuthorMemory,
@@ -18,12 +24,51 @@ import {
   updatePersonalAuthorPreferenceRule,
 } from "../services/novel/personalization";
 
+import { trialBooks } from "../services/novel/audition";
+import { createResponseAbortController } from "../llm/streaming";
+
 const router = Router();
 const ruleIdParamsSchema = z.object({
   ruleId: z.string().trim().min(1).max(120),
 });
 
 router.use(authMiddleware);
+
+const historyParams = z.object({ novelId: z.string().trim().min(1).max(180) });
+router.get("/history", async (_req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ success: true, data: await trialBooks() });
+  } catch (error) { next(error); }
+});
+router.get("/history/:novelId", validate({ params: historyParams }), async (req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store").json({ success: true, data: await previewHistory(String(req.params.novelId)) });
+  } catch (error) { next(error); }
+});
+router.post("/history/:novelId", validate({ params: historyParams, body: historyReviewRequest }), async (req, res, next) => {
+  const connection = createResponseAbortController(res);
+  try {
+    const data = await learnHistory(String(req.params.novelId), req.body, connection.signal);
+    if (!connection.isClosed()) res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+  finally { connection.dispose(); }
+});
+
+router.get("/observations", async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await listObservations() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/observations", validate({ body: learningDecisionSchema }), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await decideObservation(req.body) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get("/", async (_req, res, next) => {
   try {

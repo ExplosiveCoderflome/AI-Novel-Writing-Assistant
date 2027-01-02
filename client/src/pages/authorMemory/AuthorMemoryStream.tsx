@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { create } from "zustand";
+import { MemoryObservations } from "./MemoryObservations";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -45,14 +47,21 @@ const MEMORY_KIND_DEFAULT_DIMENSION: Record<PersonalMemoryKind, AuthorPreference
 };
 
 const QUICK_MEMORY_STARTERS: ReadonlyArray<{
-  key: "compareTwoRoutes" | "directCritique" | "equalLeads" | "groundedVillain";
+  key: "compareTwoRoutes" | "directCritique" | "equalLeads" | "groundedVillain" | "showEmotion" | "dialogue";
   kind: PersonalMemoryKind;
 }> = [
   { key: "compareTwoRoutes", kind: "collaboration" },
   { key: "directCritique", kind: "collaboration" },
   { key: "equalLeads", kind: "taste" },
   { key: "groundedVillain", kind: "taste" },
+  { key: "showEmotion", kind: "craft" },
+  { key: "dialogue", kind: "craft" },
 ];
+
+// A note follows the author between the drawer and the full view in this window only.
+const useMemoryDraft = create<{
+  selectedKind: PersonalMemoryKind; noteInput: string; showGenreInput: boolean; genreTagsText: string;
+}>(() => ({ selectedKind: "taste", noteInput: "", showGenreInput: false, genreTagsText: "" }));
 
 function triggerTextDownload(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -291,10 +300,7 @@ export function AuthorMemoryStream({
 
   const profile = memoryQuery.data?.data;
 
-  const [selectedKind, setSelectedKind] = useState<PersonalMemoryKind>("taste");
-  const [noteInput, setNoteInput] = useState("");
-  const [showGenreInput, setShowGenreInput] = useState(false);
-  const [genreTagsText, setGenreTagsText] = useState("");
+  const { selectedKind, noteInput, showGenreInput, genreTagsText } = useMemoryDraft();
   const [filterKind, setFilterKind] = useState<"all" | PersonalMemoryKind>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
@@ -330,11 +336,13 @@ export function AuthorMemoryStream({
         source: "manual",
       });
     },
-    onSuccess: async (response) => {
+    onSuccess: async (response, input) => {
       if (!response.success) throw new Error(response.error || t("authorMemory.saveError"));
-      setNoteInput("");
-      setGenreTagsText("");
-      setShowGenreInput(false);
+      const current = useMemoryDraft.getState();
+      if (current.noteInput === input.statement && current.selectedKind === input.kind
+        && JSON.stringify(parseTagInput(current.genreTagsText)) === JSON.stringify(input.genreTags)) {
+        useMemoryDraft.setState({ noteInput: "", genreTagsText: "", showGenreInput: false });
+      }
       await invalidateMemory();
       toast.success(presentUiFeedback(feedbackFromResponse(response, { key: "settingsPages:authorMemory.ruleAdded" })));
     },
@@ -449,12 +457,18 @@ export function AuthorMemoryStream({
 
   return (
     <div className={cn("flex min-h-0 flex-col", compact ? "space-y-5" : "space-y-6")}>
-      {/* 1. Conversational 1-step Personal Agent memory input */}
+      <MemoryObservations autoUse={profile.defaultInheritForNovels} />
+      <div className="space-y-1 border-t border-border/50 pt-4">
+        <h2 className="text-sm font-semibold">{t("authorMemory.learning.manual")}</h2>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {profile.defaultInheritForNovels ? t("authorMemory.learning.on") : t("authorMemory.learning.off")}
+        </p>
+      </div>
       <form
         className="space-y-2.5 rounded-xl border border-border/70 bg-card p-3 transition-colors focus-within:border-primary/45"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!noteInput.trim()) return;
+          if (!noteInput.trim() || createRuleMutation.isPending) return;
           createRuleMutation.mutate({
             statement: noteInput,
             kind: selectedKind,
@@ -465,9 +479,11 @@ export function AuthorMemoryStream({
         <textarea
           rows={2}
           value={noteInput}
+          maxLength={600}
+          disabled={createRuleMutation.isPending}
           aria-label={t("authorMemory.rememberInputLabel")}
           placeholder={t("authorMemory.rememberInputPlaceholder")}
-          onChange={(event) => setNoteInput(event.target.value)}
+          onChange={(event) => useMemoryDraft.setState({ noteInput: event.target.value })}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && noteInput.trim() && !createRuleMutation.isPending) {
               event.preventDefault();
@@ -488,7 +504,8 @@ export function AuthorMemoryStream({
               value={genreTagsText}
               aria-label={t("authorMemory.genreTagsLabel")}
               placeholder={t("authorMemory.genreTagsPlaceholder")}
-              onChange={(event) => setGenreTagsText(event.target.value)}
+              disabled={createRuleMutation.isPending}
+              onChange={(event) => useMemoryDraft.setState({ genreTagsText: event.target.value })}
               className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-base text-foreground sm:text-xs"
             />
           </div>
@@ -504,7 +521,7 @@ export function AuthorMemoryStream({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setSelectedKind(kind)}
+                  onClick={() => useMemoryDraft.setState({ selectedKind: kind })}
                   className={cn(
                     "rounded-full px-2.5 py-1 text-xs transition-colors",
                     active
@@ -518,10 +535,11 @@ export function AuthorMemoryStream({
             })}
             <button
               type="button"
-              onClick={() => setShowGenreInput((prev) => !prev)}
+              aria-expanded={showGenreInput}
+              onClick={() => useMemoryDraft.setState({ showGenreInput: !showGenreInput })}
               className="inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             >
-              <span>{t("authorMemory.optionalGenreToggle")}</span>
+              <span>{t("authorMemory.optionalGenreToggle")}{!showGenreInput && genreTagsText.trim() ? " · " + genreTagsText : ""}</span>
               {showGenreInput ? <ChevronUp className="h-3 w-3" aria-hidden="true" /> : <ChevronDown className="h-3 w-3" aria-hidden="true" />}
             </button>
           </div>
@@ -539,6 +557,7 @@ export function AuthorMemoryStream({
       </form>
 
       {/* 2. Filter strip (only once memories exist) */}
+      {rules.length > 0 && <h2 className="text-sm font-semibold">{t("authorMemory.learning.saved")}</h2>}
       {rules.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label={t("authorMemory.kindLabel")}>
@@ -592,15 +611,15 @@ export function AuthorMemoryStream({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_MEMORY_STARTERS.map((starter) => {
+            {QUICK_MEMORY_STARTERS.filter((starter) => starter.kind === selectedKind).map((starter) => {
               const text = t(`authorMemory.memoryStarters.${starter.key}`);
               return (
                 <button
                   key={starter.key}
                   type="button"
-                  disabled={createRuleMutation.isPending}
-                  onClick={() => createRuleMutation.mutate({ statement: text, kind: starter.kind })}
-                  className="rounded-full bg-background/80 px-3 py-1.5 text-left text-xs text-foreground/85 transition-colors hover:bg-background hover:text-primary"
+                  disabled={createRuleMutation.isPending || !!noteInput.trim()}
+                  onClick={() => useMemoryDraft.setState({ noteInput: text })}
+                  className="text-left text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
                 >
                   + {text}
                 </button>

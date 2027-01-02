@@ -123,6 +123,7 @@ export async function proposeNovelAuthorPreferences(
     eligibleActiveCount: number;
     ignoredPassiveCount: number;
     candidates: AuthorPreferenceCandidate[];
+    observationSaveFailed?: boolean;
     skippedReason?: string;
   }>>(`/novels/${novelId}/v1/preferences/propose`, payload);
   return data;

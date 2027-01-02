@@ -9,6 +9,9 @@ import { adoptScene, withAdoption } from "./adoption";
 import { capture, conflict, loadTrial, repeat, saveChallenge } from "./store";
 import { readScene, sameModel, writeScene, type SealedTask } from "./trial";
 
+export { collectLearningPairs, trialBooks } from "./memoryEvidence";
+export { activePlanner } from "./recommendations/catalog";
+export { boundedCall } from "./trial";
 export { getRechallengeBoard, latestRechallenge } from "./rechallenge";
 
 export function startRechallenge(novelId: string, request: RechallengeRequest, signal: AbortSignal) {

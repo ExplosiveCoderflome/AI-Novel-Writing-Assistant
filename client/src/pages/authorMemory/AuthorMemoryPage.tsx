@@ -27,9 +27,9 @@ export default function AuthorMemoryPage() {
 
       <WorkspaceColumns
         layoutId="author-memory"
-        className="grid items-start gap-8 xl:workspace-split"
+        className="grid items-start gap-8 lg:workspace-split"
         gap={32}
-        minCenter={480}
+        minCenter={384}
         right={{
           label: t("authorMemory.resizeProfilePane"),
           initial: "360px",

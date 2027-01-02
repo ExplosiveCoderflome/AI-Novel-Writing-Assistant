@@ -9,6 +9,7 @@ import {
   type NovelPersonalInheritMode,
   type PersonalAuthorPreferenceRule,
   type PersonalAuthorPreferenceSource,
+  type PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
@@ -231,19 +232,22 @@ export async function saveConfirmedPreferenceToPersonalMemory(
     rationale?: string | null;
     genreTags?: string[];
     source?: PersonalAuthorPreferenceSource;
+    memoryKind?: PersonalMemoryKind;
   },
+  learning?: { db: Pick<typeof prisma, "novel" | "appSetting">; keepPolicy: boolean },
 ): Promise<{
   rule: ConfirmedAuthorPreferenceRule;
   personalRule: PersonalAuthorPreferenceRule;
   created: boolean;
   personalMemory: ManagedNovelPersonalMemorySummary;
 }> {
+  const db = learning?.db ?? prisma;
   const [novel, currentPolicy] = await Promise.all([
-    prisma.novel.findUnique({
+    db.novel.findUnique({
       where: { id: novelId },
       select: { title: true, genre: { select: { name: true } } },
     }),
-    getNovelPersonalPreferencePolicy(novelId),
+    getNovelPersonalPreferencePolicy(novelId, db),
   ]);
 
   const { rule: personalRule, created, profile } = await createPersonalAuthorPreferenceRule({
@@ -254,17 +258,18 @@ export async function saveConfirmedPreferenceToPersonalMemory(
     genreTags: input.genreTags ?? [],
     active: true,
     source: input.source ?? "candidate_confirmed",
+    memoryKind: input.memoryKind,
     sourceNovelId: novelId,
     sourceNovelTitle: novel?.title ?? null,
-  });
+  }, db, !!learning);
 
   let effectivePolicy = currentPolicy;
-  if (currentPolicy.inheritMode === "default" && !profile.defaultInheritForNovels) {
-    effectivePolicy = await saveNovelPersonalPreferencePolicy(novelId, { inheritMode: "enabled" });
-  } else if (currentPolicy.mutedPersonalRuleIds.includes(personalRule.id)) {
+  if (!learning?.keepPolicy && currentPolicy.inheritMode === "default" && !profile.defaultInheritForNovels) {
+    effectivePolicy = await saveNovelPersonalPreferencePolicy(novelId, { inheritMode: "enabled" }, db);
+  } else if (!learning?.keepPolicy && currentPolicy.mutedPersonalRuleIds.includes(personalRule.id)) {
     effectivePolicy = await saveNovelPersonalPreferencePolicy(novelId, {
       mutedPersonalRuleIds: currentPolicy.mutedPersonalRuleIds.filter((id) => id !== personalRule.id),
-    });
+    }, db);
   }
 
   const rule: ConfirmedAuthorPreferenceRule = {

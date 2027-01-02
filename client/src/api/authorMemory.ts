@@ -1,6 +1,11 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type {
   AuthorPreferenceDimension,
+  ConfirmedAuthorPreferenceRule,
+  LearnedObservation,
+  LearningDecision,
+  HistoryPreview,
+  HistoryReviewRequest,
   PersonalAuthorMemoryExportBundle,
   PersonalAuthorMemoryImportResult,
   PersonalAuthorMemoryProfile,
@@ -10,6 +15,41 @@ import type {
   PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { apiClient } from "./client";
+
+const historyUrl = "/author-memory/history";
+export async function listTrialBooks() {
+  const { data } = await apiClient.get<ApiResponse<Array<{ id: string; title: string }>>>(historyUrl);
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function previewTrialChoices(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<HistoryPreview>>(historyUrl + "/" + encodeURIComponent(novelId));
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function reviewTrialChoices(novelId: string, request: HistoryReviewRequest, signal: AbortSignal) {
+  const { data } = await apiClient.post<ApiResponse<{ count: number; tokens?: number }>>(
+    historyUrl + "/" + encodeURIComponent(novelId), request, { signal, timeout: 100_000 },
+  );
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+const observationsUrl = "/author-memory/observations";
+
+export async function listMemoryObservations() {
+  const { data } = await apiClient.get<ApiResponse<LearnedObservation[]>>(observationsUrl);
+  if (!data.success || !Array.isArray(data.data)) throw new Error(data.error);
+  return data.data;
+}
+
+export async function decideMemoryObservation(input: LearningDecision) {
+  const { data } = await apiClient.post<ApiResponse<{ rule: ConfirmedAuthorPreferenceRule | null }>>(observationsUrl, input);
+  if (!data.success || !data.data || (input.action === "confirm" && !data.data.rule)) throw new Error(data.error);
+  return data.data;
+}
 
 export async function getPersonalAuthorMemory() {
   return (await apiClient.get<ApiResponse<PersonalAuthorMemoryProfile>>("/author-memory")).data;

@@ -1,3 +1,4 @@
+import { distinctObservations, recordObservations } from "./learning/observations";
 import type { PrismaClient } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -89,6 +90,7 @@ export async function proposeAuthorPreferencesFromEdits(input: {
   eligibleActiveCount: number;
   ignoredPassiveCount: number;
   candidates: AuthorPreferenceCandidate[];
+  observationSaveFailed?: boolean;
   skippedReason?: string;
 }> {
   const isSubstantiveActiveObservation = (obs: AuthorEditObservation): boolean => (
@@ -96,10 +98,8 @@ export async function proposeAuthorPreferencesFromEdits(input: {
     && isActiveAuthorSignal(obs.signalSource)
     && obs.beforeText.trim() !== obs.afterText.trim()
   );
-  const activeObservations = input.observations.filter(isSubstantiveActiveObservation);
-  const ignoredPassiveCount = input.observations.filter(
-    (obs) => obs.novelId === input.novelId && !isSubstantiveActiveObservation(obs),
-  ).length;
+  const activeObservations = distinctObservations(input.observations.filter(isSubstantiveActiveObservation));
+  const ignoredPassiveCount = input.observations.filter((obs) => obs.novelId === input.novelId).length - activeObservations.length;
 
   if (activeObservations.length < MIN_ACTIVE_SIGNALS_FOR_PROPOSAL) {
     return {
@@ -129,10 +129,18 @@ export async function proposeAuthorPreferencesFromEdits(input: {
     },
   });
 
+  const counts = { eligibleActiveCount: activeObservations.length, ignoredPassiveCount };
+  let candidates: AuthorPreferenceCandidate[];
+  try {
+    candidates = await recordObservations(input.novelId, activeObservations, result.output.candidates);
+  } catch (error) {
+    // The paid request finished. Report the persistence error separately so the queue never sends it again.
+    console.error("[author-memory] observation storage failed", error instanceof Error ? error.name : "unknown");
+    return { ...counts, candidates: [], observationSaveFailed: true };
+  }
   return {
-    eligibleActiveCount: activeObservations.length,
-    ignoredPassiveCount,
-    candidates: result.output.candidates,
+    ...counts,
+    candidates,
     skippedReason: result.output.skippedReason ?? undefined,
   };
 }

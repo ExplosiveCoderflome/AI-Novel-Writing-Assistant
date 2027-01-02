@@ -998,6 +998,8 @@ export default {
   "authorPreferenceExceptionNotFound": "找不到这条例外，请刷新后重试。",
   "authorPreferenceNotFound": "找不到这条偏好，可能已经撤销。",
   "personalAuthorPreferenceNotFound": "找不到这条个人长期偏好，可能已被删除。",
+  "memoryHistoryStale": "试写记录、采纳状态或模型已变化。请重新预览，过期的建议可以忽略。",
+  "memoryHistoryFailed": "本次分析没有完成。请检查模型设置并重新预览。不会自动重试。",
   "authorMemoryChanged": "创作记忆已在别处修改。请先复制未保存的内容，刷新后核对再保存。",
   "authorMemoryDuplicate": "已有相同的个人记忆，请修改内容后再保存。",
   "authorMemoryRestoreAmbiguous": "重复记忆无法与本机记录逐条对应。已保留现有记忆，请核对后再恢复。",
