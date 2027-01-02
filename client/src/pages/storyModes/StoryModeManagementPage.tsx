@@ -1,5 +1,6 @@
 import { authorText, authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -158,11 +159,11 @@ export default function StoryModeManagementPage() {
     queryFn: getStoryModeTree,
   });
 
-  const currentLocale = getLocale();
+  const assetLanguage = normalizeWritingLanguage(getLocale());
   const fullStoryModeTree = storyModeTreeQuery.data?.data ?? [];
   const storyModeTree = useMemo(
-    () => (showAllLanguages ? fullStoryModeTree : filterStoryModeTreeForLanguage(fullStoryModeTree, currentLocale)),
-    [currentLocale, fullStoryModeTree, showAllLanguages],
+    () => (showAllLanguages ? fullStoryModeTree : filterStoryModeTreeForLanguage(fullStoryModeTree, assetLanguage)),
+    [assetLanguage, fullStoryModeTree, showAllLanguages],
   );
   const isCreatingChild = Boolean(defaultParentId);
   const totalStoryModes = useMemo(() => countStoryModes(storyModeTree), [storyModeTree]);

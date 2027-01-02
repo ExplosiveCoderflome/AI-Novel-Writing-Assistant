@@ -56,7 +56,7 @@ import {
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
 } from "./runtime/preferences/windowState";
-import { createDesktopLocalePreference } from "./runtime/locale";
+import { createDesktopLocalePreference, DESKTOP_UI_LOCALES } from "./runtime/locale";
 import {
   readDesktopLanAccessPreference,
   writeDesktopLanAccessPreference,
@@ -348,7 +348,7 @@ function createMainWindow(port: number): BrowserWindow {
   runtimeConfig.accessToken = configureDesktopAccessToken(app.isPackaged);
   runtimeConfig.uiLocale = desktopLocale.get();
   runtimeConfig.uiFontSize = desktopLocale.getFontSize();
-  process.env.AI_NOVEL_DESKTOP_RUNTIME = JSON.stringify(runtimeConfig);
+  process.env.AI_NOVEL_DESKTOP_RUNTIME = JSON.stringify({ ...runtimeConfig, uiLocales: DESKTOP_UI_LOCALES });
   const windowIcon = resolveDesktopWindowIcon();
   const savedWindowState = windowStateStore.read(readActiveDisplayWorkAreas());
   mainWindowRestoreMaximized = savedWindowState.isMaximized;

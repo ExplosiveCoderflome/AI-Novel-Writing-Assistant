@@ -34,7 +34,7 @@ test("locale aliases and system preferences resolve through the catalog", () => 
   assert.equal(resolveLocale("POSIX"), DEFAULT_LOCALE);
   assert.equal(resolveSystemLocale(["en-GB"]), "en");
   assert.equal(resolveSystemLocale(["zh-Hans-CN", "en-US"]), "zh-CN");
-  assert.equal(resolveSystemLocale(["fr-FR"]), "en");
+  assert.equal(resolveSystemLocale(["qtz-XA"]), "en");
 });
 
 test("every registered language has the same resource keys and placeholders", () => {
@@ -43,7 +43,7 @@ test("every registered language has the same resource keys and placeholders", ()
   for (const [locale, catalog] of catalogs.slice(1)) {
     for (const [key, template] of reference) {
       assert.ok(catalog.has(key), `${locale}:${key}`);
-      const placeholders = value => [...value.matchAll(/{{(\w+)/g)].map(match => match[1]).sort();
+      const placeholders = value => [...value.matchAll(/{{\s*(\w+)/g)].map(match => match[1]).sort();
       assert.deepEqual(placeholders(catalog.get(key)), placeholders(template), `${locale}:${key}`);
     }
   }

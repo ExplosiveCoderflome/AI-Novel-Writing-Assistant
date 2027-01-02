@@ -1,8 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopUiLocale } from "./runtime/locale/contract";
 
-// Sandboxed preload cannot require local modules. Keep this list checked against the generated locale type.
-const UI_LOCALES = { "zh-CN": true, en: true } satisfies Record<DesktopUiLocale, true>;
 const BOOTSTRAP_CHANNEL = "desktop:bootstrap-state-changed";
 const UPDATER_CHANNEL = "desktop:updater-state-changed";
 
@@ -17,11 +15,13 @@ function readRuntimeConfig(): unknown {
     if (config && typeof config === "object" && "mode" in config && config.mode === "desktop") {
       try {
         // Both handlers read in-memory preferences only, including on renderer reload.
+        // The sandbox cannot import the registry. Main supplies its generated list at launch.
+        const locales = "uiLocales" in config && Array.isArray(config.uiLocales) ? config.uiLocales : [];
         const uiLocale: unknown = ipcRenderer.sendSync("desktop:get-ui-locale");
         const uiFontSize: unknown = ipcRenderer.sendSync("desktop:get-ui-font-size");
         return {
           ...config,
-          ...(typeof uiLocale === "string" && Object.hasOwn(UI_LOCALES, uiLocale) ? { uiLocale } : {}),
+          ...(typeof uiLocale === "string" && locales.includes(uiLocale) ? { uiLocale } : {}),
           uiFontSize,
         };
       } catch { /* Keep the initial runtime preference if native IPC is unavailable. */ }
