@@ -25,6 +25,7 @@ mod ipc_capabilities;
 mod ipc_missions;
 mod ipc_reflexes;
 mod ipc_security;
+mod ip_sovereignty;
 mod ipc_v11;
 mod jobs_loops;
 mod jobs_view;
@@ -51,6 +52,7 @@ mod relay_clients;
 mod remote_runner;
 mod rsi_flywheel;
 mod secretless_proxy;
+mod security_appcontainer_win32;
 mod security_ops;
 mod security_probes;
 mod security_sandbox;
@@ -111,6 +113,9 @@ fn main() {
         "backup-verify" => run_backup_verify(&args[1..]),
         "backup-export-key" => run_backup_export_key(&args[1..]),
         "backup-restore" => run_backup_restore(&args[1..]),
+        "ip-bundle" | "ip-verify" | "ip-restore" => {
+            ip_sovereignty::run_ip_cli(cmd, &args[1..], capability_catalog::DEFAULT_XAGENT_ROOT);
+        }
         "context-stress-test" => run_context_stress_test_cli(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {

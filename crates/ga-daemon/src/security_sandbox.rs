@@ -35,6 +35,8 @@ pub struct SandboxRunRequest {
     #[serde(default)]
     pub require_low_il: bool,
     #[serde(default)]
+    pub require_appcontainer: bool,
+    #[serde(default)]
     pub low_il_scratch_dir: Option<String>,
 }
 
@@ -309,8 +311,37 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
     let restricted_token_checked = win::check_restricted_token_ready();
     let start = Instant::now();
 
-    let (sandbox_tier, write_iso, exit_code, timed_out, assigned_ok, job_limits_applied, clipboard_ui_isolated, stdout, stderr) =
-        if use_low_il {
+        let mut token_is_appcontainer = false;
+        let _ = &mut token_is_appcontainer;
+        let (sandbox_tier, write_iso, read_iso, net_iso, exit_code, timed_out, assigned_ok, job_limits_applied, clipboard_ui_isolated, stdout, stderr) =
+        if req.require_appcontainer {
+            let cwd_ref = req.cwd.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(std::path::Path::new);
+            match crate::security_appcontainer_win32::spawn_appcontainer_in_hardened_job(
+                prog,
+                &req.args,
+                cwd_ref,
+                &env_vars,
+                timeout,
+            ) {
+                Ok(out) => {
+                    token_is_appcontainer = out.token_is_appcontainer;
+                    (
+                    "tier_2_zero_cap_appcontainer",
+                    true,
+                    true,
+                    true,
+                    out.exit_code,
+                    out.timed_out,
+                    out.job_assigned,
+                    out.job_limits_applied,
+                    out.clipboard_ui_isolated,
+                    out.stdout,
+                    out.stderr,
+                    )
+                },
+                Err(e) => return Ok((403, json!({"ok": false, "error": format!("appcontainer sandbox failed closed: {e}")}))),
+            }
+        } else if use_low_il {
             let scratch_opt = match req.low_il_scratch_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 Some(raw) => match crate::security_sandbox_win32::set_low_integrity_dir(
                     std::path::Path::new(raw),
@@ -339,6 +370,8 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
                 Ok(out) => (
                     "tier_1_low_il_restricted",
                     true,
+                    false,
+                    false,
                     out.exit_code,
                     out.timed_out,
                     out.job_assigned,
@@ -397,6 +430,8 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
             (
                 "tier_3_job_only_trusted",
                 false,
+                false,
+                false,
                 ec,
                 to,
                 assigned,
@@ -414,8 +449,9 @@ pub fn run_sandboxed(state: &Arc<ControlState>, req: &SandboxRunRequest) -> Resu
         "run_id": run_id,
         "sandbox_tier": sandbox_tier,
         "write_isolation": write_iso,
-        "read_isolation": false,
-        "kernel_network_isolation": false,
+        "read_isolation": read_iso,
+        "kernel_network_isolation": net_iso,
+        "token_is_appcontainer": token_is_appcontainer,
         "exit_code": exit_code,
         "timed_out": timed_out,
         "duration_ms": start.elapsed().as_millis() as u64,

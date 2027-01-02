@@ -152,7 +152,15 @@ fn collect_allowlisted_files(
         }
     }
 
-    // 3. Promoted patch records (metadata/code diffs only, checked against denylist).
+    // 3. Promoted patch records and Phase 4 capability lifecycle records (denylist-checked).
+    let dh = data_dir.join("capabilities").join("decision_history.jsonl");
+    if dh.is_file() && !is_forbidden_backup_path("capabilities/decision_history.jsonl") {
+        out.push(("capabilities/decision_history.jsonl".to_string(), fs::read(&dh)?));
+    }
+    let intake_dir = data_dir.join("capabilities").join("intake");
+    if intake_dir.is_dir() {
+        collect_dir_safe(&intake_dir, data_dir, &mut out)?;
+    }
     let patches_dir = data_dir.join("promoted_patches");
     if patches_dir.is_dir() {
         collect_dir_safe(&patches_dir, data_dir, &mut out)?;
