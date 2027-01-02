@@ -5,6 +5,7 @@ import type {
   PersonalAuthorMemoryImportResult,
   PersonalAuthorMemoryProfile,
   PersonalAuthorPreferenceRule,
+  PersonalAuthorPreferenceRuleUpdate,
   PersonalAuthorPreferenceSource,
   PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
@@ -45,15 +46,7 @@ export async function createPersonalAuthorPreference(payload: {
 
 export async function updatePersonalAuthorPreference(
   ruleId: string,
-  payload: {
-    dimension?: AuthorPreferenceDimension;
-    memoryKind?: PersonalMemoryKind;
-    title?: string;
-    ruleStatement?: string;
-    rationale?: string | null;
-    genreTags?: string[];
-    active?: boolean;
-  },
+  payload: PersonalAuthorPreferenceRuleUpdate,
 ) {
   return (
     await apiClient.patch<ApiResponse<{

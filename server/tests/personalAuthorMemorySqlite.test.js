@@ -795,3 +795,124 @@ test("restoring an identical archive preserves per-book mutes and excludes the r
     await cleanupPersonalMemoryAndNovels(books, []);
   }
 });
+
+async function openMemoryApi(t) {
+  const server = createTestApp().listen(0, "127.0.0.1");
+  await require("node:events").once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return async (path, body, method = "POST", status = 200) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/author-memory${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await response.json();
+    assert.equal(response.status, status, JSON.stringify(json));
+    return json;
+  };
+}
+
+test("an older memory editor cannot overwrite a later save or create a duplicate", async (t) => {
+  await cleanupPersonalMemoryAndNovels([]);
+  t.after(() => cleanupPersonalMemoryAndNovels([]));
+  const api = await openMemoryApi(t);
+  const content = (text) => ({ dimension: "language", memoryKind: "craft", title: text, ruleStatement: text });
+  await api("/rules", content("Other"), "POST", 201);
+  await api("/rules", content("Original"), "POST", 201);
+  const a = (await api("", undefined, "GET")).data.rules[0];
+  const b = (await api("", undefined, "GET")).data.rules[0];
+  const path = "/rules/" + a.id;
+  const edited = (await api(path, { ...content("Revised"), expectedUpdatedAt: a.updatedAt }, "PATCH")).data.rule;
+  assert.notEqual(edited.updatedAt, a.updatedAt);
+  await api(path, { ...content("Original"), genreTags: ["Fantasy"], expectedUpdatedAt: b.updatedAt }, "PATCH", 409);
+  const duplicate = await api(path, { ...content("Other"), expectedUpdatedAt: edited.updatedAt }, "PATCH", 409);
+  assert.equal(duplicate.uiMessage.key, "serviceErrors:authorMemoryDuplicate");
+  await api(path, { active: false }, "PATCH", 400);
+  const result = await api(path, { genreTags: ["History"], expectedUpdatedAt: edited.updatedAt }, "PATCH");
+  assert.equal(result.data.rule.ruleStatement, "Revised");
+  assert.deepEqual(result.data.rule.genreTags, ["History"]);
+  const merged = await api("/rules", content("Revised"), "POST", 201);
+  assert.equal(merged.data.created, false);
+  await api(path, { active: false, expectedUpdatedAt: result.data.rule.updatedAt }, "PATCH", 409);
+  const rules = (await api("", undefined, "GET")).data.rules;
+  assert.equal(rules.length, 2);
+  assert.equal(rules[0].active, true);
+  assert.equal(rules[0].ruleStatement, "Revised");
+});
+
+test("legacy duplicates restore one-to-one across books and ambiguous replacement preserves the archive", async (t) => {
+  const books = ["legacy-muted", "legacy-inherited"];
+  await cleanupPersonalMemoryAndNovels(books);
+  t.after(() => cleanupPersonalMemoryAndNovels(books));
+  const api = await openMemoryApi(t);
+  await prisma.novel.createMany({ data: books.map(id => ({ id, title: id })) });
+  await updatePersonalAuthorMemoryOverview({ defaultInheritForNovels: true });
+  const item = { dimension: "language", memoryKind: "craft", title: "Show details", ruleStatement: "Show details" };
+  const { rule } = await createPersonalAuthorPreferenceRule(item);
+  const key = PERSONAL_AUTHOR_MEMORY_SETTING_KEY;
+  const read = async () => (await prisma.appSetting.findUniqueOrThrow({ where: { key } })).value;
+  const old = JSON.parse(await read());
+  old.rules.push({ ...rule, id: "legacy-paused", active: false, genreTags: ["History"] });
+  await prisma.appSetting.update({ where: { key }, data: { value: JSON.stringify(old) } });
+  await saveNovelPersonalPreferencePolicy(books[0], { mutedPersonalRuleIds: [rule.id] });
+  const { bundle } = (await api("/export", undefined, "GET")).data;
+  assert.ok(!JSON.stringify(bundle).includes(rule.id));
+  const verifyBooks = async () => {
+    for (const novelId of books) {
+      const text = await resolveNovelAssistantAuthorMemoryText({ novelId });
+      assert.equal(text.includes(item.ruleStatement), novelId === books[1]);
+    }
+  };
+  await verifyBooks();
+  for (const rules of [bundle.profile.rules, [...bundle.profile.rules].reverse()]) {
+    const response = await api("/import", { mode: "replace", bundle: { ...bundle, profile: { ...bundle.profile, rules } } });
+    const restored = response.data.profile.rules;
+    assert.equal(restored.length, 2);
+    assert.equal(restored.find(r => r.active).id, rule.id);
+    assert.equal(restored.find(r => !r.active).id, "legacy-paused");
+    assert.equal(response.data.skippedDuplicateCount, 0);
+    await verifyBooks();
+  }
+  await api("/rules/" + rule.id, { active: false, expectedUpdatedAt: rule.updatedAt }, "PATCH", 409);
+  const previous = await read();
+  await api("/rules", item, "POST", 409);
+  bundle.profile.rules[1].genreTags = ["Fantasy"];
+  const ambiguous = await api("/import", { mode: "replace", bundle }, "POST", 409);
+  assert.equal(ambiguous.uiMessage.key, "serviceErrors:authorMemoryRestoreAmbiguous");
+  bundle.profile.rules.pop();
+  await api("/import", { mode: "replace", bundle }, "POST", 409);
+  assert.equal(await read(), previous);
+  await verifyBooks();
+});
+
+test("memory import reports rule and red-line duplicates and capacity separately", async (t) => {
+  await cleanupPersonalMemoryAndNovels([]);
+  t.after(() => cleanupPersonalMemoryAndNovels([]));
+  const api = await openMemoryApi(t);
+  const lines = Array.from({ length: 19 }, (_, i) => "Boundary " + i);
+  const rule = { dimension: "language", title: "Details", ruleStatement: "Details" };
+  await updatePersonalAuthorMemoryOverview({ personalRedLines: lines });
+  const importLines = async (personalRedLines) => api("/import", {
+    mode: "merge", bundle: { schemaVersion: 1, profile: { rules: [rule], personalRedLines } },
+  });
+  const full = await importLines(["Final"]);
+  assert.equal(full.data.importedRedLineCount, 1);
+  assert.equal(full.data.profile.personalRedLines.length, 20);
+  const extra = await importLines([" final ", "Overflow"]);
+  assert.deepEqual(extra.data.profile.personalRedLines, [...lines, "Final"]);
+  assert.equal(extra.data.importedRedLineCount, 0);
+  assert.equal(extra.data.skippedDuplicateRedLineCount, 1);
+  assert.equal(extra.data.skippedRedLineLimitCount, 1);
+  assert.deepEqual(extra.uiMessage.params, {
+    count: 0, skipped: 1, limit: 0, redLines: 0, redLineDuplicates: 1, redLineLimit: 1,
+  });
+  const exported = (await api("/export", undefined, "GET")).data.bundle;
+  assert.deepEqual(exported.profile.personalRedLines, [...lines, "Final"]);
+
+  const rules = Array.from({ length: 100 }, (_, i) => ({ ...rule, title: "Entry " + i }));
+  const more = await api("/import", { mode: "merge", bundle: { schemaVersion: 1, profile: { rules } } });
+  assert.equal(more.data.importedCount, 99);
+  assert.equal(more.data.skippedDuplicateCount, 0);
+  assert.equal(more.data.skippedLimitCount, 1);
+  assert.equal(more.data.profile.rules.length, 100);
+});
