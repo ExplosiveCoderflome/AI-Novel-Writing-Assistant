@@ -978,6 +978,7 @@ export default {
   "secondDraftUndoConcurrentConflict": "The chapter was modified or locked concurrently during undo. Refused to overwrite newer edits.",
   "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
   "secondDraftSessionStaleConflict": "The second-draft session or plan was updated in another window. Refresh to review the latest plan before saving.",
+  "secondDraftLinkedUpdateConflict": "Your changes were not saved because the second-draft suggestions kept changing. Keep your edits, review the latest suggestions, and try again.",
   "historicalSnapshotBranchMismatch": "Historical snapshot {{revisionId}} cannot be verified as belonging to experimental branch {{branchId}}.",
   "storyBranchMergeDisabled": "Whole routes are read-only. To use a scene, open a saved trial and select one paragraph to replace.",
   "storyBranchSceneSelection": "Choose a route with a trial scene and a later chapter with at least two paragraphs. Select one paragraph that differs from the scene.",
