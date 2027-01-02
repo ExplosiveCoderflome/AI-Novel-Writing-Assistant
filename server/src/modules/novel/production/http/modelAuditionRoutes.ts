@@ -2,9 +2,10 @@ import type { Router } from "express";
 import { z } from "zod";
 import { clueScopeSchema, scanClueSchema, type ScanClue } from "@ai-novel/shared/types/novel/laterClues";
 import { auditionCommandSchema, requestRecommendationSchema, type AuditionCommand, type RequestRecommendation } from "@ai-novel/shared/types/novel/modelAudition";
+import { rechallengeSchema, type RechallengeRequest } from "@ai-novel/shared/types/novel/modelRechallenge";
 import { createResponseAbortController } from "../../../../llm/streaming";
 import { validate } from "../../../../middleware/validate";
-import { actOnTrial, getAuditionInsights, getPassage, getTrial, listTrials, previewClues, recommendWritingModels, scanClues } from "../../../../services/novel/audition";
+import { actOnTrial, getAuditionInsights, getPassage, getRechallengeBoard, getTrial, latestRechallenge, listTrials, previewClues, recommendWritingModels, scanClues, startRechallenge } from "../../../../services/novel/audition";
 
 const params = z.object({ id: z.string().trim().min(1) });
 
@@ -26,6 +27,29 @@ export function registerModelAuditionRoutes(router: Router) {
     const connection = createResponseAbortController(res);
     try {
       const data = await recommendWritingModels(String(req.params.id), req.body as RequestRecommendation, connection.signal);
+      if (!connection.isClosed()) res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) {
+      next(error);
+    } finally {
+      connection.dispose();
+    }
+  });
+  router.get(path + "/rechallenge", validate({ params }), async (req, res, next) => {
+    try {
+      const data = await getRechallengeBoard(String(req.params.id));
+      res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+  router.get(path + "/rechallenge/latest", validate({ params }), async (req, res, next) => {
+    try {
+      const data = await latestRechallenge(String(req.params.id));
+      res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+  router.post(path + "/rechallenge", validate({ params, body: rechallengeSchema }), async (req, res, next) => {
+    const connection = createResponseAbortController(res);
+    try {
+      const data = await startRechallenge(String(req.params.id), req.body as RechallengeRequest, connection.signal);
       if (!connection.isClosed()) res.set("Cache-Control", "no-store").json({ success: true, data });
     } catch (error) {
       next(error);

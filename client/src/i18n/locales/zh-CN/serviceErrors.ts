@@ -1,6 +1,8 @@
 export default {
   "antiAiRuleKeyTaken": "规则标识已存在，请换一个标识。",
   "antiAiRuleNotFound": "找不到这条规则，请刷新列表后重试。",
+  "rechallengeBusy": "本书已有一轮重挑战在进行。请刷新查看进度。",
+  "rechallengeStale": "题目、试写记录或模型已变化。请刷新清单并重新核对预算。",
   "auditionClueStale": "这道题、后文或模型设置已变动。请回到原来的难题，重新核对后文。",
   "auditionClueQuote": "无法在所选后文中唯一定位引文，未保存这次建议。请核对原文或换一段再试。",
   "auditionClueBusy": "正在核对这道题的后文，请稍后再查看。",

@@ -1,6 +1,7 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { AuditionCommand, AuditionEntry, AuditionInsights, AuditionPassage, AuditionView, RequestRecommendation } from "@ai-novel/shared/types/novel/modelAudition";
 import type { CluePreview, ClueScope, ScanClue } from "@ai-novel/shared/types/novel/laterClues";
+import type { RechallengeBoard, RechallengeRequest, RechallengeRun } from "@ai-novel/shared/types/novel/modelRechallenge";
 import { apiClient } from "../client";
 
 function url(novelId: string) {
@@ -24,6 +25,30 @@ export async function getAuditionInsights(novelId: string) {
 export async function recommendWritingModels(novelId: string, request: RequestRecommendation) {
   const { data } = await apiClient.post<ApiResponse<AuditionInsights>>(
     `${url(novelId)}/recommendations`, request, { timeout: 105_000, errorPresentation: "inline" },
+  );
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function getRechallengeBoard(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<RechallengeBoard>>(
+    `${url(novelId)}/rechallenge`, { errorPresentation: "inline" },
+  );
+  if (!data.success || !data.data) throw new Error(data.error);
+  return data.data;
+}
+
+export async function latestRechallenge(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<RechallengeRun | null>>(
+    `${url(novelId)}/rechallenge/latest`, { errorPresentation: "inline" },
+  );
+  if (!data.success) throw new Error(data.error);
+  return data.data ?? null;
+}
+
+export async function startRechallenge(novelId: string, request: RechallengeRequest, signal: AbortSignal) {
+  const { data } = await apiClient.post<ApiResponse<RechallengeRun>>(
+    `${url(novelId)}/rechallenge`, request, { timeout: 560_000, signal, errorPresentation: "inline" },
   );
   if (!data.success || !data.data) throw new Error(data.error);
   return data.data;

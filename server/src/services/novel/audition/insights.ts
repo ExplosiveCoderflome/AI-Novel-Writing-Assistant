@@ -2,10 +2,9 @@ import {
   auditionTasks, type AuditionBill, type AuditionModelSummary,
   type AuditionTarget, type AuditionTask, type AuditionTaskSummary, type AuditionView,
 } from "@ai-novel/shared/types/novel/modelAudition";
-import { prisma } from "../../../db/prisma";
 import { computeExactProseHash } from "../context";
 import { getSecondDraftApplicationStates } from "../editing";
-import { triggerType, type RecordData } from "./store";
+import { trialPages, type RecordData } from "./store";
 import { sameModel } from "./trial";
 import { DirectComparisons } from "./recommendations/evidence";
 
@@ -123,15 +122,7 @@ export async function collectAuditionInsights(novelId: string) {
   const comparisons = new DirectComparisons();
   const groups = new Map<AuditionTask, ReturnType<typeof groupFor>>();
   let reworked = 0;
-  let lastId: string | undefined;
-  // Bound memory even for long-running books. Do not return raw prompts, drafts, ids or individual ballots.
-  while (true) {
-    const rows: Array<{ id: string; snapshotData: string }> = await prisma.novelSnapshot.findMany({
-      where: { novelId, triggerType, ...(lastId ? { id: { gt: lastId } } : {}) },
-      orderBy: { id: "asc" }, take: 32, select: { id: true, snapshotData: true },
-    });
-    if (!rows.length) break;
-    const batch = rows.map((row) => JSON.parse(row.snapshotData) as RecordData);
+  for await (const batch of trialPages(novelId)) {
     const states = await getSecondDraftApplicationStates(novelId,
       batch.flatMap((data) => data.applied && !data.view.reworked && !data.view.challengeOf ? [data.applied] : []));
     for (const data of batch) {
@@ -145,8 +136,6 @@ export async function collectAuditionInsights(novelId: string) {
       groups.set(task, group);
       countTrial(group, data, states, comparisons);
     }
-    lastId = rows[rows.length - 1].id;
-    if (rows.length < 32) break;
   }
   const tasks = auditionTasks.flatMap((task) => {
     const group = groups.get(task);

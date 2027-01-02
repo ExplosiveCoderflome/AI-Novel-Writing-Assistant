@@ -1,6 +1,8 @@
 export default {
   "antiAiRuleKeyTaken": "That rule key is already in use. Choose a different key.",
   "antiAiRuleNotFound": "This rule no longer exists. Refresh the list and try again.",
+  "rechallengeBusy": "A new attempt is already underway for this book. Refresh to see its progress.",
+  "rechallengeStale": "The problems, drafts or models changed. Refresh the list and review the budget again.",
   "auditionClueStale": "The problem, passage or model settings changed. Return to the original problem and review the later chapter again.",
   "auditionClueQuote": "A quotation could not be uniquely located in the selected passage. No suggestions were saved. Review the text or try another passage.",
   "auditionClueBusy": "A check is already in progress for this scene. Check back shortly.",

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { StoryBranchSession } from "@ai-novel/shared/types/novel";
 import { auditionTasks, type AuditionCommand, type AuditionSource, type AuditionTask, type AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
 import { changeModelAudition, getModelAudition, listModelAuditions } from "@/api/novel/modelAudition";
@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
+import { ModelRechallenge } from "./ModelRechallenge";
 import { SceneAdoption } from "./SceneAdoption";
 import type { ClueChapter } from "./LaterClues";
 import { OpenProblems, SceneChallenges } from "./SceneChallenges";
@@ -173,7 +174,8 @@ export function SceneAudition(props: Props) {
   const view = trial.data;
   const running = view?.state === "running" || (action.isPending && (action.variables.action === "start" || action.variables.action === "solve"));
   const error = action.error ?? undo.error ?? stop.error ?? trial.error ?? entries.error;
-  const busy = action.isPending || stop.isPending || undo.isPending || running;
+  const sending = useIsMutating({ mutationKey: ["rechallenge", novelId] }) > 0;
+  const busy = sending || action.isPending || stop.isPending || undo.isPending || running;
   function openEntry(id: string) {
     setCurrent(id);
     setForgetting(false);
@@ -188,7 +190,7 @@ export function SceneAudition(props: Props) {
   const problem = unchecked ?? eligible?.find((row) => row.lastClueCheck?.found);
   return (
     <section className="space-y-3 text-sm leading-6">
-      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button size="sm" variant="outline" aria-expanded={open} disabled={sending} onClick={() => setOpen(!open)}>
         {t(open ? "readerStudio.audition.collapse" : "readerStudio.audition.title")}
       </Button>
       {!open && latest && problem && !running && view?.state !== "blind" && (
@@ -205,11 +207,15 @@ export function SceneAudition(props: Props) {
         <div className="space-y-3">
           <p className="text-muted-foreground">{t("readerStudio.audition.summary")}</p>
           {!!entries.data?.length && !running && view?.state !== "blind" && <AuditionInsightsPanel novelId={novelId} />}
+          {!running && view?.state !== "blind" && entries.data?.some((row) => row.rechallengeId
+            || (row.revisit && !row.reworked && !row.challengeOf && row.state !== "running" && row.state !== "blind")) && (
+            <ModelRechallenge key={novelId} novelId={novelId} entries={entries.data} busy={busy} open={openEntry} />
+          )}
           {!running && view?.state !== "blind" && (
             <OpenProblems entries={entries.data ?? []} busy={busy} open={openEntry} />
           )}
           <Select aria-label={t("readerStudio.audition.history")} value={current}
-            disabled={action.isPending || stop.isPending || undo.isPending} onValueChange={openEntry}
+            disabled={sending || action.isPending || stop.isPending || undo.isPending} onValueChange={openEntry}
             options={[
               { value: "", label: t("readerStudio.audition.new") },
               ...(entries.data ?? []).map((row) => ({
