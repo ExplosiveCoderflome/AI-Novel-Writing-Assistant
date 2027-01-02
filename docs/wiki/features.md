@@ -5,8 +5,8 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v2.8.0`
-- **Last Updated**: `2026-12-31`
+- **Catalog Version**: `v2.18.1`
+- **Last Updated**: `2027-01-02`
 - **Categories**: `8`
 - **Features**: `44` total (`43` active, `1` standby)
 
