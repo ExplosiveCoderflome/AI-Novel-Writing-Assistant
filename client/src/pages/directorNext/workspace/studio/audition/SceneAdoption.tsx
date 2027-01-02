@@ -27,10 +27,10 @@ function selectedProse(content: string, start: number, end: number) {
 function PassageComparison({ view, busy, adopt, passage }: Props & { passage: AuditionPassage }) {
   const { t } = useTranslation("directorNext");
   const [quote, setQuote] = useState("");
-  const [candidate, setCandidate] = useState<"a" | "b">();
+  const [candidate, setCandidate] = useState<"a" | "b" | undefined>(view.draft ? "a" : undefined);
   const [reviewed, setReviewed] = useState(false);
   const { chapterId, chapterOrder: order, targetHash, forkHash, content, changedExcerpt } = passage;
-  const draft = candidate && view.candidates?.[candidate === "a" ? 0 : 1];
+  const draft = view.draft?.text ?? (candidate && view.candidates?.[candidate === "a" ? 0 : 1]);
   const distinct = quote.trim() && content.indexOf(quote) === content.lastIndexOf(quote) && quote !== draft;
   return (
     <fieldset className="space-y-3" disabled={busy}>
@@ -52,15 +52,19 @@ function PassageComparison({ view, busy, adopt, passage }: Props & { passage: Au
             setQuote(selectedProse(content, currentTarget.selectionStart, currentTarget.selectionEnd));
           }} />
       </label>
-      <p>{t("readerStudio.audition.selectDraft")}</p>
-      <div className="flex flex-wrap gap-2">
-        {(["a", "b"] as const).map((option) => (
-          <Button key={option} size="sm" variant={candidate === option ? "secondary" : "outline"}
-            aria-pressed={candidate === option} onClick={() => setCandidate(option)}>
-            {t(`readerStudio.audition.${option}`)}
-          </Button>
-        ))}
-      </div>
+      {!view.draft && (
+        <>
+          <p>{t("readerStudio.audition.selectDraft")}</p>
+          <div className="flex flex-wrap gap-2">
+            {(["a", "b"] as const).map((option) => (
+              <Button key={option} size="sm" variant={candidate === option ? "secondary" : "outline"}
+                aria-pressed={candidate === option} onClick={() => setCandidate(option)}>
+                {t(`readerStudio.audition.${option}`)}
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
       {quote && !distinct && <p role="alert">{localizeMessage({ key: "serviceErrors:auditionQuote" })}</p>}
       {distinct && draft && candidate && (
         <>
@@ -90,8 +94,8 @@ export function SceneAdoption(props: Props) {
   return (
     <div className="space-y-3">
       {adoption && (
-        <p role="status">{t(`readerStudio.audition.${adoption.state}`, {
-          candidate: t(`readerStudio.audition.${adoption.candidate}`), order: view.chapterOrder + 1,
+        <p role="status">{t(view.draft && adoption.state === "undone" ? "readerStudio.audition.challenge.undone" : `readerStudio.audition.${adoption.state}`, {
+          candidate: view.draft ? t("readerStudio.audition.challenge.draft") : t(`readerStudio.audition.${adoption.candidate}`), order: view.chapterOrder + 1,
         })}</p>
       )}
       {adoption?.receipt && (

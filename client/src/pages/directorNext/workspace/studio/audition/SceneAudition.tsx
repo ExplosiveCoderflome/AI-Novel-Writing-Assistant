@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { SceneAdoption } from "./SceneAdoption";
+import { OpenProblems, SceneChallenges } from "./SceneChallenges";
 import { AuditionInsightsPanel } from "./AuditionInsightsPanel";
 import { AuditionRecord, NewBrief } from "./AuditionRecord";
 import { AuditionSetup } from "./AuditionSetup";
@@ -166,9 +167,17 @@ export function SceneAudition(props: Props) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   });
   const view = trial.data;
-  const running = view?.state === "running" || (action.isPending && action.variables.action === "start");
+  const running = view?.state === "running" || (action.isPending && (action.variables.action === "start" || action.variables.action === "solve"));
   const error = action.error ?? undo.error ?? stop.error ?? trial.error ?? entries.error;
   const busy = action.isPending || stop.isPending || undo.isPending || running;
+  function openEntry(id: string) {
+    setCurrent(id);
+    setForgetting(false);
+    action.reset();
+    stop.reset();
+    undo.reset();
+  }
+  const hasAttempts = entries.data?.some((row) => row.challengeOf === current);
   return (
     <section className="space-y-3 text-sm leading-6">
       <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -178,16 +187,19 @@ export function SceneAudition(props: Props) {
         <div className="space-y-3">
           <p className="text-muted-foreground">{t("readerStudio.audition.summary")}</p>
           {!!entries.data?.length && !running && view?.state !== "blind" && <AuditionInsightsPanel novelId={novelId} />}
+          {!running && view?.state !== "blind" && (
+            <OpenProblems entries={entries.data ?? []} busy={busy} open={openEntry} />
+          )}
           <Select aria-label={t("readerStudio.audition.history")} value={current}
-            disabled={action.isPending || stop.isPending || undo.isPending} onValueChange={(id) => {
-              setCurrent(id); setForgetting(false); action.reset(); stop.reset(); undo.reset();
-            }}
+            disabled={action.isPending || stop.isPending || undo.isPending} onValueChange={openEntry}
             options={[
               { value: "", label: t("readerStudio.audition.new") },
               ...(entries.data ?? []).map((row) => ({
                 value: row.id,
                 label: [
                   ...(row.revisit ? [t("readerStudio.audition.bookmarked")] : []),
+                  ...(row.resolved ? [t("readerStudio.audition.challenge.resolved")] : []),
+                  ...(row.challengeOf ? [t("readerStudio.audition.challenge.single")] : []),
                   new Date(row.createdAt).toLocaleString(i18n.language),
                   t(`readerStudio.audition.state.${row.id === view?.id ? view.state : row.state}`),
                   ...(row.reworked ? [t("readerStudio.audition.reworked")] : []),
@@ -219,11 +231,13 @@ export function SceneAudition(props: Props) {
           ) : (
             <div key={view.id} className="space-y-3">
               <FrozenTask view={view} />
+              <SceneChallenges view={view} entries={entries.data ?? []} busy={busy}
+                open={openEntry} submit={action.mutate} />
               {view.state === "saved" && <AuditionSetup novelId={novelId} view={view} busy={busy} start={action.mutate} />}
               {view.candidates && <BlindScenes view={view} busy={busy}
                 onVote={(vote, reason) => action.mutate({ action: "vote", id: view.id, version: view.version, vote, reason })} />}
               {view.voteChanged && <p className="text-muted-foreground">{t("readerStudio.audition.notBlind")}</p>}
-              {view.outcome && (
+              {(view.outcome || view.draft) && (
                 <SceneAdoption key={view.version + String(action.isError)} novelId={novelId} view={view} busy={busy}
                   adopt={action.mutate} undo={() => undo.mutate(view)} />
               )}
@@ -236,23 +250,26 @@ export function SceneAudition(props: Props) {
               {view.state !== "saved" && view.state !== "blind" && (
                 <AuditionRecord key={view.version} view={view} busy={busy} submit={action.mutate} />
               )}
-              {view.state !== "blind" && <NewBrief view={view} busy={busy} submit={action.mutate} />}
+              {!view.challengeOf && view.state !== "blind" && <NewBrief view={view} busy={busy} submit={action.mutate} />}
               <div className="flex flex-wrap items-center gap-2">
                 {view.state !== "saved" && view.state !== "blind" && (
                   <Button size="sm" disabled={busy} variant="outline"
                     onClick={() => action.mutate({ action: "retry", id: view.id, version: view.version })}>
-                    {t(view.reworked ? "readerStudio.audition.againNew" : "readerStudio.audition.again")}
+                    {t(view.challengeOf ? "readerStudio.audition.challenge.again"
+                      : view.reworked ? "readerStudio.audition.againNew" : "readerStudio.audition.again")}
                   </Button>
                 )}
-                {view.state !== "blind" && (
+                {!view.challengeOf && view.state !== "blind" && (
                   <Button size="sm" variant="ghost" disabled={busy} aria-pressed={!!view.revisit}
                     onClick={() => action.mutate({ action: "bookmark", id: view.id, version: view.version, revisit: !view.revisit })}>
-                    {t(view.revisit ? "readerStudio.audition.unbookmark" : "readerStudio.audition.bookmark")}
+                    {t(view.resolved ? "readerStudio.audition.challenge.reopen"
+                      : view.revisit ? "readerStudio.audition.unbookmark" : "readerStudio.audition.bookmark")}
                   </Button>
                 )}
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForgetting(!forgetting)}>
                   {t(forgetting ? "readerStudio.audition.keep" : "readerStudio.audition.forget")}
                 </Button>
+                {forgetting && hasAttempts && <p>{t("readerStudio.audition.challenge.keepAttempts")}</p>}
                 {forgetting && view.adoption?.state === "adopted" && <p>{t("readerStudio.audition.forgetNotice")}</p>}
                 {forgetting && (
                   <Button size="sm" disabled={busy} variant="destructive"

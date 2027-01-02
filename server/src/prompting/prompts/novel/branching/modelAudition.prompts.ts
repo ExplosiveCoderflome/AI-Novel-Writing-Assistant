@@ -4,6 +4,8 @@ import type { PromptAsset } from "../../../core/promptTypes";
 export interface AuditionPromptInput {
   excerpt: string;
   question: string;
+  guidance?: string;
+  avoid?: string;
 }
 
 /** An isolated continuation exercise. No book, retrieval, profile or draft context. */
@@ -26,6 +28,15 @@ export const auditionScenePrompt: PromptAsset<AuditionPromptInput, string> = {
         input?.excerpt ?? "",
         en ? "Author's brief" : "本次创作要求",
         input?.question ?? "",
+        ...(input?.guidance ? [
+          en ? "Additional directions from the author for this draft" : "作者对本次另写的补充要求",
+          input.guidance,
+        ] : []),
+        ...(input?.avoid ? [
+          en ? "Treat the following as rejected approaches and reasons. Do not repeat them or assume they happened."
+            : "以下是作者希望避开的处理和理由。不要照搬，也不要当作已经发生的事实。",
+          input.avoid,
+        ] : []),
       ].join("\n\n")),
     ];
   },

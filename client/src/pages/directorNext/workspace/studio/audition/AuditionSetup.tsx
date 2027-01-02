@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { auditionLimits, type AuditionStart, type AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { auditionLimits, type AuditionStart, type AuditionView, type ChallengeStart } from "@ai-novel/shared/types/novel/modelAudition";
 import { getAuditionInsights } from "@/api/novel/modelAudition";
 import { modelLabel } from "./ModelRecommendations";
 import { getAPIKeySettings } from "@/api/settings";
@@ -13,9 +13,10 @@ export function AuditionSetup({ novelId, view, busy, start }: {
   novelId: string;
   view: AuditionView;
   busy: boolean;
-  start: (command: AuditionStart) => void;
+  start: (command: AuditionStart | ChallengeStart) => void;
 }) {
   const { t } = useTranslation("directorNext");
+  const single = !!view.challengeOf;
   const configs = useQuery({
     queryKey: ["audition-models", view.id],
     queryFn: async () => {
@@ -33,9 +34,9 @@ export function AuditionSetup({ novelId, view, busy, start }: {
   const insights = useQuery({
     queryKey: ["model-auditions", novelId, "insights"],
     queryFn: () => getAuditionInsights(novelId),
-    enabled: !view.reworked, retry: false,
+    enabled: !single && !view.reworked, retry: false,
   });
-  const suggestion = !view.reworked && insights.isSuccess && !insights.isFetching
+  const suggestion = !single && !view.reworked && insights.isSuccess && !insights.isFetching
     ? insights.data.recommendations?.tasks.find((row) => row.task === (view.source.task ?? "scene"))?.suggestion
     : undefined;
   const [first, setFirst] = useState("");
@@ -47,15 +48,20 @@ export function AuditionSetup({ novelId, view, busy, start }: {
     && item.target.model === suggestion?.preferred.model);
   const alternative = models.find((item) => item.target.provider === suggestion?.alternative.provider
     && item.target.model === suggestion?.alternative.model);
-  const a = models.find((item) => item.value === first);
+  const selected = single && !first && models.length === 1 ? models[0].value : first;
+  const a = models.find((item) => item.value === selected);
   const b = models.find((item) => item.value === second);
   const reader = models.find((item) => item.value === judge);
-  const count = reader ? 4 : 2;
+  const count = single ? 1 : reader ? 4 : 2;
   if (configs.isError) {
     return <Button variant="outline" size="sm" onClick={() => void configs.refetch()}>{t("readerStudio.audition.reload")}</Button>;
   }
   if (configs.isPending) return <p role="status">{t("readerStudio.audition.loading")}</p>;
-  if (models.length < 2) return <p>{t("readerStudio.audition.noModels")}</p>;
+  if (single && !models.length) return <p>{t("readerStudio.audition.challenge.noModel")}</p>;
+  if (!single && models.length < 2) {
+    if (view.revisit && models.length === 1) return null;
+    return <p>{t(models.length ? "readerStudio.audition.noModels" : "readerStudio.audition.challenge.noModel")}</p>;
+  }
 
   const picker = (label: string, value: string, set: (value: string) => void, optional = false) => (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -87,9 +93,9 @@ export function AuditionSetup({ novelId, view, busy, start }: {
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        {picker(t("readerStudio.audition.first"), first, setFirst)}
-        {picker(t("readerStudio.audition.second"), second, setSecond)}
-        {picker(t("readerStudio.audition.reader"), judge, setJudge, true)}
+        {picker(t(single ? "readerStudio.audition.challenge.writer" : "readerStudio.audition.first"), selected, setFirst)}
+        {!single && picker(t("readerStudio.audition.second"), second, setSecond)}
+        {!single && picker(t("readerStudio.audition.reader"), judge, setJudge, true)}
         <div className="flex flex-col gap-1.5">
           <span className="font-medium">{t("readerStudio.audition.limit")}</span>
           <Select aria-label={t("readerStudio.audition.limit")} value={String(limit)} disabled={busy}
@@ -99,18 +105,23 @@ export function AuditionSetup({ novelId, view, busy, start }: {
         </div>
       </div>
       {first && first === second && <p role="alert" className="text-destructive">{t("readerStudio.audition.distinct")}</p>}
-      <p className="text-muted-foreground">{t("readerStudio.audition.disclosure")}</p>
+      <p className="text-muted-foreground">{t(single ? "readerStudio.audition.challenge.disclosure" : "readerStudio.audition.disclosure")}</p>
       {reader && <p>{t("readerStudio.audition.readerDisclosure")}</p>}
       <p className="tabular-nums">{t("readerStudio.audition.budget", { requests: count, maximum: count * limit })}</p>
-      <Button size="sm" disabled={busy || !a || !b || first === second || (!!judge && !reader)}
+      <Button size="sm" disabled={busy || !a || (!single && (!b || first === second || (!!judge && !reader)))}
         onClick={() => {
-          if (!a || !b || first === second) return;
+          if (!a) return;
+          if (single) {
+            start({ action: "solve", id: view.id, version: view.version, confirmed: true, outputLimit: limit, target: a.target });
+            return;
+          }
+          if (!b || first === second) return;
           start({
             action: "start", id: view.id, version: view.version, confirmed: true, outputLimit: limit,
             targets: [a.target, b.target], reader: reader?.target,
           });
         }}
-      >{t("readerStudio.audition.start")}</Button>
+      >{t(single ? "readerStudio.audition.challenge.start" : "readerStudio.audition.start")}</Button>
     </div>
   );
 }
