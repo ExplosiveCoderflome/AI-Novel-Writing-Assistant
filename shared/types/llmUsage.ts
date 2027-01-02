@@ -1,3 +1,27 @@
+import type { ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "./llm.js";
+
+export interface LlmResolutionDiagnostics {
+  host: string | null;
+  authMode: ProviderAuthMode;
+  protocol: ProviderRequestProtocol;
+  reasoningEnabled: boolean;
+  reasoningEffort: ReasoningEffort | null;
+  source: "cache" | "saved" | "defaults" | "override";
+  cachedAt: string | null;
+  route: "provider" | "task" | "explicit";
+  routeDegraded: boolean;
+  fallbackUsed: boolean;
+  failure?: "cancelled" | "partial" | "request" | "structure";
+  httpStatus?: number;
+}
+
+export interface ProviderResolutionSummary {
+  provider: string;
+  model: string;
+  resolutionDiagnostics: LlmResolutionDiagnostics;
+  savedMatches: boolean | null;
+}
+
 /** Provider-reported input accounting. Cache writes are included in cache misses. */
 export interface LlmInputCacheUsage {
   cacheHitTokens: number | null;
@@ -19,6 +43,7 @@ export interface LlmOutputBudgetTrace {
 }
 
 export interface LlmInvocationUsageItem {
+ resolutionDiagnostics?: LlmResolutionDiagnostics;
  invocationId:string; runId:string|null; generationJobId:string|null; workflowTaskId:string|null;
  novelId:string|null; chapterId:string|null; stage:string|null; provider:string|null; model:string|null;
  requestProtocol:string; promptId:string|null; promptVersion:string|null;

@@ -1,7 +1,7 @@
 import type { Router } from "express";
 import { z } from "zod";
 import { llmProviderSchema } from "../providerSchema";
-import { resolveLLMClientOptions } from "../factory";
+import { inspectProviderResolution, resolveLLMClientOptions } from "../factory";
 import { resolveModelCapacitySummary } from "../modelCapabilities";
 import { capabilityProfileSchema, capacityOverridePatchSchema } from "./profile";
 import { clearCapabilityOverride, loadCapability, saveCapability, saveCapacityOverride } from "./store";
@@ -23,6 +23,12 @@ const putBody = z.object({
 });
 
 export function registerModelCompatibilityRoutes(router: Router): void {
+  router.get("/model-compat/:provider/resolution", validate({ params }), async (req, res, next) => {
+    try {
+      const data = await inspectProviderResolution(params.parse(req.params).provider);
+      res.set("Cache-Control", "no-store").json({ success: true, data });
+    } catch (error) { next(error); }
+  });
   router.get("/model-compat/:provider", validate({ params, query: querySchema }), async (req, res, next) => {
     try {
       const provider = params.parse(req.params).provider;

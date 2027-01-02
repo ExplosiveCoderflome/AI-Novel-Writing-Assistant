@@ -1,3 +1,4 @@
+import { ResolutionDetails } from "@/components/liveExecution/usage/ResolutionDetails";
 import { formatNumber } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -38,6 +39,7 @@ export function InvocationDetail({ novelId, invocationId, onJump }: { novelId: s
   return <div className="space-y-4 py-3 text-xs">
     <p className="break-all text-muted-foreground"><UiText namespace="novelUsage" messageKey="callId" values={{invocationId: (invocationId)}} /></p>
     <p><UiText namespace="novelUsage" messageKey="durationFirstResponseAttempt" values={{value1: (formatUsageDuration(data.item.durationMs)), value2: (formatUsageDuration(data.item.firstTokenMs)), attemptNumber: formatNumber(data.item.attemptNumber), value4: (data.item.structuredMode ?? uiI18n.t("textOutput", {ns: "novelUsage"}))}} /></p>
+    {data.item.resolutionDiagnostics ? <ResolutionDetails value={data.item.resolutionDiagnostics} /> : null}
     {data.item.budgetTrace ? <OutputBudget trace={data.item.budgetTrace} /> : null}
     {data.item.finishReason ? <p>{uiI18n.t("completion.finishReason", { ns: "novelUsage", reason: data.item.finishReason })}</p> : null}
     {data.item.structureStatus ? <p>{uiI18n.t("completion.structureResult", { ns: "novelUsage", result: uiI18n.t(data.item.structureStatus === "valid" ? "completion.valid" : "completion.invalid", { ns: "novelUsage" }) })}</p> : null}

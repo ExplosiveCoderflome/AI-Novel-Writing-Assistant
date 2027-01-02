@@ -48,7 +48,32 @@ export interface StoryBranchSession {
   status: "draft" | "merged" | "discarded";
   /** Strictly true while status === "draft": zero mainline DB/RAG/reader writes! */
   mainlineUntouched: boolean;
+  /** Server-persisted isolated session, eligible for paragraph preview. */
+  savedDraft?: boolean;
   createdAt: string;
+}
+
+export interface BranchSceneRequest {
+  sessionId: string;
+  branchId: string;
+  targetChapterId: string;
+}
+
+export interface BranchSceneTarget extends BranchSceneRequest {
+  targetChapterOrder: number;
+  targetHash: string;
+  targetUpdatedAt: string;
+  trialScene: string;
+  paragraphs: Array<{ offset: number; text: string }>;
+}
+
+export interface BranchSceneSelection extends BranchSceneRequest {
+  targetChapterOrder: number;
+  targetHash: string;
+  targetUpdatedAt: string;
+  offset: number;
+  original: string;
+  confirmed: true;
 }
 
 export interface StoryBranchMergePreview {

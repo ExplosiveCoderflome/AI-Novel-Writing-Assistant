@@ -1,4 +1,5 @@
 import { authorText } from "../../i18n/index.ts";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,11 +56,11 @@ export default function GenreManagementPage() {
     queryFn: getGenreTree,
   });
 
-  const currentLocale = getLocale();
+  const assetLanguage = normalizeWritingLanguage(getLocale());
   const fullGenreTree = genreTreeQuery.data?.data ?? [];
   const genreTree = useMemo(
-    () => (showAllLanguages ? fullGenreTree : filterGenreTreeForLanguage(fullGenreTree, currentLocale)),
-    [currentLocale, fullGenreTree, showAllLanguages],
+    () => (showAllLanguages ? fullGenreTree : filterGenreTreeForLanguage(fullGenreTree, assetLanguage)),
+    [assetLanguage, fullGenreTree, showAllLanguages],
   );
   const parentOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
   const totalGenres = useMemo(() => countGenres(genreTree), [genreTree]);
@@ -119,7 +120,7 @@ export default function GenreManagementPage() {
         : totalGenres > describedGenreCount ? "warning" : "success",
     },
   ], [
-    currentLocale,
+    assetLanguage,
     describedGenreCount,
     genreTree.length,
     linkedNovelCount,

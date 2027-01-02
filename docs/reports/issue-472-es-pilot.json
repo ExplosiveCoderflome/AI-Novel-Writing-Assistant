@@ -1,0 +1,86 @@
+{
+  "locale": {
+    "code": "es",
+    "label": "Español",
+    "languageTags": [
+      "es",
+      "es-ES",
+      "es-MX"
+    ]
+  },
+  "common": {
+    "showAllLanguages": "Mostrar todos los idiomas",
+    "retry": "Volver a intentarlo",
+    "selectPlaceholder": "Elige una opción",
+    "dismissToast": "Cerrar aviso"
+  },
+  "navigation": {
+    "home": "Inicio",
+    "modelSettings": "Modelos",
+    "creation": "Crear",
+    "assets": "Biblioteca",
+    "globalMenu": "Menú"
+  },
+  "settings": {
+    "language": "Idioma de la interfaz",
+    "languageDescription": "Esta preferencia se guarda en este dispositivo. Cambiar el idioma de la interfaz no modifica el texto ni el idioma de tus obras. El español solo está disponible para la interfaz.",
+    "fontSize": "Tamaño del texto de la interfaz",
+    "fontSizes": {
+      "small": "Pequeño",
+      "standard": "Normal",
+      "large": "Grande",
+      "extraLarge": "Muy grande"
+    },
+    "overview": "Resumen de ajustes",
+    "models": "Modelos y proveedores",
+    "director": "Dirección con IA",
+    "appearance": "Apariencia e idioma",
+    "appearanceTitle": "Apariencia",
+    "appearanceHint": "El tema se guarda en este dispositivo. No modifica tus novelas ni el estado de las tareas.",
+    "displayMode": "Modo de visualización",
+    "system": "Usar el modo del sistema",
+    "light": "Claro",
+    "dark": "Oscuro"
+  },
+  "home": {
+    "proseProgress": "Avance del manuscrito",
+    "savedTarget": "Has guardado {{written}} capítulos de un total previsto de {{target}}.",
+    "savedTarget_one": "Has guardado {{written}} capítulo de un total previsto de {{target}}.",
+    "savedTarget_many": "Has guardado {{written}} capítulos de un total previsto de {{target}}.",
+    "savedTarget_other": "Has guardado {{written}} capítulos de un total previsto de {{target}}.",
+    "loading": "Preparando el resumen de tus obras…",
+    "reload": "Volver a cargar",
+    "continueStory": "Continúa tu historia",
+    "currentProgress": "Progreso actual",
+    "cover": "Portada de «{{title}}»",
+    "readFullStory": "Leer la obra completa",
+    "openWorkspace": "Abrir el espacio de escritura",
+    "chapterCount": "{{count}} capítulos",
+    "chapterCount_one": "{{count}} capítulo",
+    "chapterCount_many": "{{count}} capítulos",
+    "chapterCount_other": "{{count}} capítulos",
+    "mainCharacters": "Personajes principales",
+    "storyWorld": "Mundo de la historia",
+    "starterTitle": "Convierte una idea en una historia completa",
+    "createLongNovel": "Escribir una novela con dirección de IA",
+    "createByChat": "Empezar un libro conversando con la IA",
+    "createShortStory": "Escribir un cuento",
+    "createManually": "Crear una novela manualmente",
+    "myNovels": "Mis novelas",
+    "viewAll": "Ver todas",
+    "novelsLoadFailed": "No se han podido cargar tus novelas.",
+    "noNovels": "Crea una novela y aparecerá aquí para que puedas seguir escribiendo.",
+    "projectDetails": "Detalles del proyecto",
+    "shortStory": "Cuento",
+    "quality": "Revisión de calidad"
+  },
+  "native": {
+    "startingWorkspace": "Iniciando el espacio de escritura",
+    "workspaceReady": "El espacio de escritura está listo",
+    "workspaceReadyDetail": "Ya puedes empezar a escribir.",
+    "startupFailed": "No se pudo iniciar la aplicación de escritorio",
+    "openLogs": "Abrir la carpeta de registros",
+    "copyLogPath": "Copiar la ruta del registro",
+    "exit": "Salir"
+  }
+}

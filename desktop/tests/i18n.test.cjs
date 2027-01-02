@@ -5,13 +5,13 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { BackupLimitError } = require("../dist/runtime/dataBackup");
-const { createDesktopLocalePreference, resolveDesktopLocale, resolveDesktopSystemLocale } = require("../dist/runtime/locale");
+const { DESKTOP_UI_LOCALES, createDesktopLocalePreference, resolveDesktopLocale, resolveDesktopSystemLocale } = require("../dist/runtime/locale");
 
 test("desktop locale aliases follow the shared native contract", () => {
   assert.equal(resolveDesktopLocale("EN_us.UTF-8"), "en");
   assert.equal(resolveDesktopLocale("zh-Hant-TW"), "zh-CN");
   assert.equal(resolveDesktopLocale("POSIX"), null);
-  assert.equal(resolveDesktopSystemLocale(["fr-FR"]), "en");
+  assert.equal(resolveDesktopSystemLocale(["qtz-XA"]), "en");
   assert.equal(resolveDesktopSystemLocale(["C"]), "zh-CN");
 });
 
@@ -31,7 +31,7 @@ test("native locale survives restart, rejects unsupported inputs and tolerates u
   assert.equal(preference.get(), "zh-CN");
   assert.equal(preference.set("en"), true);
   assert.equal(createDesktopLocalePreference(directory).get(), "en");
-  for (const invalid of [null, {}, "EN", "fr", "../../other"]) assert.equal(preference.set(invalid), false);
+  for (const invalid of [null, {}, "EN", "qtz", "../../other"]) assert.equal(preference.set(invalid), false);
   assert.equal(preference.get(), "en");
   assert.equal(preference.text("importDatabase"), "Import this database");
   assert.equal(preference.set("zh-CN"), true);
@@ -62,18 +62,33 @@ test("text size survives restart without freezing the system language or losing 
   assert.equal(saved.applySystemLocalesIfUnset(["en-US"]), "zh-CN");
 });
 
-test("native dictionaries have matching interpolation names", () => {
-  const chinese = require("../dist/runtime/locale/zh-CN").default;
-  const english = require("../dist/runtime/locale/en").default;
-  assert.deepEqual(Object.keys(english).sort(), Object.keys(chinese).sort());
+test("every registered native dictionary has matching keys, parameters and persistent preferences", t => {
+  const { DESKTOP_NATIVE_MESSAGES, DESKTOP_LANGUAGE_TAGS } = require("../dist/runtime/locale/generated");
+  const chinese = DESKTOP_NATIVE_MESSAGES["zh-CN"];
   const params = value => [...value.matchAll(/{{(\w+)}}/g)].map(match => match[1]).sort();
-  for (const key of Object.keys(chinese)) assert.deepEqual(params(english[key]), params(chinese[key]), key);
+  for (const locale of DESKTOP_UI_LOCALES) {
+    const messages = DESKTOP_NATIVE_MESSAGES[locale];
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(chinese).sort(), locale);
+    for (const key of Object.keys(chinese)) {
+      assert.ok(messages[key].trim(), locale + ":" + key);
+      assert.deepEqual(params(messages[key]), params(chinese[key]), locale + ":" + key);
+    }
+    for (const tag of DESKTOP_LANGUAGE_TAGS[locale]) {
+      assert.equal(resolveDesktopSystemLocale([tag]), locale);
+    }
+    const directory = temporaryDirectory(t);
+    assert.equal(createDesktopLocalePreference(directory).set(locale), true);
+    const reopened = createDesktopLocalePreference(directory);
+    assert.equal(reopened.applySystemLocalesIfUnset(["en"]), locale);
+    assert.equal(reopened.text("importDatabase"), messages.importDatabase);
+    assert.equal(loadSandboxedPreload(locale).exposed.__AI_NOVEL_RUNTIME__.uiLocale, locale);
+  }
 });
 
-function loadSandboxedPreload(uiLocale, send) {
+function loadSandboxedPreload(uiLocale, send, uiLocales = DESKTOP_UI_LOCALES) {
   const exposed = {}, calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/preload.js"), "utf8"), {
-    exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
+    exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocales, uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
     require(name) {
       assert.equal(name, "electron", `Sandboxed preload cannot load ${name}`);
       return {
@@ -100,7 +115,8 @@ test("preload reads current display preferences and exposes their setters", asyn
 });
 
 test("sandboxed preload keeps the initial language on invalid IPC data", () => {
-  for (const value of ["invalid", "constructor", null, {}]) {
+  assert.equal(loadSandboxedPreload("en", null, null).exposed.__AI_NOVEL_RUNTIME__.uiLocale, "zh-CN");
+  for (const value of ["invalid", "constructor", "qtz", null, {}]) {
     const { exposed } = loadSandboxedPreload(value);
     assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiLocale, "zh-CN");
     assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiFontSize, "large");
@@ -243,7 +259,7 @@ test("backup export and import translate only file and size limits in the curren
   let failure;
   main.backup.exportDesktopDataBackup = async () => { throw failure; };
   main.backup.inspectDesktopDataBackup = () => { throw failure; };
-  for (const locale of ["zh-CN", "en"]) {
+  for (const locale of DESKTOP_UI_LOCALES) {
     assert.equal(main.handles.get("desktop:set-ui-locale")(null, locale), true);
     const messages = require(`../dist/runtime/locale/${locale}`).default;
     for (const [reason, key] of [["files", "backupFileLimit"], ["size", "backupSizeLimit"]]) {
@@ -277,9 +293,10 @@ test("real native startup and dialogs follow the chosen language without changin
   await main.bootstrap();
   assert.match(decodeURIComponent(main.windows[0].url), /<html lang="en">/);
   assert.match(decodeURIComponent(main.windows[0].url), /preparing your local writing engine/);
+  assert.deepEqual(JSON.parse(main.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocales, DESKTOP_UI_LOCALES);
   assert.equal(JSON.parse(main.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale,"en");
   const readEvent={};main.listeners.get("desktop:get-ui-locale")(readEvent);assert.equal(readEvent.returnValue,"en");
-  assert.equal(main.handles.get("desktop:set-ui-locale")(null,"fr"),false);
+  assert.equal(main.handles.get("desktop:set-ui-locale")(null,"qtz"),false);
   const cancelled=await main.handles.get("desktop:import-legacy-database")(null,{});
   assert.equal(cancelled.cancelled,true);assert.equal(cancelled.scheduled,false);
   assert.equal(main.pickers[0].title,"Select the old web database");

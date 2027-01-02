@@ -6,7 +6,7 @@ test('locale preference defaults safely when saved data or storage is unavailabl
   const {readPreferredLocale} = await import('../src/i18n/locale.ts');
   assert.equal(readPreferredLocale({getItem: () => 'en'}), 'en');
   assert.equal(readPreferredLocale({getItem: () => 'EN'}), 'en');
-  for (const value of [null, '', 'fr', '{broken}', 'zh-CN']) {
+  for (const value of [null, '', 'qtz', '{broken}', 'zh-CN']) {
     assert.equal(readPreferredLocale({getItem: () => value}), 'zh-CN');
   }
   assert.equal(readPreferredLocale({getItem() { throw new Error('blocked storage'); }}), 'zh-CN');
@@ -204,7 +204,7 @@ test('first-launch system locale detection protects Chinese environments and pri
     ['zh-TW'],
     ['zh-HK'],
     ['zh_CN.UTF-8'],
-    ['ja-JP', 'zh-CN'],
+    ['qtz-XA', 'zh-CN'],
     [],
     null,
     ['C'],
@@ -218,9 +218,8 @@ test('first-launch system locale detection protects Chinese environments and pri
     ['en-GB', 'en'],
     ['en_US.UTF-8'],
     ['en-US', 'zh-CN'],
-    ['fr-FR'],
-    ['ja-JP'],
-    ['de-DE', 'en-US'],
+    ['qtz-XA'],
+    ['qtz-XB', 'en-US'],
   ]) {
     assert.equal(resolveSystemLocale(list), 'en', JSON.stringify(list));
   }

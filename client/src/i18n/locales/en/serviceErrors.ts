@@ -969,7 +969,10 @@ export default {
   "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
   "secondDraftSessionStaleConflict": "The second-draft session or plan was updated in another window. Refresh to review the latest plan before saving.",
   "historicalSnapshotBranchMismatch": "Historical snapshot {{revisionId}} cannot be verified as belonging to experimental branch {{branchId}}.",
-  "storyBranchMergeDisabled": "Story branching is currently read-only for route comparison and trial scenes. Direct merging into canonical chapters is disabled to protect your manuscript.",
+  "storyBranchMergeDisabled": "Whole routes are read-only. To use a scene, open a saved trial and select one paragraph to replace.",
+  "storyBranchSceneSelection": "Choose a route with a trial scene and a later chapter with at least two paragraphs. Select one paragraph that differs from the scene.",
+  "providerResolutionUnavailable": "Could not read the active settings. Check that the provider and default model are saved.",
+  "storyBranchSceneStale": "The trial has ended or a chapter changed. Reopen the trial and check both the starting and target chapters before selecting a paragraph.",
   // Batch3-D3
   "authorPreferenceSceneTagRequired": "A scene-specific preference needs a scene name.",
   "authorPreferenceCharacterRequired": "A character-specific preference needs a character.",

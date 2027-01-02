@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { ChatOpenAI } from "@langchain/openai";
-import { PrismaInvocationUsageRepository, captureInvocationUsageObserver, extractLlmTokenUsage, mergeStreamTokenUsage, getInvocationHistorySettings, invocationPayloadStore, type InvocationUsageRecord, type LlmTokenUsageSnapshot } from "../../platform/llm/usage";
+import { finishResolution, PrismaInvocationUsageRepository, captureInvocationUsageObserver, extractLlmTokenUsage, mergeStreamTokenUsage, getInvocationHistorySettings, invocationPayloadStore, type InvocationUsageRecord, type LlmTokenUsageSnapshot } from "../../platform/llm/usage";
 import { prisma } from "../../db/prisma";
 import { getLlmUsageTrackingContext, recordTrackedLlmUsage, runWithLlmUsageTracking, type LlmUsageTrackingMeta } from "../usageTracking";
 import { nextInvocationAttempt, captureInvocationParse, invocationMessages, invocationChunkText, hasInvocationToken } from "./observation";
@@ -58,6 +58,7 @@ function beginAttempt(
             const record: InvocationUsageRecord = { invocationId, ...identity, firstTokenMs, durationMs: Date.now() - startedAt.getTime(), structuredMode: meta?.structuredMode ?? null,
                 ...(meta?.routeDegraded === true ? { routeDegraded: true } : {}),
                 ...(meta?.fallbackUsed === true ? { fallbackUsed: true } : {}),
+                resolutionDiagnostics: finishResolution(meta?.resolutionDiagnostics, status, error, options?.cancelled),
                 startedAt, finishedAt: new Date(), usage, status,
                 budgetTrace: meta?.budgetTrace ?? null, finishReason,
                 provider: meta?.provider ? String(meta.provider) : null, model: meta?.model ?? null, requestProtocol: protocol,

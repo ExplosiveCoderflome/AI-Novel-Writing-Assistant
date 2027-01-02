@@ -222,6 +222,8 @@ export function SecondDraftSection({
       setSessionHydrated(true);
       return;
     }
+    // A scene or independent rewrite has an undo receipt even when no scan plan is open.
+    setUndoReceipts(undoableReceipts);
     // Reflect external session updates (e.g. reader issue enqueued or deep-edit saved) when no local save failed.
     if (!persistFailedRef.current && pendingSession && pendingSession.updatedAt !== sessionMetaRef.current.updatedAt) {
       setPlan(pendingSession.plan);
@@ -232,7 +234,6 @@ export function SecondDraftSection({
       });
       setExcludedIds(new Set(pendingSession.excludedProposalIds));
       setProposalStatuses(pendingSession.proposalStatuses);
-      setUndoReceipts(undoableReceipts);
     }
   }, [sessionQuery.data, sessionHydrated, t]);
 

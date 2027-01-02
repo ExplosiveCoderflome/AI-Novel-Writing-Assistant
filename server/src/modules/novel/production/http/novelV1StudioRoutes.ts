@@ -35,6 +35,10 @@ import {
   verifySecondDraftIssueSemantically,
 } from "../../../../services/novel/editing";
 import {
+  applyBranchScene,
+  discardBranchDraft,
+  latestBranchDraft,
+  previewBranchScene,
   exploreIsolatedStoryBranches,
   previewStoryBranchMerge,
   STORY_BRANCH_MERGE_DISABLED_CODE,
@@ -249,8 +253,23 @@ const branchingExploreBodySchema = z.object({
   authorQuestion: z.string().trim().min(2).max(600),
   projectionChapters: z.number().int().min(1).max(12).optional(),
   includeTrialScene: z.boolean().optional(),
+  saveDraft: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
+});
+
+const branchDraftSchema = z.object({ sessionId: z.string().min(1) }).strict();
+const branchSceneTargetSchema = branchDraftSchema.extend({
+  branchId: z.string().min(1),
+  targetChapterId: z.string().min(1),
+});
+const branchSceneSelectionSchema = branchSceneTargetSchema.extend({
+  targetChapterOrder: z.number().int().positive(),
+  targetHash: z.string().min(1),
+  targetUpdatedAt: z.string().datetime(),
+  offset: z.number().int().nonnegative(),
+  original: z.string().min(1),
+  confirmed: z.literal(true),
 });
 
 const storyBranchRouteSchema = z.object({
@@ -645,6 +664,50 @@ export function registerNovelV1StudioRoutes(deps: {
           novelId: paramStr(req.params.id),
           ...req.body,
         });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get("/:id/v1/branching/draft", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      res.json({ success: true, data: await latestBranchDraft(paramStr(req.params.id)) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/:id/v1/branching/discard",
+    validate({ params: idParamsSchema, body: branchDraftSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await discardBranchDraft(paramStr(req.params.id), req.body.sessionId);
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post("/:id/v1/branching/scene-target",
+    validate({ params: idParamsSchema, body: branchSceneTargetSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await previewBranchScene(paramStr(req.params.id), req.body);
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post("/:id/v1/branching/apply-scene",
+    validate({ params: idParamsSchema, body: branchSceneSelectionSchema }),
+    async (req, res, next) => {
+      try {
+        const data = await applyBranchScene(paramStr(req.params.id), req.body);
         res.json({ success: true, data });
       } catch (error) {
         next(error);
