@@ -453,7 +453,7 @@ export const novelExamples: Record<string, unknown> = {
       },
     ],
   },
-  "novel.author.preference_extract@v1": {
+  "novel.author.preference_extract@v2": {
     bookTitle: "〈书名〉",
     observations: [
       {
@@ -464,6 +464,14 @@ export const novelExamples: Record<string, unknown> = {
         beforeText: "〈改前原句〉",
         afterText: "〈改后文本〉",
         authorReason: "〈作者备注〉",
+      },
+      {
+        observationId: "obs-2",
+        novelId: "〈小说编号〉",
+        chapterOrder: 5,
+        signalSource: "rejected_suggestion",
+        beforeText: "〈没有采纳的建议〉",
+        afterText: "〈保留的原句〉",
       },
     ],
   },

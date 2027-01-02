@@ -57,11 +57,16 @@ export const authorPreferenceCandidateSchema = z.object({
 });
 
 export const authorPreferenceExtractionOutputSchema = z.object({
-  candidates: z.array(authorPreferenceCandidateSchema).max(6),
+  candidates: z.array(authorPreferenceCandidateSchema.extend({
+    // v2 identifies the original comparisons by ordinal. Accept exact v1 examples from pinned providers.
+    evidenceNumbers: z.array(z.number().int().positive()).min(1).max(6).optional(),
+    supportingExamples: authorPreferenceCandidateSchema.shape.supportingExamples.optional(),
+    memoryKind: z.enum(["collaboration", "taste", "craft"]).optional(),
+  })).max(6),
   skippedReason: z.string().optional().nullable(),
 });
 
-export type AuthorPreferenceCandidate = z.infer<typeof authorPreferenceCandidateSchema>;
+export type AuthorPreferenceCandidate = z.infer<typeof authorPreferenceCandidateSchema> & { learningId?: string };
 export type AuthorPreferenceExtractionModelOutput = z.infer<typeof authorPreferenceExtractionOutputSchema>;
 
 export interface ConfirmedAuthorPreferenceRule {
@@ -123,6 +128,39 @@ export function inferPersonalMemoryKind(
   }
   return "taste";
 }
+
+export const learnedObservationSchema = z.object({
+  dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
+  memoryKind: z.enum(PERSONAL_MEMORY_KINDS).optional(),
+  title: z.string().trim().min(1).max(120),
+  ruleStatement: z.string().trim().min(1).max(600),
+  evidence: z.array(z.object({
+    chapterOrder: z.number().int().positive(),
+    source: z.enum(["active_edit", "active_approval", "rejected_suggestion", "route_choice"]),
+  }).strict()).min(2).max(6),
+}).strict();
+
+export type LearnedObservation = z.infer<typeof learnedObservationSchema> & {
+  id: string; novelId: string; novelTitle: string;
+};
+
+const learningKey = {
+  id: z.string().trim().min(1).max(160),
+  novelId: z.string().trim().min(1).max(180),
+};
+export const learningDecisionSchema = z.discriminatedUnion("action", [
+  z.object({ ...learningKey, action: z.literal("dismiss") }).strict(),
+  z.object({
+    ...learningKey, action: z.literal("confirm"),
+    scope: z.enum(AUTHOR_PREFERENCE_SCOPES),
+    statement: z.string().trim().min(1).max(600).optional(),
+    fromEditor: z.boolean().optional(),
+    chapterOrder: z.number().int().positive().optional(),
+    sceneTag: z.string().trim().min(1).max(200).optional(),
+    characterId: z.string().trim().min(1).max(180).optional(),
+  }).strict(),
+]);
+export type LearningDecision = z.infer<typeof learningDecisionSchema>;
 
 export const NOVEL_PERSONAL_INHERIT_MODES = [
   "default",

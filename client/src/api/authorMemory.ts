@@ -1,6 +1,9 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type {
   AuthorPreferenceDimension,
+  ConfirmedAuthorPreferenceRule,
+  LearnedObservation,
+  LearningDecision,
   PersonalAuthorMemoryExportBundle,
   PersonalAuthorMemoryImportResult,
   PersonalAuthorMemoryProfile,
@@ -10,6 +13,20 @@ import type {
   PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { apiClient } from "./client";
+
+const observationsUrl = "/author-memory/observations";
+
+export async function listMemoryObservations() {
+  const { data } = await apiClient.get<ApiResponse<LearnedObservation[]>>(observationsUrl);
+  if (!data.success || !Array.isArray(data.data)) throw new Error(data.error);
+  return data.data;
+}
+
+export async function decideMemoryObservation(input: LearningDecision) {
+  const { data } = await apiClient.post<ApiResponse<{ rule: ConfirmedAuthorPreferenceRule | null }>>(observationsUrl, input);
+  if (!data.success || !data.data || (input.action === "confirm" && !data.data.rule)) throw new Error(data.error);
+  return data.data;
+}
 
 export async function getPersonalAuthorMemory() {
   return (await apiClient.get<ApiResponse<PersonalAuthorMemoryProfile>>("/author-memory")).data;

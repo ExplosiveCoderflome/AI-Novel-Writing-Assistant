@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  learningDecisionSchema,
   personalAuthorMemoryImportRequestSchema,
   personalAuthorMemoryOverviewUpdateSchema,
   personalAuthorPreferenceRuleCreateSchema,
@@ -9,6 +10,8 @@ import {
 import { authMiddleware } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
+  decideObservation,
+  listObservations,
   createPersonalAuthorPreferenceRule,
   deletePersonalAuthorPreferenceRule,
   exportPersonalAuthorMemory,
@@ -24,6 +27,22 @@ const ruleIdParamsSchema = z.object({
 });
 
 router.use(authMiddleware);
+
+router.get("/observations", async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await listObservations() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/observations", validate({ body: learningDecisionSchema }), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await decideObservation(req.body) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.get("/", async (_req, res, next) => {
   try {

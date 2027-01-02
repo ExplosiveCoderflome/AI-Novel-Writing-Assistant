@@ -150,7 +150,7 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
   - 阅读记忆：逐章写入辅助类型 `DirectorNextArtifact(independent_reader_memory)`（不进入导演台账），按读者视角与章节分别保存，记录本章哈希、前章哈希与整条阅读链的上游哈希。任一上游正文变化、章节顺序调整或存在 `reader_memory` 标脏记录时判定过期；起始章之前只承接上一章的未过期记忆，范围内章节始终重新阅读。单章独立试读只写入独立记忆，不刷新累计记忆，因此同章过期的累计记忆仍会提示。核验原句跳转按与 `verifyExactQuoteInProse` 相同的重叠出现位置定位段落。
   - 历史版本：`revisionId` 试读只读快照正文，不读取、不写入阅读记忆，也不清除标脏记录；快照缺失返回 404，禁止退回最新稿。
 - **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：
-  - 存储与提取守卫：注册 `novel.author.preference_extract@v1`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）、自动修复（`model_auto_repair`）及前后文本完全相同的空改信号绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。
+  - 存储与提取守卫：注册 `novel.author.preference_extract@v2`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）、自动修复（`model_auto_repair`）及前后文本完全相同的空改信号绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。
   - 编辑器手动改稿观测闭环（P0-2）：`editObservationQueue.ts` 在手动保存正文后提取实质改动段（忽略快照恢复、被动保留与重复指纹）；累计 `>= 2` 条主动信号后异步调用 `/v1/preferences/propose`。请求失败时保留队列并按退避重试，成功或作者忽略/确认后才消费。`AuthorPreferenceCandidateBanner` 展示改前改后样例，并由作者显式选择生效范围（下一章 / 场景 / 角色 / 全书）后再确认。另采集采纳建议、拒绝剧情建议与路线选择信号，严格与被动保留、模型自改分开。路线选择达到主动信号阈值后同样触发偏好归纳，失败时保留队列并退避重试。
   - 作用域确认与管理：`normalizeConfirmPreferenceScope` 与服务端 `assertAuthorPreferenceTarget` 对 `scene`/`character`/缺章号的 `once` **绝不静默扩大为全书**，缺目标标识直接拒绝。`listManagedAuthorPreferences`（`GET .../preferences/managed`）按层级列出全部有效规则，支持纠正、增删例外与随时撤销；撤销不改已写旧稿。已撤销规则不能再添加例外。
   - 作用域优先级与例外隔离：`resolveEffectiveAuthorPreferencesFromRows` 按 `once > scene > character > book > author_long_term` 排序。局部作用域必须显式匹配当前 `chapterOrder`、`characterId`/`characterIds` 或 `sceneTag`/`sceneTags`。规划与写章主链经 `deriveChapterSceneTags(sceneCards)` 透传场景标签，使场景级偏好能命中且不串用到无关场景。跨书复用默认关闭；导出剥离他书私稿例句。
