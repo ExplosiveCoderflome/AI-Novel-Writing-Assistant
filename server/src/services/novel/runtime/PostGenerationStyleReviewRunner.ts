@@ -63,18 +63,22 @@ export class PostGenerationStyleReviewRunner {
       };
     }
 
-    let report: RuntimeStyleDetectionReport | null = null;
+    const source = {
+      content: input.content,
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      taskStyleProfileId: input.request.taskStyleProfileId,
+    };
+    let report: Awaited<ReturnType<StyleDetectionService["check"]>>;
     try {
       report = await this.deps.styleDetectionService.check({
-        content: input.content,
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        taskStyleProfileId: input.request.taskStyleProfileId,
+        ...source,
         provider: input.request.provider,
         model: input.request.model,
         temperature: 0.2,
       });
-    } catch {
+    } catch (error) {
+      console.warn("[chapter-runtime] style detection unavailable", { chapterId: input.chapterId, errorType: error instanceof Error ? error.name : "unknown" });
       return {
         report: null,
         autoRewritten: false,
@@ -120,10 +124,7 @@ export class PostGenerationStyleReviewRunner {
 
     try {
       const rewritten = await this.deps.styleRewriteService.rewrite({
-        content: input.content,
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        taskStyleProfileId: input.request.taskStyleProfileId,
+        ...source,
         ...(factContextText ? { factContextText } : {}),
         ...(protectedTerms.length > 0 ? { protectedTerms } : {}),
         issues: rewritableIssues.map((item) => ({
@@ -134,8 +135,8 @@ export class PostGenerationStyleReviewRunner {
         provider: input.request.provider,
         model: input.request.model,
         temperature: Math.min(input.request.temperature ?? 0.5, 0.7),
-      });
-      const finalContent = rewritten.content.trim() || input.content;
+      }, { source, report });
+      const finalContent = rewritten.content.trim() ? rewritten.content : input.content;
       const autoRewritten = finalContent.trim() !== input.content.trim();
       return {
         report,
@@ -143,7 +144,8 @@ export class PostGenerationStyleReviewRunner {
         originalContent: autoRewritten ? input.content : null,
         finalContent,
       };
-    } catch {
+    } catch (error) {
+      console.warn("[chapter-runtime] style rewrite unavailable", { chapterId: input.chapterId, errorType: error instanceof Error ? error.name : "unknown" });
       return {
         report,
         autoRewritten: false,

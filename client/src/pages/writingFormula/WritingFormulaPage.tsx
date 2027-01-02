@@ -96,7 +96,6 @@ export default function WritingFormulaPage() {
     sourceText: "",
     targetLength: 1200,
   });
-  const [testWriteOutput, setTestWriteOutput] = useState("");
   const [detectInput, setDetectInput] = useState("");
   const [rewritePreview, setRewritePreview] = useState("");
   const [showAllLanguages, setShowAllLanguages] = useState(false);
@@ -295,7 +294,6 @@ export default function WritingFormulaPage() {
   }, [selectedProfile]);
 
   useEffect(() => {
-    setTestWriteOutput("");
     setDetectInput("");
     setRewritePreview("");
   }, [selectedProfileId]);
@@ -455,13 +453,15 @@ export default function WritingFormulaPage() {
     },
   });
 
+  const reviewScope = JSON.stringify([assetLanguage, selectedProfileId, profilesQuery.dataUpdatedAt, antiAiRulesQuery.dataUpdatedAt]);
   const testWriteMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!selectedProfileId) {
         throw writingFeedbackError("styleRequired");
       }
 
-      return testWriteWithStyleProfile(selectedProfileId, {
+      const response = await testWriteWithStyleProfile(selectedProfileId, {
+        writingLanguage: assetLanguage,
         mode: testWriteForm.mode,
         topic: testWriteForm.topic || undefined,
         sourceText: testWriteForm.sourceText || undefined,
@@ -470,11 +470,11 @@ export default function WritingFormulaPage() {
         model: llm.model,
         temperature: llm.temperature,
       });
+      return { ...response, sourceScope: reviewScope };
     },
-    onSuccess: (response) => setTestWriteOutput(response.data?.output ?? ""),
   });
-
-  const reviewScope = JSON.stringify([selectedProfileId, profilesQuery.dataUpdatedAt, antiAiRulesQuery.dataUpdatedAt]);
+  const testWriteOutput = testWriteMutation.data?.sourceScope === reviewScope
+    ? testWriteMutation.data.data?.output ?? "" : "";
   const detectionMutation = useMutation({
     mutationFn: async () => {
       if (!selectedProfileId) {
@@ -484,6 +484,7 @@ export default function WritingFormulaPage() {
       const sourceContent = detectInput;
       const response = await detectStyleIssues({
         content: sourceContent,
+        writingLanguage: assetLanguage,
         styleProfileId: selectedProfileId,
         provider: llm.provider,
         model: llm.model,
@@ -503,6 +504,7 @@ export default function WritingFormulaPage() {
       const sourceContent = detectInput;
       const response = await rewriteStyleIssues({
         content: sourceContent,
+        writingLanguage: assetLanguage,
         styleProfileId: selectedProfileId,
         provider: llm.provider,
         model: llm.model,
@@ -520,7 +522,7 @@ export default function WritingFormulaPage() {
     testWriteMutation.reset();
     detectionMutation.reset();
     rewriteMutation.reset();
-  }, [selectedProfileId]);
+  }, [assetLanguage, selectedProfileId]);
 
   const currentDetection = detectionMutation.data?.sourceContent === detectInput
     && detectionMutation.data.sourceScope === reviewScope ? detectionMutation.data.data : undefined;

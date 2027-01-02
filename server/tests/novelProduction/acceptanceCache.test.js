@@ -151,6 +151,9 @@ test("cache identity renders effective context, overrides and model without vola
   assert.notEqual(await buildAcceptanceCacheIdentity({ ...input, contextPackage: { ...enabledContext, postGenerationStyleReviewEnabled: false } }), enabledIdentity);
   compiledBlocks.contract.meta.antiAiRulePolicies = [{ id: 'r', name: '规则', type: 'forbidden', severity: 'high', autoRewrite: true }];
   assert.notEqual(await buildAcceptanceCacheIdentity({ ...input, contextPackage: enabledContext }), enabledIdentity);
+  const beforeCues = await buildAcceptanceCacheIdentity({ ...input, contextPackage: enabledContext });
+  compiledBlocks.contract.meta.antiAiRulePolicies[0].detectPatterns = ["new cue"];
+  assert.notEqual(await buildAcceptanceCacheIdentity({ ...input, contextPackage: enabledContext }), beforeCues);
   enabledContext.styleSignalPolicy = require('../../../shared/dist/types/styleEngine.js').createStyleSignalPolicy();
   const scanIdentity = await buildAcceptanceCacheIdentity({ ...input, contextPackage: enabledContext });
   assert.notEqual(scanIdentity, enabledIdentity);

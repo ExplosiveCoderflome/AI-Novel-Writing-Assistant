@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { writingTargetOrDefault } from "../../platform/llm/execution/WritingModelScope";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
@@ -11,6 +12,7 @@ import { StyleDetectionService } from "./StyleDetectionService";
 import { guardStylePatches } from "./rewrite";
 
 interface RewriteInput {
+  writingLanguage?: WritingLanguage;
   content: string;
   styleProfileId?: string;
   novelId?: string;
@@ -27,6 +29,17 @@ interface RewriteInput {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+}
+
+interface GenerationCheck {
+  source: { content: string; novelId: string; chapterId: string; taskStyleProfileId?: string };
+  report: StyleDetectionReport;
+}
+
+function sameGeneration(input: RewriteInput, source: GenerationCheck["source"]) {
+  return input.content === source.content && input.novelId === source.novelId
+    && input.chapterId === source.chapterId && input.taskStyleProfileId === source.taskStyleProfileId
+    && !input.styleProfileId && !input.previewAntiAiRuleIds?.length && !input.writingLanguage;
 }
 
 export class StyleRewriteService {
@@ -82,10 +95,11 @@ export class StyleRewriteService {
     };
   }
 
-  async rewrite(input: RewriteInput): Promise<{ content: string; report: StyleDetectionReport; rewriteGuard?: StyleRewriteGuard }> {
-    // Request issues are hints, never an authorization receipt. Recheck the current
-    // source and policy; clients cannot mark narrative edits as safe.
-    const report = await this.detector.check(input);
+  async rewrite(input: RewriteInput, checked?: GenerationCheck): Promise<{ content: string; report: StyleDetectionReport; rewriteGuard?: StyleRewriteGuard }> {
+    // Only the generation runner supplies the separate receipt. HTTP input can narrow issues only.
+    const report = checked && sameGeneration(input, checked.source)
+      ? checked.report
+      : await this.detector.check(input);
     const issues = report.violations.filter(item => isStyleIssueRewritable(item)
       && (input.issues.length === 0 || input.issues.some(selected => selected.excerpt === item.excerpt && selected.ruleName === item.ruleName)))
       .map((item, index) => ({ ...item, issueId: `style:${index + 1}` }));
@@ -93,6 +107,7 @@ export class StyleRewriteService {
     const [resolved, previewRules, factBoundary] = await Promise.all([
       this.resolver.resolve({
         styleProfileId: input.styleProfileId,
+        writingLanguage: input.writingLanguage,
         novelId: input.novelId,
         chapterId: input.chapterId,
         taskStyleProfileId: input.taskStyleProfileId,
@@ -106,7 +121,7 @@ export class StyleRewriteService {
     const issuesBlock = JSON.stringify(issues);
     const styleContractText = [
       buildWriterStyleContractText(resolved.context.compiledBlocks?.contract ?? null),
-      buildAntiAiRuleDirectiveText(extraPreviewRules),
+      buildAntiAiRuleDirectiveText(extraPreviewRules, resolved.antiAiRules),
     ].filter(Boolean).join("\n\n");
 
     const result = await runStructuredPrompt({
@@ -118,6 +133,7 @@ export class StyleRewriteService {
         ...(factBoundary.factContextText ? { factContextText: factBoundary.factContextText } : {}),
       },
       options: {
+        writingLanguage: resolved.writingLanguage,
         novelId: input.novelId,
         chapterId: input.chapterId,
         ...writingTargetOrDefault(input),

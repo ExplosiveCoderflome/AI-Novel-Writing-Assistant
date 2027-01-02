@@ -102,7 +102,7 @@ export interface StyleContractMeta {
   usesGlobalAntiAiBaseline: boolean;
   globalAntiAiRuleIds: string[];
   styleAntiAiRuleIds: string[];
-  antiAiRulePolicies?: Array<Pick<AntiAiRule, "id" | "name" | "type" | "severity" | "autoRewrite">>;
+  antiAiRulePolicies?: Array<Pick<AntiAiRule, "id" | "name" | "type" | "severity" | "autoRewrite"> & { detectPatterns?: string[] }>;
 }
 
 export interface StyleContract {

@@ -75,3 +75,40 @@ test('invalid issue ID and oversized patch fall back to the exact original', asy
     assert.ok(result.rewriteGuard.checks.some(check => check.status === 'blocked'));
   }
 });
+
+test('#798 only the server runner may reuse a matching check, never a body field or stale source', async () => {
+  const h = fixture([violation]);
+  const checked = { content: original, novelId: 'book', chapterId: 'c', taskStyleProfileId: 'task' };
+  const report = { violations: [violation], canAutoRewrite: true, riskScore: 60 };
+  const request = { ...input, ...checked };
+  await h.instance.rewrite(request, { source: checked, report });
+  assert.equal(h.checks, 0);
+  assert.equal(h.requests.length, 1);
+  for (const changed of [{ content: original + ' ' }, { novelId: 'other' }, { chapterId: 'other' },
+    { taskStyleProfileId: 'other' }, { previewAntiAiRuleIds: ['extra'] }, { writingLanguage: 'en' }]) {
+    await h.instance.rewrite({ ...request, ...changed }, { source: checked, report });
+  }
+  await h.instance.rewrite({ ...request, trustedReport: report });
+  assert.equal(h.checks, 7);
+});
+
+test('#798 a single runner invocation detects once and applies one guarded patch without a second opinion', async () => {
+  const { PostGenerationStyleReviewRunner } = require('../../dist/services/novel/runtime/PostGenerationStyleReviewRunner');
+  const h = fixture([]);
+  let detections = 0;
+  const runner = new PostGenerationStyleReviewRunner({
+    postGenerationStyleReviewPolicyResolver: { resolve: async () => ({ enabled: true }) },
+    styleDetectionService: { check: async () => {
+      detections++;
+      return { riskScore: 50, canAutoRewrite: true, violations: [violation], appliedRuleIds: [] };
+    } },
+    styleRewriteService: h.instance,
+  });
+  const result = await runner.run({ novelId: 'n', chapterId: 'c', request: { taskStyleProfileId: 'task' },
+    content: '  ' + original + '  ', contextPackage: { styleContext: { compiledBlocks: {} } } });
+  assert.equal(detections, 1);
+  assert.equal(h.checks, 0);
+  assert.equal(h.requests.length, 1);
+  assert.equal(result.autoRewritten, true);
+  assert.equal(result.finalContent, '  张三打开木门，等李四进屋。  ');
+});

@@ -8,6 +8,7 @@ import type {
   AntiAiRuleDraftFields,
 } from "@ai-novel/shared/types/styleEngine";
 import { prisma } from "../../db/prisma";
+import { AppError } from "../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { antiAiRuleAiDraftPrompt } from "../../prompting/prompts/style/style.prompts";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
@@ -20,8 +21,8 @@ interface AntiAiRuleInput {
   severity: AntiAiRule["severity"];
   description: string;
   detectPatterns?: string[];
-  rewriteSuggestion?: string;
-  promptInstruction?: string;
+  rewriteSuggestion?: string | null;
+  promptInstruction?: string | null;
   autoRewrite?: boolean;
   enabled?: boolean;
   globalBaselineEnabled?: boolean;
@@ -110,12 +111,19 @@ export class AntiAiRuleService {
         severity: input.severity,
         description: input.description,
         detectPatternsJson: serializeJson(input.detectPatterns ?? []),
-        rewriteSuggestion: input.rewriteSuggestion,
-        promptInstruction: input.promptInstruction,
+        rewriteSuggestion: normalizeOptionalText(input.rewriteSuggestion),
+        promptInstruction: normalizeOptionalText(input.promptInstruction),
         autoRewrite: input.autoRewrite ?? false,
         enabled: input.enabled ?? true,
         globalBaselineEnabled: input.globalBaselineEnabled ?? false,
       },
+    }).catch((error: unknown) => {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+        throw new AppError("Rule key already exists", 409, undefined, {
+          uiMessage: { key: "serviceErrors:antiAiRuleKeyTaken" },
+        });
+      }
+      throw error;
     });
     return mapAntiAiRuleRow(row);
   }
@@ -182,22 +190,28 @@ export class AntiAiRuleService {
     return { rule: mapAntiAiRuleRow(createdRow), created: true };
   }
 
-  async updateRule(id: string, input: Partial<AntiAiRuleInput>): Promise<AntiAiRule> {
+  async updateRule(id: string, input: Partial<Omit<AntiAiRuleInput, "key">>): Promise<AntiAiRule> {
     const row = await prisma.antiAiRule.update({
       where: { id },
       data: {
-        key: input.key,
         name: input.name,
         type: input.type,
         severity: input.severity,
         description: input.description,
         detectPatternsJson: input.detectPatterns ? serializeJson(input.detectPatterns) : undefined,
-        rewriteSuggestion: input.rewriteSuggestion,
-        promptInstruction: input.promptInstruction,
+        rewriteSuggestion: input.rewriteSuggestion === undefined ? undefined : normalizeOptionalText(input.rewriteSuggestion),
+        promptInstruction: input.promptInstruction === undefined ? undefined : normalizeOptionalText(input.promptInstruction),
         autoRewrite: input.autoRewrite,
         enabled: input.enabled,
         globalBaselineEnabled: input.globalBaselineEnabled,
       },
+    }).catch((error: unknown) => {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
+        throw new AppError("Rule no longer exists", 404, undefined, {
+          uiMessage: { key: "serviceErrors:antiAiRuleNotFound" },
+        });
+      }
+      throw error;
     });
     return mapAntiAiRuleRow(row);
   }
@@ -257,7 +271,7 @@ export class AntiAiRuleService {
     currentRule?: AntiAiRuleDraftFields;
   }): Promise<string> {
     if (input.mode === "improve" && input.currentRule?.key.trim()) {
-      return normalizeKeyCandidate(input.currentRule.key) || input.currentRule.key.trim();
+      return input.currentRule.key.trim();
     }
 
     const baseKey = buildKeyFromText(input.generatedKey, input.generatedName, input.instruction);

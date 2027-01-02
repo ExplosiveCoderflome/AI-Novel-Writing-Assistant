@@ -29,7 +29,7 @@ import {
   requiresApiKeyForBaseUrlChange,
 } from "@/pages/settings/models/providerPresentation";
 import { previewCustomProviderModels } from "@/api/settings";
-import { queryKeys } from "@/api/queryKeys";
+import { dependsOnAuditionSettings, queryKeys } from "@/api/queryKeys";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -150,6 +150,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeys }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.llmSelection }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
+        queryClient.invalidateQueries({ predicate: dependsOnAuditionSettings }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
         queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);

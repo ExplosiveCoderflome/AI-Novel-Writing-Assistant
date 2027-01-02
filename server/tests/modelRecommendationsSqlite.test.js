@@ -142,8 +142,28 @@ test("one explicit planning call recommends by book and task using only verified
     assert.equal((await report()).generatedAt, undefined);
   }
   assert.equal(calls.length, 3);
-  responseMode = "normal";
-  const plan = await generate(ready);
+  // Two independent service instances share the database, but not their in-memory state.
+  const entry = require.resolve("../dist/services/novel/audition/recommendations");
+  const previous = require.cache[entry];
+  delete require.cache[entry];
+  const peer = require(entry);
+  require.cache[entry] = previous;
+  const confirmElsewhere = (preview) => peer.recommendWritingModels(book,
+    { confirmed: true, revision: preview.revision }, new AbortController().signal);
+
+  responseMode = "wait";
+  const firstCall = new Promise((resolve) => { started = resolve; });
+  const generating = generate(ready);
+  let plan;
+  await Promise.race([firstCall, generating.then(() => assert.fail("Expected a request to the planner"))]);
+  try {
+    responseMode = "normal";
+    await assert.rejects(confirmElsewhere(ready), { statusCode: 409 });
+    assert.equal(calls.length, 4);
+  } finally {
+    unblock();
+    plan = await generating;
+  }
   assert.equal(calls.length, 4);
   const suggestion = task(plan, "dialogue").suggestion;
   assert.deepEqual(suggestion.preferred, first);
@@ -181,14 +201,27 @@ test("one explicit planning call recommends by book and task using only verified
   const pending = generate(next, 409);
   await Promise.race([flight, pending.then(() => assert.fail("Expected a request to the planner"))]);
   try {
+    responseMode = "normal";
     await generate(next, 409);
+    await assert.rejects(confirmElsewhere(next), { statusCode: 409 });
     await prisma.novelSnapshot.create({ data: sample("d6", "dialogue", "a") });
   } finally {
     unblock();
   }
   await pending;
   assert.equal(calls.length, 5);
+  // Simulate a worker exiting mid-request. A live claim blocks another charge and leaves
+  // the earlier result intact. An expired claim is replaceable only on explicit confirmation.
+  const planRow = { id: saved.id };
+  const released = await prisma.novelSnapshot.findUnique({ where: planRow });
+  assert.equal(released.label, null);
+  assert.equal(released.snapshotData, saved.snapshotData);
+  await prisma.novelSnapshot.update({ where: planRow, data: { label: (Date.now() + 120000) + ":other" } });
   const fresh = await report();
+  await generate(fresh, 409);
+  await prisma.novelSnapshot.update({ where: planRow, data: { label: "1:other" } });
+  assert.deepEqual(await report(), fresh);
+  assert.equal(calls.length, 5);
   responseMode = "abstain";
   const partial = await generate(fresh);
   assert.equal(partial.tasks.filter((row) => row.state === "abstained").length, 1);

@@ -1,4 +1,6 @@
 export default {
+  "antiAiRuleKeyTaken": "That rule key is already in use. Choose a different key.",
+  "antiAiRuleNotFound": "This rule no longer exists. Refresh the list and try again.",
   "auditionAdviceInvalid": "The suggestion lacked supporting evidence and was not saved. Review the comparisons before trying again.",
   "auditionAdviceStale": "The available models or the evidence changed. Refresh the summary and review it again.",
   "auditionAdviceBusy": "Recommendations are being prepared for this book. Refresh the summary shortly.",

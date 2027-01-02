@@ -10,6 +10,7 @@ test("recommendations need confirmation, then prefill only the matching original
     "export { AuditionSetup } from './pages/directorNext/workspace/studio/audition/AuditionSetup';",
     "export { apiClient } from './api/client';",
     "export { setLocale } from './i18n';",
+    "export { dependsOnAuditionSettings } from './api/queryKeys';",
   ], { visual: true });
   const { act, createElement: h } = require("react");
   const { createRoot } = require("react-dom/client");
@@ -20,6 +21,7 @@ test("recommendations need confirmation, then prefill only the matching original
   const labels = zh.audition.recommendation;
   const requests = [];
   const starts = [];
+  let available = ["blue"];
   const provider = "fiction-studio";
   const preferred = { provider, model: "blue" };
   const alternative = { provider, model: "amber" };
@@ -37,7 +39,7 @@ test("recommendations need confirmation, then prefill only the matching original
       plan.generatedAt = new Date().toISOString();
     }
     const data = config.url === "/settings/api-keys"
-      ? [{ isConfigured: true, isActive: true, provider, name: "Studio", currentModel: "amber", models: ["blue"] }]
+      ? [{ isConfigured: true, isActive: true, provider, name: "Studio", currentModel: "amber", models: available }]
       : { recommendations: structuredClone(plan), tasks: [], reworked: 0 };
     return { config, status: 200, statusText: "OK", headers: {}, data: { success: true, data } };
   };
@@ -90,6 +92,16 @@ test("recommendations need confirmation, then prefill only the matching original
     await act(async () => c.setLocale("en"));
     assert.ok(document.body.textContent.includes(en.audition.recommendation.filled));
     assert.doesNotMatch(document.body.textContent, /readerStudio\.audition\./);
+    assert.equal(requests.length, 1);
+
+    // After a settings save, refresh both the picker and the book report without a paid request.
+    available = [];
+    plan.tasks = [{ task: "dialogue", state: "unavailable", distinct: 4 }];
+    await act(async () => client.invalidateQueries({ predicate: c.dependsOnAuditionSettings }));
+    await flush();
+    assert.ok(document.body.textContent.includes(en.audition.recommendation.unavailable));
+    assert.ok(document.body.textContent.includes(en.audition.noModels));
+    assert.equal(c.dependsOnAuditionSettings({ queryKey: ["model-auditions", "book", "scene1"] }), false);
     assert.equal(requests.length, 1);
   } finally {
     c.apiClient.defaults.adapter = original;

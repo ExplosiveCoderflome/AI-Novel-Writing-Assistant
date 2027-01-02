@@ -35,7 +35,7 @@ import {
   resolveProviderHealth,
   runWithConcurrency,
 } from "./models/providerHealthPresentation";
-import { queryKeys } from "@/api/queryKeys";
+import { dependsOnAuditionSettings, queryKeys } from "@/api/queryKeys";
 import type { ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderDetailWorkspace from "./components/ProviderDetailWorkspace";
 import type { BatchTestState } from "./components/ProviderListView";
@@ -188,6 +188,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeyBalances }),
       queryClient.invalidateQueries({ queryKey: queryKeys.llm.providers }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
+      queryClient.invalidateQueries({ predicate: dependsOnAuditionSettings }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
       queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
     ]);
@@ -214,6 +215,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
 
   const invalidateProviderAuxiliaryQueries = async () => {
     await Promise.all([
+      queryClient.invalidateQueries({ predicate: dependsOnAuditionSettings }),
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeyBalances }),
       queryClient.invalidateQueries({ queryKey: queryKeys.llm.providers }),
     ]);

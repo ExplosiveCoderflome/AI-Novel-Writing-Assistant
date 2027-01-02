@@ -88,14 +88,14 @@ const antiAiRuleSchema = z.object({
   severity: z.enum(["low", "medium", "high"]),
   description: z.string().trim().min(1),
   detectPatterns: z.array(z.string().trim()).optional(),
-  rewriteSuggestion: z.string().trim().optional(),
-  promptInstruction: z.string().trim().optional(),
+  rewriteSuggestion: z.string().trim().nullable().optional(),
+  promptInstruction: z.string().trim().nullable().optional(),
   autoRewrite: z.boolean().optional(),
   enabled: z.boolean().optional(),
   globalBaselineEnabled: z.boolean().optional(),
 });
 
-const antiAiRuleUpdateSchema = antiAiRuleSchema.partial().refine(
+const antiAiRuleUpdateSchema = antiAiRuleSchema.omit({ key: true }).partial().refine(
   (value) => Object.keys(value).length > 0,
   { message: "至少提供一个更新字段。" },
 );
@@ -154,6 +154,7 @@ const effectiveAntiAiRulesQuerySchema = z.object({
 });
 
 const testWriteSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   mode: z.enum(["generate", "rewrite"]),
   topic: z.string().trim().optional(),
   sourceText: z.string().optional(),
@@ -164,6 +165,7 @@ const testWriteSchema = z.object({
 });
 
 const detectionSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   content: z.string().min(1).refine(value => Boolean(value.trim()), "正文不能为空。"),
   styleProfileId: z.string().trim().optional(),
   novelId: z.string().trim().optional(),
@@ -176,6 +178,7 @@ const detectionSchema = z.object({
 });
 
 const rewriteSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   content: z.string().min(1).refine(value => Boolean(value.trim()), "正文不能为空。"),
   styleProfileId: z.string().trim().optional(),
   novelId: z.string().trim().optional(),

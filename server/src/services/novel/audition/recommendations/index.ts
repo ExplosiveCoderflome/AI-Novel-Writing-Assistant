@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import {
@@ -17,7 +18,7 @@ import { activePlanner, availableModels } from "./catalog";
 import { anonymize, hasSupport, supports, type Pair } from "./evidence";
 
 const triggerType = "model_audition_plan";
-const inFlight = new Set<string>();
+const plannerTimeoutMs = 90_000;
 const storedPlan = z.object({ revision: z.string(), generatedAt: z.string(), output: recommendationSchema });
 type Plan = z.infer<typeof storedPlan>;
 type Status = AuditionRecommendations["tasks"][number];
@@ -95,9 +96,9 @@ async function prepare(novelId: string) {
   const planner = eligible.length ? await activePlanner() : undefined;
   const revision = computeExactProseHash(JSON.stringify([novelId, modelRecommendationPrompt.version, planner, eligible]));
   const stored = await prisma.novelSnapshot.findFirst({
-    where: snapshotKey(novelId), select: { snapshotData: true },
+    where: snapshotKey(novelId), select: { snapshotData: true, label: true },
   });
-  const saved = stored && storedPlan.parse(JSON.parse(stored.snapshotData));
+  const saved = stored && storedPlan.nullable().parse(JSON.parse(stored.snapshotData));
   const plan = saved && saved.revision === revision ? saved : undefined;
   const recommendations: AuditionRecommendations = {
     revision, planner, generatedAt: plan?.generatedAt, stale: !!saved && !plan,
@@ -111,26 +112,53 @@ export async function getAuditionInsights(novelId: string): Promise<AuditionInsi
   return { ...insights, recommendations };
 }
 
+function busy(): never {
+  throw new AppError("Recommendation in progress", 409, undefined, {
+    uiMessage: { key: "serviceErrors:auditionAdviceBusy" },
+  });
+}
+
+// Claim the internal row before billing. Its label holds only a temporary owner and expiry.
+// Keep the prior plan readable, including when generation fails or the worker exits.
+async function claimPlan(novelId: string, stored: Awaited<ReturnType<typeof prepare>>["stored"]) {
+  const where = snapshotKey(novelId);
+  if (stored?.label && Number(stored.label.split(":")[0]) > Date.now()) busy();
+  const label = String(Date.now() + plannerTimeoutMs + 30_000) + ":" + randomUUID();
+  const snapshotData = stored?.snapshotData ?? "null";
+  if (stored) {
+    const claimed = await prisma.novelSnapshot.updateMany({
+      where: { ...where, label: stored.label, snapshotData }, data: { label },
+    });
+    if (!claimed.count) busy();
+  } else {
+    try {
+      await prisma.novelSnapshot.create({ data: { ...where, label, snapshotData } });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") busy();
+      throw error;
+    }
+  }
+  return { ...where, label, snapshotData };
+}
+
 /** Billable analysis is always explicit. Reads, retries of a completed decision and stale previews cost nothing. */
 export async function recommendWritingModels(
   novelId: string, request: RequestRecommendation, signal: AbortSignal,
 ): Promise<AuditionInsights> {
-  if (inFlight.has(novelId)) {
-    throw new AppError("Recommendation in progress", 409, undefined, {
-      uiMessage: { key: "serviceErrors:auditionAdviceBusy" },
-    });
-  }
-  inFlight.add(novelId);
+  const { insights, recommendations, eligible, plan, stored } = await prepare(novelId);
+  const { revision, planner } = recommendations;
+  if (!request.confirmed || request.revision !== revision || !eligible.length || !planner) stale();
+  if (plan) return { ...insights, recommendations };
+  const novel = await prisma.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } });
+  if (!novel) stale();
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(plannerTimeoutMs)]);
+  deadline.throwIfAborted();
+  const claim = await claimPlan(novelId, stored);
+  let committed = false;
   try {
-    const { insights, recommendations, eligible, plan, stored } = await prepare(novelId);
-    const { revision, planner } = recommendations;
-    if (!request.confirmed || request.revision !== revision || !eligible.length || !planner) stale();
-    if (plan) return { ...insights, recommendations };
-    const novel = await prisma.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } });
-    if (!novel) stale();
     const result = await boundedCall({
       task: { novelId, language: normalizeWritingLanguage(novel.writingLanguage) },
-      target: planner, limit: recommendationOutputLimit, stage: "model_audition_plan", signal,
+      target: planner, limit: recommendationOutputLimit, stage: "model_audition_plan", signal: deadline,
     }, (options) => runStructuredPrompt({
       asset: modelRecommendationPrompt,
       promptInput: { pairs: anonymize(eligible) },
@@ -143,22 +171,18 @@ export async function recommendWritingModels(
     }
     const output = result.output;
     const current = await prepare(novelId);
-    if (current.recommendations.revision !== revision || current.stored?.snapshotData !== stored?.snapshotData) stale();
+    if (current.recommendations.revision !== revision || current.stored?.label !== claim.label) stale();
     const projected = project(current.recommendations.tasks, eligible, output);
-    signal.throwIfAborted();
+    deadline.throwIfAborted();
     const generatedAt = new Date().toISOString();
     const snapshotData = JSON.stringify({ revision, generatedAt, output } satisfies Plan);
-    const where = snapshotKey(novelId);
-    if (stored) {
-      const written = await prisma.novelSnapshot.updateMany({
-        where: { ...where, snapshotData: stored.snapshotData }, data: { snapshotData },
-      });
-      if (written.count !== 1) stale();
-    } else {
-      await prisma.novelSnapshot.create({ data: { ...where, snapshotData } });
-    }
+    const written = await prisma.novelSnapshot.updateMany({
+      where: claim, data: { snapshotData, label: null },
+    });
+    if (written.count !== 1) stale();
+    committed = true;
     return { ...current.insights, recommendations: { ...recommendations, stale: false, generatedAt, tasks: projected } };
   } finally {
-    inFlight.delete(novelId);
+    if (!committed) await prisma.novelSnapshot.updateMany({ where: claim, data: { label: null } });
   }
 }

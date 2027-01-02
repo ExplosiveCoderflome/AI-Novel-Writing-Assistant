@@ -138,8 +138,7 @@ export class AntiAiPolicyResolver {
     writingLanguage?: WritingLanguage;
   }): Promise<AntiAiEffectiveRulesResult> {
     await ensureStyleEngineSeedData();
-    const resolvedNovelLanguage = input.writingLanguage
-      ?? (input.novelId?.trim() ? await this.readNovelWritingLanguage(input.novelId.trim()) : undefined);
+    const resolvedNovelLanguage = await this.resolveWritingLanguage(input);
 
     if (input.styleProfileId?.trim()) {
       const profile = await this.getStyleProfile(input.styleProfileId.trim());
@@ -172,12 +171,14 @@ export class AntiAiPolicyResolver {
     });
   }
 
-  private async readNovelWritingLanguage(novelId: string): Promise<WritingLanguage | undefined> {
+  async resolveWritingLanguage(input: { novelId?: string; writingLanguage?: WritingLanguage }): Promise<WritingLanguage | undefined> {
+    const novelId = input.novelId?.trim();
+    if (!novelId) return input.writingLanguage;
     const row = await prisma.novel.findUnique({
       where: { id: novelId },
       select: { writingLanguage: true },
     });
-    return row ? normalizeWritingLanguage(row.writingLanguage) : undefined;
+    return row ? normalizeWritingLanguage(row.writingLanguage) : input.writingLanguage;
   }
 
   private async listContextBindings(input: { novelId: string; chapterId?: string }): Promise<StyleBinding[]> {

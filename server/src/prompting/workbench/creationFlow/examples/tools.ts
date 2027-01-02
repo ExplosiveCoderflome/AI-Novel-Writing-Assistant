@@ -212,13 +212,14 @@ export const toolsExamples: Record<string, unknown> = {
   "market_radar.creative_brief@v3": { influenceMode: "light", selectedSignalsText: "〈选中线索〉" },
   "style.detection@v10": { styleContractText: "〈写法约定〉", styleContractMetaText: "〈写法约定说明〉", antiRuleCatalogText: "〈规则目录〉", content: "〈内容〉" },
   "style.recommendation@v1": { targetCount: 1, novelSummary: "〈小说梗概〉", catalogText: "〈目录〉" },
-  "style.generate@v1": {
+  "style.generate@v2": {
     styleBlock: "〈风格材料〉",
     characterBlock: "〈人物材料〉",
     antiAiBlock: "〈去AI腔要求〉",
     selfCheckBlock: "〈自查要求〉",
     mode: "rewrite",
-    prompt: "〈提示词〉",
+    sourceText: "〈原文〉",
+    targetLength: 1200,
   },
   "style.rewrite@v4": { styleContractText: "〈写法约定〉", content: "〈内容〉", issuesBlock: "〈问题清单〉" },
   "style.anti_ai_rule.draft@v1": { mode: "create", instruction: "〈指令〉" },

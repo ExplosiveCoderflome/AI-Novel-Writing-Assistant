@@ -37,6 +37,7 @@ export const runtimeStyleContractSchema = z.object({
     antiAiRulePolicies: z.array(z.object({
       id: z.string(), name: z.string(), type: z.enum(["forbidden", "risk", "encourage"]),
       severity: z.enum(["low", "medium", "high"]), autoRewrite: z.boolean(),
+      detectPatterns: z.array(z.string()).optional(),
     })).optional(),
   }),
 });
