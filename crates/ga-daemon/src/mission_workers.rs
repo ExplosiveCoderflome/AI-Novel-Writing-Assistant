@@ -270,6 +270,33 @@ pub fn run_hermes_worker(
     cancel_flag: &AtomicBool,
     halted_flag: &AtomicBool,
 ) -> ProcOutcome {
+    run_hermes_worker_inner(prompt, workdir, workspace_mode, max_turns, timeout_secs, cancel_flag, halted_flag, false)
+}
+
+/// Hermes CLI worker using the GPU Governor refusal ladder (prioritizes `gemma4-31b-heretic:latest`).
+pub fn run_hermes_refusal_fallback(
+    prompt: &str,
+    workdir: &Path,
+    workspace_mode: &str,
+    max_turns: i64,
+    timeout_secs: i64,
+    cancel_flag: &AtomicBool,
+    halted_flag: &AtomicBool,
+) -> ProcOutcome {
+    run_hermes_worker_inner(prompt, workdir, workspace_mode, max_turns, timeout_secs, cancel_flag, halted_flag, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_hermes_worker_inner(
+    prompt: &str,
+    workdir: &Path,
+    workspace_mode: &str,
+    max_turns: i64,
+    timeout_secs: i64,
+    cancel_flag: &AtomicBool,
+    halted_flag: &AtomicBool,
+    use_refusal_ladder: bool,
+) -> ProcOutcome {
     let Some(bin) = resolve_hermes_bin() else {
         return ProcOutcome {
             status: "failed",
@@ -302,7 +329,12 @@ pub fn run_hermes_worker(
     } else {
         format!("{ollama_trimmed}/v1")
     };
-    let plan = crate::gpu_governor::prepare_vram_for_model(&ollama_base, &hermes_model);
+    let plan = if use_refusal_ladder {
+        let ladder = crate::gpu_governor::default_refusal_ladder();
+        crate::gpu_governor::prepare_vram_for_ladder(&ollama_base, &ladder)
+    } else {
+        crate::gpu_governor::prepare_vram_for_model(&ollama_base, &hermes_model)
+    };
     let selected_hermes_model = plan.selected_model;
     let mut cmd = Command::new(bin);
     crate::no_window(&mut cmd);
@@ -539,9 +571,23 @@ fn build_local_4090_payload(model: &str, prompt: &str, keep_alive: &str, think: 
 }
 
 pub fn run_local_4090_worker(prompt: &str, timeout_secs: i64) -> ProcOutcome {
+    run_local_4090_worker_inner(prompt, timeout_secs, false)
+}
+
+/// Direct local RTX 4090 Ollama `/api/chat` fallback using the unrestricted refusal ladder.
+pub fn run_local_4090_refusal_fallback(prompt: &str, timeout_secs: i64) -> ProcOutcome {
+    run_local_4090_worker_inner(prompt, timeout_secs, true)
+}
+
+fn run_local_4090_worker_inner(prompt: &str, timeout_secs: i64, use_refusal_ladder: bool) -> ProcOutcome {
     let base_url = env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
-    let preferred = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
-    let plan = crate::gpu_governor::prepare_vram_for_model(&base_url, &preferred);
+    let plan = if use_refusal_ladder {
+        let ladder = crate::gpu_governor::default_refusal_ladder();
+        crate::gpu_governor::prepare_vram_for_ladder(&base_url, &ladder)
+    } else {
+        let preferred = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
+        crate::gpu_governor::prepare_vram_for_model(&base_url, &preferred)
+    };
     let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(timeout_secs.max(15) as u64))
@@ -636,5 +682,7 @@ mod tests {
         let p = build_local_4090_payload("bonsai-2:27b", "hello", "15m", local_4090_think_enabled());
         assert_eq!(p["think"], json!(false));
         assert_eq!(p["model"], json!("bonsai-2:27b"));
+        let err_out = ProcOutcome { status: "failed", exit_code: Some(1), stdout: String::new(), stderr: "HTTP 400 SECURITY_POLICY_VIOLATION".into(), error: String::new() };
+        assert!(should_fallback_agy_mission(&err_out).is_some());
     }
 }

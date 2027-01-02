@@ -192,8 +192,8 @@
       "since": "v2.4.0",
       "name": "Project Delivery Loop & Persistent Branch Worktree",
       "name_zh": "项目交付闭环（持久分支 + 自动写测修 + Scope Lock）",
-      "summary": "Orchestrates multi-milestone software projects from PLAN.md and STATE.json inside persistent feat/* git worktrees, enforces an allowlisted Verify-Fix Loop, fail-closed Review-to-Fix gate (VERDICT: PASS|BLOCK), xagent KB context injection, assumptions.json archiving, live stage telemetry (running_progress), optional auto_chain delivery, and Security Scope Lock for lab-only security repos.",
-      "summary_zh": "支持多里程碑连续开发：读取项目里的 PLAN.md 和 STATE.json，在持久 feat/* 分支里逐阶段写代码、跑白名单验证与只读审查闭环（VERDICT: PASS|BLOCK 打回重修）、自动注入 xagent 知识库上下文、隔离归档 assumptions.json、返回实时阶段遥测（running_progress），并支持 auto_chain 自动串行推进。",
+      "summary": "Orchestrates multi-milestone software projects from PLAN.md and STATE.json inside persistent feat/* git worktrees, enforces an allowlisted Verify-Fix Loop, fail-closed Review-to-Fix gate (VERDICT: PASS|BLOCK), automatic local RTX 4090 Ollama refusal fallback (SECURITY_POLICY_VIOLATION / content safety filters), xagent KB context injection, assumptions.json archiving, live stage telemetry (running_progress), optional auto_chain delivery, and Security Scope Lock for lab-only security repos.",
+      "summary_zh": "支持多里程碑连续开发：读取项目里的 PLAN.md 和 STATE.json，在持久 feat/* 分支里逐阶段写代码、跑白名单验证与只读审查闭环（VERDICT: PASS|BLOCK 打回重修）、遇到在线内容安全/政策拦截（如 SECURITY_POLICY_VIOLATION）自动切换本地 RTX 4090 Ollama 模型阶梯兜底、自动注入 xagent 知识库上下文、隔离归档 assumptions.json、返回实时阶段遥测（running_progress），并支持 auto_chain 自动串行推进。",
       "how_to_use": "Register a repo alias with mode='branch' via POST /workspaces, inspect progress and running_progress via GET /projects/status?alias=<alias>, dry-run or advance (optionally with auto_chain=true) via POST /projects/step, or use the Project Delivery Loop panel in the Control Room.",
       "how_to_use_zh": "在 Web 控制台「项目交付闭环」卡片里点「预演下一步」或「推进下一个里程碑」，也可调 GET /projects/status 和 POST /projects/step。",
       "triggers": [
