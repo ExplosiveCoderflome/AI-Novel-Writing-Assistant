@@ -28,6 +28,8 @@ mod ipc_v11;
 mod jobs_loops;
 mod jobs_view;
 mod lane_c;
+mod mcp_gateway;
+mod mcp_gateway_policy;
 mod mission_quality;
 mod mission_recipes;
 mod mission_runner;
@@ -98,6 +100,7 @@ fn main() {
         "gpu-yield" => run_gpu_yield(),
         "redteam-privacy" => run_redteam_privacy(&args[1..]),
         "mcp-call" => run_mcp_call(&args[1..]),
+        "mcp-gateway" => run_mcp_gateway(&args[1..]),
         "rsi-report" => run_rsi_report(&args[1..]),
         "rsi-verify-flywheel" => run_rsi_verify_flywheel(&args[1..]),
         "kb-index" => run_kb_index(&args[1..]),
@@ -469,6 +472,17 @@ fn run_mcp_call(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn run_mcp_gateway(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    let workspace_root = flag_value(args, "--workspace-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let domain_fence = flag_value(args, "--domain-fence").unwrap_or_else(|| "personal".into());
+    std::process::exit(mcp_gateway::run_stdio_gateway(&data_dir, &workspace_root, &domain_fence));
 }
 
 fn run_rsi_report(args: &[String]) {
