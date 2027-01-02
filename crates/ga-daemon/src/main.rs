@@ -25,6 +25,7 @@ mod ipc_v11;
 mod jobs_loops;
 mod jobs_view;
 mod lane_c;
+mod mission_quality;
 mod mission_recipes;
 mod mission_runner;
 mod mission_ux;

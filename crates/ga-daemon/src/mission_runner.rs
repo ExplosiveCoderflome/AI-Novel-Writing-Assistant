@@ -4,6 +4,12 @@
 
 use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
+use crate::mission_quality::{
+    audit_mission_deliverables, build_mission_notify_payload, build_mode_instruction,
+    diff_snapshots, list_live_workspace_files, read_mission_audit, read_mission_meta_v211,
+    run_mission_critic_review, select_worker_for_mission, snapshot_dir, write_mission_audit,
+    write_mission_meta_v211,
+};
 use crate::mission_recipes::verify_expected_artifacts;
 use crate::mission_workers::{
     resolve_agy_bin, resolve_hermes_bin, run_agy_worker, run_hermes_worker, run_local_4090_worker,
@@ -11,6 +17,7 @@ use crate::mission_workers::{
 };
 use crate::mission_workspace::{
     build_readonly_memory_brief, capture_worktree_diff_summary, prepare_mission_workspace,
+    resolve_reference_workspaces,
 };
 use chrono::Utc;
 use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
@@ -18,10 +25,8 @@ use ga_core::durable::{DurableStore, MissionRunRecord, TaskStateCard};
 use ga_core::ledger::FlightRecorder;
 use rand::RngCore;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -31,13 +36,29 @@ use std::time::Instant;
 const MAX_CONCURRENT_MISSIONS: usize = 2;
 const DEFAULT_MAX_TURNS: i64 = 20;
 const DEFAULT_TIMEOUT_SECS: i64 = 300;
-const MAX_SNAPSHOT_FILES: usize = 2_000;
-const MAX_HASH_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_OUTPUT_CHARS: usize = 3_500;
 
-fn active_missions() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
-    static REG: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+struct ActiveMissionState {
+    cancel: Arc<AtomicBool>,
+    started: Instant,
+    phase: Mutex<String>,
+    workdir: PathBuf,
+    reference_aliases: Vec<String>,
+}
+
+fn active_missions() -> &'static Mutex<HashMap<String, Arc<ActiveMissionState>>> {
+    static REG: OnceLock<Mutex<HashMap<String, Arc<ActiveMissionState>>>> = OnceLock::new();
     REG.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn set_mission_phase(id: &str, phase: &str) {
+    if let Ok(reg) = active_missions().lock() {
+        if let Some(st) = reg.get(id) {
+            if let Ok(mut p) = st.phase.lock() {
+                *p = phase.to_string();
+            }
+        }
+    }
 }
 
 fn new_mission_id() -> String {
@@ -163,69 +184,8 @@ fn validate_custom_workdir(raw: &str, data_dir: &Path) -> Result<PathBuf, String
     Ok(canon)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct FileSig {
-    size: u64,
-    sha256: String,
-}
-
-fn sha256_file(path: &Path) -> Option<String> {
-    let mut f = fs::File::open(path).ok()?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Some(hex::encode(hasher.finalize()))
-}
-
-fn snapshot_dir(root: &Path) -> BTreeMap<String, FileSig> {
-    let mut out = BTreeMap::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            if out.len() >= MAX_SNAPSHOT_FILES {
-                return out;
-            }
-            let p = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with(".ga_") || name == ".git" || name == "target" || name == "node_modules" {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.is_dir() {
-                stack.push(p);
-            } else if meta.is_file() && meta.len() <= MAX_HASH_FILE_BYTES {
-                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-                out.insert(rel, FileSig { size: meta.len(), sha256: sha256_file(&p).unwrap_or_default() });
-            }
-        }
-    }
-    out
-}
-
 pub(crate) fn snapshot_dir_count(root: &Path) -> usize {
     snapshot_dir(root).len()
-}
-
-fn diff_snapshots(before: &BTreeMap<String, FileSig>, after: &BTreeMap<String, FileSig>) -> Vec<Value> {
-    let mut artifacts = Vec::new();
-    for (rel, sig) in after {
-        let change = match before.get(rel) {
-            None => Some("created"),
-            Some(prev) if prev.sha256 != sig.sha256 || prev.size != sig.size => Some("modified"),
-            Some(_) => None,
-        };
-        if let Some(kind) = change {
-            artifacts.push(json!({"path": rel, "change": kind, "size_bytes": sig.size, "sha256": sig.sha256}));
-        }
-    }
-    artifacts
 }
 
 pub fn mission_record_to_json(rec: &MissionRunRecord) -> Value {
@@ -284,14 +244,31 @@ pub fn get_mission_detail(state: &ControlState, id: &str) -> Option<Value> {
     let store = DurableStore::open(&state.data_dir.join("control.sqlite")).ok()?;
     let rec = store.get_mission_run(id).ok()??;
     let mut val = mission_record_to_json(&rec);
-    if let Ok(Some((alias, diff, parent, mem_chars, exp_json, contract_ok))) = store.get_mission_meta(id) {
-        if let Some(obj) = val.as_object_mut() {
+    let mdir = state.data_dir.join("missions").join(id);
+    let live = active_missions().lock().ok().and_then(|m| m.get(id).cloned());
+    if let Some(obj) = val.as_object_mut() {
+        if let Ok(Some((alias, diff, parent, mem_chars, exp_json, contract_ok))) = store.get_mission_meta(id) {
             obj.insert("workspace_alias".into(), json!(alias));
             obj.insert("diff_summary".into(), json!(diff));
             obj.insert("parent_mission_id".into(), json!(parent));
             obj.insert("memory_brief_chars".into(), json!(mem_chars));
             obj.insert("expected_artifacts".into(), serde_json::from_str(&exp_json).unwrap_or_else(|_| json!([])));
             obj.insert("contract_ok".into(), json!(contract_ok));
+        }
+        if let Some(meta) = read_mission_meta_v211(&mdir) {
+            if let Some(refs) = meta.get("reference_workspaces") { obj.insert("reference_workspaces".into(), refs.clone()); }
+            if let Some(rev) = meta.get("review_enabled") { obj.insert("review_enabled".into(), rev.clone()); }
+        }
+        if let Some(audit_val) = read_mission_audit(&mdir) {
+            if let Some(qa) = audit_val.get("quality_audit") { obj.insert("quality_audit".into(), qa.clone()); }
+            if let Some(cr) = audit_val.get("critic_review") { obj.insert("critic_review".into(), cr.clone()); }
+        }
+        if let Some(st) = live {
+            let phase = st.phase.lock().map(|p| p.clone()).unwrap_or_else(|_| "running".into());
+            obj.insert("live_elapsed_ms".into(), json!(st.started.elapsed().as_millis() as i64));
+            obj.insert("live_phase".into(), json!(phase));
+            obj.insert("live_workspace_files".into(), json!(list_live_workspace_files(&st.workdir, 20)));
+            obj.insert("reference_workspaces".into(), json!(st.reference_aliases));
         }
     }
     Some(val)
@@ -303,8 +280,8 @@ pub fn cancel_mission(state: &ControlState, id: &str) -> Result<Value, String> {
         return Err("mission id required".into());
     }
     if let Ok(reg) = active_missions().lock() {
-        if let Some(flag) = reg.get(target) {
-            flag.store(true, Ordering::SeqCst);
+        if let Some(entry) = reg.get(target) {
+            entry.cancel.store(true, Ordering::SeqCst);
             return Ok(json!({"id": target, "cancelling": true}));
         }
     }
@@ -330,11 +307,18 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     }
 
     let requested_worker = payload.get("worker").and_then(|v| v.as_str()).unwrap_or("auto").trim().to_string();
-    let worker = select_worker(&requested_worker, &prompt);
     let source = payload.get("source").and_then(|v| v.as_str()).unwrap_or("api").trim().to_string();
     let max_turns = payload.get("max_turns").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_MAX_TURNS).clamp(1, 30);
     let timeout_secs = payload.get("timeout_secs").and_then(|v| v.as_i64()).unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(15, 1800);
     let effort = payload.get("effort").and_then(|v| v.as_str()).unwrap_or("medium").to_string();
+    let review_enabled = payload.get("review").and_then(|v| v.as_bool()).unwrap_or(false);
+    let raw_refs: Vec<String> = payload.get("reference_workspaces").and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
+        .unwrap_or_default();
+    let resolved_refs = resolve_reference_workspaces(&state.data_dir, &state.repo_root, &raw_refs).map_err(|e| (403, e))?;
+    let ref_aliases: Vec<String> = resolved_refs.iter().map(|(a, _)| a.clone()).collect();
+    let expected_count = payload.get("expected_artifacts").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+    let worker = select_worker_for_mission(&requested_worker, &prompt, &effort, !ref_aliases.is_empty(), expected_count);
 
     let mission_id = new_mission_id();
     let ws_alias_raw = payload
@@ -363,20 +347,10 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         String::new()
     };
     let mem_chars = memory_brief.chars().count() as i64;
-    let mode_instruction = if prepared.mode == "ro" {
-        let src_disp = prepared
-            .source_root
-            .as_ref()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
-        format!(
-            "Read-only reference directory: {src_disp} (search/read files there, never modify or delete anything in it). Write any briefing, report, or deliverable as a Markdown file (e.g. brief.md) in the current working directory, then reply with a short summary."
-        )
-    } else if prepared.mode == "worktree" {
-        "You are working inside an isolated detached git worktree. Do not touch eval/ or delete historical data. Record non-obvious assumptions in assumptions.json. Execute the task now, save any requested deliverable in the current working directory, and reply with a concise summary.".to_string()
-    } else {
-        "Execute this task immediately with your tools. Write any requested briefing, report, or deliverable as a file (e.g. brief.md) in the current working directory, then reply with a concise summary.".to_string()
-    };
+    let mut extra_read_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(src) = prepared.source_root.clone() { extra_read_dirs.push(src); }
+    for (_, p) in resolved_refs { if !extra_read_dirs.contains(&p) { extra_read_dirs.push(p); } }
+    let mode_instruction = build_mode_instruction(&prepared.mode, &extra_read_dirs);
     let worker_prompt = if memory_brief.trim().is_empty() {
         format!("{prompt}\n\n{mode_instruction}")
     } else {
@@ -385,7 +359,6 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             memory_brief.trim()
         )
     };
-    let extra_read_dir = prepared.source_root.clone();
     let parent_id = payload.get("parent_mission_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let auto_deliver = payload.get("auto_deliver_artifacts").and_then(|v| v.as_bool()).unwrap_or(false);
     let expected_artifacts_json = payload
@@ -395,14 +368,22 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let ws_alias_label = prepared.alias.clone();
     let ws_mode_label = prepared.mode.clone();
     let mission_base_dir = state.data_dir.join("missions").join(&mission_id);
+    write_mission_meta_v211(&mission_base_dir, &ref_aliases, review_enabled);
 
     let cancel_flag = Arc::new(AtomicBool::new(false));
+    let active_state = Arc::new(ActiveMissionState {
+        cancel: Arc::clone(&cancel_flag),
+        started: Instant::now(),
+        phase: Mutex::new(format!("executing:{worker}")),
+        workdir: workdir.clone(),
+        reference_aliases: ref_aliases.clone(),
+    });
     {
         let mut reg = active_missions().lock().map_err(|_| (500, "mission registry poisoned".to_string()))?;
         if reg.len() >= MAX_CONCURRENT_MISSIONS {
             return Err((429, format!("max {MAX_CONCURRENT_MISSIONS} concurrent missions reached")));
         }
-        reg.insert(mission_id.clone(), Arc::clone(&cancel_flag));
+        reg.insert(mission_id.clone(), active_state);
     }
 
     let now = Utc::now().to_rfc3339();
@@ -459,6 +440,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let w_name = worker.to_string();
     let ws_alias_resp = ws_alias_label.clone();
     let ws_mode_resp = ws_mode_label.clone();
+    let ref_aliases_resp = ref_aliases;
+    let prompt_for_critic = prompt.clone();
     thread::spawn(move || {
         let started = Instant::now();
         let before = snapshot_dir(&wd);
@@ -477,7 +460,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         );
         let mut outcome = match w_name.as_str() {
             "hermes" => run_hermes_worker(&worker_prompt, &wd, &ws_mode_label, max_turns, timeout_secs, &cancel_flag, &st.halted),
-            "agy" => run_agy_worker(&worker_prompt, &wd, extra_read_dir.as_deref(), &ws_mode_label, &effort, timeout_secs, &cancel_flag, &st.halted),
+            "agy" => run_agy_worker(&worker_prompt, &wd, &extra_read_dirs, &ws_mode_label, &effort, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
         if w_name == "agy" && !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
@@ -518,31 +501,53 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             strip_ansi(&outcome.error).trim().to_string()
         };
         let summary = truncate_chars(&summary_raw, MAX_OUTPUT_CHARS);
+        set_mission_phase(&mid, "auditing_deliverables");
+        let audit = audit_mission_deliverables(&wd, &artifacts, &extra_read_dirs);
+        let mut critic_review: Option<Value> = None;
         let is_stub_failure = is_stub_reply(outcome.status, artifacts.is_empty(), &summary_raw);
         let err_msg = if !missing_expected.is_empty() {
             format!("missing expected artifacts: {}", missing_expected.join(", "))
+        } else if !audit.passed {
+            format!("deliverable audit failed: {}", audit.blocking_reasons.join("; "))
         } else if is_stub_failure {
             "worker returned stub/permission-denied message without executing task".into()
         } else {
             truncate_chars(strip_ansi(&outcome.error).trim(), 400)
         };
-        let final_status = if outcome.status == "completed" && (!contract_ok || is_stub_failure) {
+        let final_status = if outcome.status == "completed" && (!contract_ok || !audit.passed || is_stub_failure) {
             "failed"
         } else {
             outcome.status
         };
+        if review_enabled && final_status == "completed" && !artifacts.is_empty() && !cancel_flag.load(Ordering::SeqCst) && !st.halted.load(Ordering::SeqCst) {
+            set_mission_phase(&mid, "critic_review");
+            critic_review = run_mission_critic_review(&wd, &mission_base_dir, &prompt_for_critic, &artifacts, &extra_read_dirs, &cancel_flag, &st.halted);
+            if let Some(ref cr) = critic_review {
+                let _lg = st.ledger_lock.lock();
+                if let Ok(mut lr) = FlightRecorder::open(&st.ledger_path) {
+                    let _ = lr.append(&mid, "mission_reviewed", "mission_runner", json!({"status": cr["status"], "duration_ms": cr["duration_ms"]}));
+                }
+            }
+        }
+        set_mission_phase(&mid, "finalizing");
+        write_mission_audit(&mission_base_dir, &audit, critic_review.as_ref());
+        let completed_steps = json!([
+            format!("executed:{w_name}"),
+            format!("audited:{}", if audit.passed { "pass" } else { "fail" }),
+            format!("critic_review:{}", critic_review.as_ref().and_then(|c| c.get("status")).and_then(|v| v.as_str()).unwrap_or("skipped")),
+        ]);
 
         let assumptions = crate::decision_boundary::parse_assumptions_file(&wd);
         let assumptions_json = serde_json::to_string(&assumptions).unwrap_or_else(|_| "[]".into());
         let assumptions_line = crate::decision_boundary::format_assumptions_summary(&assumptions);
         if let Ok(store) = DurableStore::open(&st.data_dir.join("control.sqlite")) {
             let _ = store.finish_mission_run(&mid, final_status, outcome.exit_code, &summary, &err_msg, &artifacts_json, duration_ms);
-            let _ = store.upsert_mission_meta(&mid, &ws_alias_label, &diff_summary, &parent_id, mem_chars, &expected_artifacts_json, contract_ok);
+            let _ = store.upsert_mission_meta(&mid, &ws_alias_label, &diff_summary, &parent_id, mem_chars, &expected_artifacts_json, contract_ok && audit.passed);
             let _ = store.upsert_task_state_card(&TaskStateCard {
                 task_id: mid.clone(),
                 goal: truncate_chars(&prompt, 240),
                 constraints_json: json!([format!("worker={w_name}"), format!("workspace={ws_alias_label}"), "constitution=fail_closed"]).to_string(),
-                completed_steps_json: json!([format!("status={final_status}")]).to_string(),
+                completed_steps_json: completed_steps.to_string(),
                 active_decisions_json: assumptions_json,
                 refuted_hypotheses_json: json!([]).to_string(),
                 blockers_json: if final_status == "completed" { json!([]).to_string() } else { json!([err_msg.clone()]).to_string() },
@@ -561,59 +566,13 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
                 }));
             }
         }
-        let icon = match final_status { "completed" => "✅", "cancelled" => "🛑", "timed_out" => "⏱️", _ => "❌" };
-        let status_zh = match final_status {
-            "completed" => "已完成",
-            "cancelled" => "已取消",
-            "timed_out" => "已超时",
-            _ => "失败",
-        };
-        let dur_zh = if duration_ms >= 1000 {
-            format!("{:.1}秒", duration_ms as f64 / 1000.0)
-        } else {
-            format!("{duration_ms}ms")
-        };
-        let artifacts_zh = if artifacts.is_empty() {
-            "无文件变更".to_string()
-        } else {
-            let names: Vec<&str> = artifacts
-                .iter()
-                .filter_map(|a| a.get("path").and_then(|v| v.as_str()))
-                .take(3)
-                .collect();
-            let suffix = if artifacts.len() > 3 {
-                format!("（{} 等）", names.join(", "))
-            } else if !names.is_empty() {
-                format!("（{}）", names.join(", "))
-            } else {
-                String::new()
-            };
-            format!("{} 个文件{suffix}", artifacts.len())
-        };
-        let ws_tag = if ws_alias_label.is_empty() { String::new() } else { format!(" · @{ws_alias_label}") };
         let preview = truncate_chars(&summary, 280);
-        let notify_text = format!(
-            "{icon} 多步任务结束（{mid} · {w_name}{ws_tag} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}{}",
-            if assumptions_line.is_empty() { String::new() } else { format!("\n{assumptions_line}") }
+        let critic_st = critic_review.as_ref().and_then(|c| c.get("status")).and_then(|v| v.as_str());
+        let (notify_text, rows) = build_mission_notify_payload(
+            &mid, &w_name, &ws_alias_label, &ws_mode_label, final_status, duration_ms,
+            &artifacts, &diff_summary, &preview, &assumptions_line, audit.passed, critic_st,
         );
-        let other_worker = if w_name == "hermes" { "agy" } else { "hermes" };
-        let mut btn_row = Vec::new();
-        if !artifacts.is_empty() {
-            btn_row.push(json!({"text": "📎 发回产物", "callback_data": format!("msn:files:{mid}")}));
-        }
-        btn_row.push(json!({"text": format!("🔄 换{other_worker}接力"), "callback_data": format!("msn:retry:{mid}")}));
-        btn_row.push(json!({"text": "⭐ 存为配方", "callback_data": format!("msn:save:{mid}")}));
-        let mut rows = vec![btn_row];
-        if ws_mode_label == "worktree" && !diff_summary.is_empty() && diff_summary != "clean" {
-            rows.push(vec![
-                json!({"text": "🔍 看代码改动", "callback_data": format!("msn:diff:{mid}")}),
-                json!({"text": "🌿 导出本地分支", "callback_data": format!("msn:export:{mid}")}),
-                json!({"text": "⚠️ 标为错例", "callback_data": format!("msn:mark_bad:{mid}")}),
-            ]);
-        } else {
-            rows.push(vec![json!({"text": "⚠️ 标为错例", "callback_data": format!("msn:mark_bad:{mid}")})]);
-        }
-        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(json!(rows)));
+        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(rows));
         if auto_deliver && final_status == "completed" && !artifacts.is_empty() {
             for art in artifacts.iter().take(3) {
                 if let Some(rel) = art.get("path").and_then(|v| v.as_str()) {
@@ -637,6 +596,8 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         "mission": mission_record_to_json(&rec),
         "workspace_alias": ws_alias_resp,
         "workspace_mode": ws_mode_resp,
+        "reference_workspaces": ref_aliases_resp,
+        "review_enabled": review_enabled,
         "memory_brief_chars": mem_chars,
     }))
 }
