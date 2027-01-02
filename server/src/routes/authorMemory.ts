@@ -134,6 +134,10 @@ router.post(
           params: {
             count: data.importedCount,
             skipped: data.skippedDuplicateCount,
+            limit: data.skippedLimitCount,
+            redLines: data.importedRedLineCount,
+            redLineDuplicates: data.skippedDuplicateRedLineCount,
+            redLineLimit: data.skippedRedLineLimitCount,
           },
         },
       });

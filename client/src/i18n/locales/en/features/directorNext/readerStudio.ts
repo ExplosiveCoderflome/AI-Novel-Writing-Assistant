@@ -750,6 +750,7 @@ export default {
     undone: "Original paragraph restored.",
     refreshHint: "Saved. Refresh to see the latest text.",
     saveError: "Could not confirm the result. Refresh to check the chapter and Second Draft undo history.",
+    retrySelectedParagraph: "The second-draft suggestions are still changing. Your text is unchanged and the paragraph is still selected. Review it before confirming the replacement again.",
     preferRouteAction: "I prefer this route",
     preferredRoute: "Choice noted",
     preferRouteHint: "Only used to learn your writing preferences. Chapters are not changed.",

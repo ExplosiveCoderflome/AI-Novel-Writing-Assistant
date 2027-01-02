@@ -91,5 +91,5 @@ export default {
   ruleMerged: "Merged with an existing matching memory.",
   ruleUpdated: "Memory updated.",
   ruleDeleted: "Forgotten from your Personal Writing Memory.",
-  imported: "Imported {{count}} memory item(s) ({{skipped}} duplicate or over-limit skipped).",
+  imported: "Preferences imported {{count}}, duplicates {{skipped}}, over limit {{limit}}. Red lines imported {{redLines}}, duplicates {{redLineDuplicates}}, over limit {{redLineLimit}}.",
 } as const;

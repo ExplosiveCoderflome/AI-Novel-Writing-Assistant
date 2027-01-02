@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   AUTHOR_PREFERENCE_DIMENSIONS,
   NOVEL_PERSONAL_INHERIT_MODES,
@@ -18,6 +19,7 @@ import {
   type PersonalAuthorMemoryProfile,
   type PersonalAuthorPreferenceRule,
   type PersonalAuthorPreferenceSource,
+  type PersonalAuthorPreferenceRuleUpdate,
   type PersonalMemoryKind,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { prisma } from "../../../db/prisma";
@@ -69,28 +71,40 @@ export function normalizeGenreTags(tags?: ReadonlyArray<string> | null): string[
   return normalized;
 }
 
-export function normalizeRedLines(lines?: ReadonlyArray<string> | null): string[] {
-  if (!Array.isArray(lines)) return [];
-  const seen = new Set<string>();
-  const normalized: string[] = [];
+function collectRedLines(lines: readonly string[], existing: readonly string[] = []) {
+  const keyFor = (value: string) => value.toLocaleLowerCase("zh-Hans-CN");
+  const seen = new Set(existing.map(keyFor));
+  const normalized = [...existing];
+  let duplicates = 0;
+  let overLimit = 0;
   for (const raw of lines) {
     if (typeof raw !== "string") continue;
     const trimmed = raw.trim().slice(0, 200);
     if (!trimmed) continue;
-    const key = trimmed.toLocaleLowerCase("zh-Hans-CN");
-    if (seen.has(key)) continue;
+    const key = keyFor(trimmed);
+    if (seen.has(key)) {
+      duplicates++;
+      continue;
+    }
     seen.add(key);
+    if (normalized.length >= PERSONAL_RED_LINES_MAX) {
+      overLimit++;
+      continue;
+    }
     normalized.push(trimmed);
-    if (normalized.length >= PERSONAL_RED_LINES_MAX) break;
   }
-  return normalized;
+  return { normalized, duplicates, overLimit, added: normalized.length - existing.length };
+}
+
+export function normalizeRedLines(lines?: ReadonlyArray<string> | null): string[] {
+  return Array.isArray(lines) ? collectRedLines(lines).normalized : [];
 }
 
 export function buildPersonalRuleDedupeKey(
   rule: Pick<PersonalAuthorPreferenceRule, "dimension" | "title" | "ruleStatement">,
 ): string {
   const norm = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase("zh-Hans-CN");
-  return `${rule.dimension}|${norm(rule.title)}|${norm(rule.ruleStatement)}`;
+  return JSON.stringify([rule.dimension, norm(rule.title), norm(rule.ruleStatement)]);
 }
 
 /**
@@ -193,7 +207,7 @@ function parsePersonalRule(raw: unknown): PersonalAuthorPreferenceRule | null {
       ? item.sourceNovelTitle.trim().slice(0, 160)
       : null,
     createdAt: typeof item.createdAt === "string" && item.createdAt ? item.createdAt : now,
-    updatedAt: typeof item.updatedAt === "string" && item.updatedAt ? item.updatedAt : now,
+    updatedAt: typeof item.updatedAt === "string" && item.updatedAt ? item.updatedAt : new Date(0).toISOString(),
   };
 }
 
@@ -288,6 +302,15 @@ async function saveSetting(key: string, previous: string | undefined, value: str
     const result = await prisma.appSetting.updateMany({ where: { key, value: previous }, data: { value } });
     if (result.count === 1) return;
   }
+  memoryChanged();
+}
+
+function nextRuleVersion(previous: string) {
+  const timestamp = Date.parse(previous);
+  return new Date(Number.isFinite(timestamp) ? Math.max(Date.now(), timestamp + 1) : Date.now()).toISOString();
+}
+
+function memoryChanged(): never {
   throw new AppError("创作记忆已在别处修改，请刷新后重试。", 409, {
     uiMessage: { key: "serviceErrors:authorMemoryChanged" },
   });
@@ -338,6 +361,12 @@ export async function updatePersonalAuthorMemoryOverview(patch: {
   });
 }
 
+function duplicateMemory(): never {
+  throw new AppError("已有相同的个人记忆，请修改内容后再保存。", 409, {
+    uiMessage: { key: "serviceErrors:authorMemoryDuplicate" },
+  });
+}
+
 export async function createPersonalAuthorPreferenceRule(input: {
   dimension: AuthorPreferenceDimension;
   memoryKind?: PersonalMemoryKind;
@@ -358,9 +387,10 @@ export async function createPersonalAuthorPreferenceRule(input: {
   const genreTags = normalizeGenreTags(input.genreTags);
   const dedupeKey = buildPersonalRuleDedupeKey({ dimension: input.dimension, title, ruleStatement });
 
-  const existingIndex = current.rules.findIndex((item) => buildPersonalRuleDedupeKey(item) === dedupeKey);
-  if (existingIndex >= 0) {
-    const existing = current.rules[existingIndex]!;
+  const matches = current.rules.filter(item => buildPersonalRuleDedupeKey(item) === dedupeKey);
+  if (matches.length > 1) duplicateMemory();
+  const existing = matches[0];
+  if (existing) {
     const mergedTags = existing.genreTags.length === 0 || genreTags.length === 0
       ? []
       : normalizeGenreTags([...existing.genreTags, ...genreTags]);
@@ -370,9 +400,9 @@ export async function createPersonalAuthorPreferenceRule(input: {
       active: input.active ?? true,
       rationale: rationale ?? existing.rationale ?? null,
       genreTags: mergedTags,
-      updatedAt: now,
+      updatedAt: nextRuleVersion(existing.updatedAt),
     };
-    const nextRules = current.rules.map((item, idx) => (idx === existingIndex ? updatedRule : item));
+    const nextRules = current.rules.map(item => item === existing ? updatedRule : item);
     const profile = await saveProfile(previous, { ...current, rules: nextRules });
     return { rule: updatedRule, created: false, profile };
   }
@@ -410,15 +440,7 @@ export async function createPersonalAuthorPreferenceRule(input: {
 
 export async function updatePersonalAuthorPreferenceRule(
   ruleId: string,
-  patch: {
-    dimension?: AuthorPreferenceDimension;
-    memoryKind?: PersonalMemoryKind;
-    title?: string;
-    ruleStatement?: string;
-    rationale?: string | null;
-    genreTags?: string[];
-    active?: boolean;
-  },
+  patch: PersonalAuthorPreferenceRuleUpdate,
 ): Promise<{ rule: PersonalAuthorPreferenceRule; profile: PersonalAuthorMemoryProfile }> {
   const { current, previous } = await readProfileForUpdate();
   const existing = current.rules.find((item) => item.id === ruleId);
@@ -427,6 +449,7 @@ export async function updatePersonalAuthorPreferenceRule(
       uiMessage: { key: "serviceErrors:personalAuthorPreferenceNotFound" },
     });
   }
+  if (patch.expectedUpdatedAt !== existing.updatedAt) memoryChanged();
   const updatedRule: PersonalAuthorPreferenceRule = {
     ...existing,
     ...(patch.dimension !== undefined ? { dimension: patch.dimension } : {}),
@@ -436,8 +459,13 @@ export async function updatePersonalAuthorPreferenceRule(
     ...(patch.rationale !== undefined ? { rationale: patch.rationale?.trim() ? patch.rationale.trim().slice(0, 400) : null } : {}),
     ...(patch.genreTags !== undefined ? { genreTags: normalizeGenreTags(patch.genreTags) } : {}),
     ...(patch.active !== undefined ? { active: patch.active } : {}),
-    updatedAt: new Date().toISOString(),
+    updatedAt: nextRuleVersion(existing.updatedAt),
   };
+  const nextKey = buildPersonalRuleDedupeKey(updatedRule);
+  if (nextKey !== buildPersonalRuleDedupeKey(existing)
+    && current.rules.some(rule => rule.id !== ruleId && buildPersonalRuleDedupeKey(rule) === nextKey)) {
+    duplicateMemory();
+  }
   const profile = await saveProfile(previous, {
     ...current,
     rules: current.rules.map((item) => (item.id === ruleId ? updatedRule : item)),
@@ -499,6 +527,51 @@ export function formatPersonalAuthorMemoryAsMarkdown(profile: PersonalAuthorMemo
   return `${lines.join("\n").trim()}\n`;
 }
 
+type ArchivedRule = PersonalAuthorMemoryExportBundle["profile"]["rules"][number];
+
+function archiveRule(rule: ArchivedRule): ArchivedRule {
+  return {
+    dimension: rule.dimension,
+    ...(rule.memoryKind ? { memoryKind: rule.memoryKind } : {}),
+    title: rule.title,
+    ruleStatement: rule.ruleStatement,
+    rationale: rule.rationale ?? null,
+    genreTags: [...rule.genreTags],
+    active: rule.active,
+  };
+}
+
+// Old editors allowed several rules with one dedupe key. Never pair one rule's
+// active state with another rule's ID, which may be muted in a different book.
+function matchRestoreTargets(local: PersonalAuthorPreferenceRule[], incoming: ArchivedRule[]) {
+  const localGroups = new Map<string, PersonalAuthorPreferenceRule[]>();
+  for (const rule of local) {
+    const key = buildPersonalRuleDedupeKey(rule);
+    const group = localGroups.get(key);
+    if (group) group.push(rule);
+    else localGroups.set(key, [rule]);
+  }
+  const claimed = new Set<string>();
+  const keys = incoming.map(buildPersonalRuleDedupeKey);
+  return incoming.map((raw, index) => {
+    const key = keys[index]!;
+    const candidates = localGroups.get(key);
+    if (!candidates) return undefined;
+    const count = keys.filter(value => value === key).length;
+    if (count === 1 && candidates.length === 1) return candidates[0];
+    const target = archiveRule(raw);
+    const match = candidates.find(rule =>
+      !claimed.has(rule.id) && isDeepStrictEqual(archiveRule(rule), target));
+    if (!match || count !== candidates.length) {
+      throw new AppError("重复记忆无法与本机记录逐条对应。已保留现有记忆，请核对后再恢复。", 409, {
+        uiMessage: { key: "serviceErrors:authorMemoryRestoreAmbiguous" },
+      });
+    }
+    claimed.add(match.id);
+    return match;
+  });
+}
+
 /**
  * Exports sanitized, model-agnostic personal preferences (zero API keys, zero novel IDs,
  * zero private manuscript excerpts).
@@ -515,15 +588,7 @@ export async function exportPersonalAuthorMemory(): Promise<{
     profile: {
       writingIdentity: profile.writingIdentity,
       personalRedLines: [...profile.personalRedLines],
-      rules: profile.rules.map((rule) => ({
-        dimension: rule.dimension,
-        ...(rule.memoryKind ? { memoryKind: rule.memoryKind } : {}),
-        title: rule.title,
-        ruleStatement: rule.ruleStatement,
-        rationale: rule.rationale ?? null,
-        genreTags: [...rule.genreTags],
-        active: rule.active,
-      })),
+      rules: profile.rules.map(archiveRule),
     },
   };
   return {
@@ -541,26 +606,28 @@ export async function importPersonalAuthorMemory(input: {
   const incoming = input.bundle.profile;
 
   const baseRules: PersonalAuthorPreferenceRule[] = input.mode === "replace" ? [] : [...current.rules];
-  const localIds = new Map(current.rules.map(rule => [buildPersonalRuleDedupeKey(rule), rule.id]));
+  const restoreTargets = input.mode === "replace" ? matchRestoreTargets(current.rules, incoming.rules) : [];
   const existingKeys = new Set(baseRules.map((item) => buildPersonalRuleDedupeKey(item)));
 
   let importedCount = 0;
   let skippedDuplicateCount = 0;
+  let skippedLimitCount = 0;
   const importedRules: PersonalAuthorPreferenceRule[] = [];
 
-  for (const rawRule of incoming.rules) {
+  for (const [index, rawRule] of incoming.rules.entries()) {
+    const local = restoreTargets[index];
     const dedupeKey = buildPersonalRuleDedupeKey(rawRule);
-    if (existingKeys.has(dedupeKey)) {
+    if (input.mode === "merge" && existingKeys.has(dedupeKey)) {
       skippedDuplicateCount += 1;
       continue;
     }
     if (baseRules.length + importedRules.length >= PERSONAL_RULES_MAX) {
-      skippedDuplicateCount += 1;
+      skippedLimitCount += 1;
       continue;
     }
     existingKeys.add(dedupeKey);
     importedRules.push({
-      id: localIds.get(dedupeKey) ?? `pap-${randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      id: local?.id ?? `pap-${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       dimension: rawRule.dimension,
       ...(rawRule.memoryKind ? { memoryKind: rawRule.memoryKind } : {}),
       title: rawRule.title.trim().slice(0, 120),
@@ -571,8 +638,8 @@ export async function importPersonalAuthorMemory(input: {
       source: "imported",
       sourceNovelId: null,
       sourceNovelTitle: null,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: local?.createdAt ?? now,
+      updatedAt: local ? nextRuleVersion(local.updatedAt) : now,
     });
     importedCount += 1;
   }
@@ -581,20 +648,22 @@ export async function importPersonalAuthorMemory(input: {
     ? incoming.writingIdentity.trim().slice(0, 1200)
     : (current.writingIdentity.trim() || incoming.writingIdentity.trim().slice(0, 1200));
 
-  const nextRedLines = input.mode === "replace"
-    ? normalizeRedLines(incoming.personalRedLines)
-    : normalizeRedLines([...current.personalRedLines, ...incoming.personalRedLines]);
+  const redLines = collectRedLines(incoming.personalRedLines, input.mode === "merge" ? current.personalRedLines : []);
 
   const profile = await saveProfile(previous, {
     ...current,
     writingIdentity: nextWritingIdentity,
-    personalRedLines: nextRedLines,
+    personalRedLines: redLines.normalized,
     rules: [...importedRules, ...baseRules],
   });
 
   return {
     importedCount,
     skippedDuplicateCount,
+    skippedLimitCount,
+    importedRedLineCount: redLines.added,
+    skippedDuplicateRedLineCount: redLines.duplicates,
+    skippedRedLineLimitCount: redLines.overLimit,
     profile,
   };
 }

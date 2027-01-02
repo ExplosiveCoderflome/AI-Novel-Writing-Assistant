@@ -331,7 +331,7 @@ export async function getNovelBranchSceneTarget(novelId: string, payload: Branch
 
 export async function applyNovelBranchScene(novelId: string, payload: BranchSceneSelection) {
   const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(
-    `/novels/${novelId}/v1/branching/apply-scene`, payload,
+    `/novels/${novelId}/v1/branching/apply-scene`, payload, { silentErrorStatuses: [409] },
   );
   return data;
 }

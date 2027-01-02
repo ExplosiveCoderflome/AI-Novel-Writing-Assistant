@@ -91,5 +91,5 @@ export default {
   ruleMerged: "已合并更新相同的个人记忆。",
   ruleUpdated: "个人记忆已更新。",
   ruleDeleted: "已忘掉这条个人记忆。",
-  imported: "已导入 {{count}} 条长期记忆（跳过 {{skipped}} 条重复或超限条目）。",
+  imported: "偏好已导入 {{count}} 条，重复 {{skipped}} 条，超限 {{limit}} 条。长期雷区已导入 {{redLines}} 条，重复 {{redLineDuplicates}} 条，超限 {{redLineLimit}} 条。",
 } as const;

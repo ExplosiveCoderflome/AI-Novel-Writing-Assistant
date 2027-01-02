@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BranchSceneTarget, SecondDraftUndoReceipt, StoryBranchSession } from "@ai-novel/shared/types/novel";
 import { applyNovelBranchScene, getNovelBranchSceneTarget, undoNovelSecondDraftReceipt } from "@/api/novel";
+import type { ApiHttpError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
@@ -56,6 +57,7 @@ export function BranchSceneEditor({ session, chapters, onApplied, onFinished }: 
     onError: showError,
   });
   const apply = useMutation({
+    retry: false,
     mutationFn: async () => {
       if (!target || !chosen) throw new Error(errorLabel);
       const response = await applyNovelBranchScene(novelId, {
@@ -76,7 +78,15 @@ export function BranchSceneEditor({ session, chapters, onApplied, onFinished }: 
       for (const warning of data.warnings ?? []) toast.info(localizeMessage(warning.uiMessage, warning.message));
       await refresh();
     },
-    onError: (error) => { setTarget(null); showError(error); },
+    onError: (error: ApiHttpError) => {
+      if (error.status === 409 && error.code === "SECOND_DRAFT_LINKED_UPDATE_CONFLICT") {
+        // The server rolled back. Keep the original version and offset for explicit reconfirmation.
+        toast.error(t("readerStudio.branching.retrySelectedParagraph"));
+        return;
+      }
+      setTarget(null);
+      showError(error);
+    },
   });
   const undo = useMutation({
     mutationFn: async () => {

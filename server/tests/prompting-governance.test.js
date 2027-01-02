@@ -280,3 +280,19 @@ test("v1 studio product prompt assets render safely for workbench preview and de
     assert.notEqual(getPromptCatalogDescription(id), "注册在提示词目录中的内部提示词。", `missing catalog description for ${id}`);
   }
 });
+
+test("scene audition v2 keeps single-writer directions optional and separate from the frozen brief", () => {
+  const asset = listRegisteredPromptAssets().find(item => item.id === "novel.branching.audition_scene");
+  assert.equal(asset?.version, "v2");
+  const original = { excerpt: "They sat down.", question: "A silent parting." };
+  const extra = { guidance: "Focus on the two cups.", avoid: "Do not have the innkeeper intervene." };
+  for (const writingLanguage of ["zh-CN", "en"]) {
+    const render = input => asset.render(input, { writingLanguage })[1].content;
+    const baseline = render(original);
+    assert.equal(render({ ...original, guidance: "", avoid: "" }), baseline);
+    const directed = render({ ...original, ...extra });
+    assert.ok(directed.startsWith(baseline));
+    assert.ok(directed.includes(extra.guidance) && directed.includes(extra.avoid));
+    assert.ok(!render({ ...original, guidance: extra.guidance }).includes(extra.avoid));
+  }
+});

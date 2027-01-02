@@ -89,6 +89,7 @@ const integrationTests = new Set([
   "antiAiRules793Sqlite.test.js",
   "secondDraftD7Sqlite.test.js",
   "secondDraftBatch4Sqlite.test.js",
+  "secondDraftSessionRetrySqlite.test.js",
   "adaptiveBranchingAgencyD4D5D8Sqlite.test.js",
   "longFormExportR3Sqlite.test.js",
   "legacyDbUpgradeRecoveryR4Sqlite.test.js",

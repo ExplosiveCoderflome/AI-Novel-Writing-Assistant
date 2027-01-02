@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
-import { useTranslation } from "@/i18n";
+import { presentErrorMessage, useTranslation } from "@/i18n";
 
 export interface AuthorMemoryArchiveDialogProps {
   open: boolean;
@@ -69,7 +69,7 @@ export function AuthorMemoryArchiveDialog({
       setImportText("");
       onOpenChange(false);
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : t("authorMemory.importError"));
+      setImportError(error instanceof Error ? presentErrorMessage(error) : t("authorMemory.importError"));
     }
   };
 

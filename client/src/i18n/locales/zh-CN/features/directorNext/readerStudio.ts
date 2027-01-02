@@ -750,6 +750,7 @@ export default {
     undone: "已恢复原段落。",
     refreshHint: "改动已保存，请刷新查看最新正文。",
     saveError: "无法确认结果，请刷新核对正文和二稿撤回记录。",
+    retrySelectedParagraph: "二稿建议仍在更新，本次没有改动正文。已保留选段，请核对后再次确认替换。",
     preferRouteAction: "我更喜欢这条路线",
     preferredRoute: "已记下你的选择",
     preferRouteHint: "仅用于归纳你的写作偏好，不会改动章节。",
