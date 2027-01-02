@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { prisma } from "../db/prisma";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
+import type { LlmOutputBudgetTrace, LlmResolutionDiagnostics } from "@ai-novel/shared/types/llmUsage";
 import type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
 export { extractLlmTokenUsage, mergeStreamTokenUsage, sumTokenUsage } from "../platform/llm/usage";
 export type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
@@ -21,6 +21,7 @@ export interface LlmUsageTrackingContext {
     directorNodeKey?: string | null;
 }
 export interface LlmUsageTrackingMeta {
+    resolutionDiagnostics?: LlmResolutionDiagnostics;
     budgetTrace?: LlmOutputBudgetTrace;
     structuredMode?: string | null;
     requestProtocol?: "anthropic" | "openai_compatible" | "openai_responses" | "openai-compatible" | "auto";

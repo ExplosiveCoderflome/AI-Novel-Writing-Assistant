@@ -355,10 +355,11 @@ export function ReaderAndRevisionStudioView({
         {visitedTabs.has("branching") ? (
           <div role="tabpanel" hidden={activeTab !== "branching"} className={activeTab === "branching" ? undefined : "hidden"}>
             <StoryBranchingSection
+              key={book.novel.id}
+              onApplied={onChapterContentUpdated}
               novelId={book.novel.id}
               chapters={book.chapters}
               preview={preview}
-              onApplied={onChapterContentUpdated}
               initialPrefill={branchingPrefill}
               onOpenProductionFlow={onOpenProductionFlow}
               onOpenPreferences={() => selectTab("preferences")}

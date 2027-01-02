@@ -33,19 +33,26 @@ export function useCandidateAcceptance(input: {
         ? insertChapterContinuation(sourceContent, session.targetRange.from, replacement)
         : replaceChapterSelection(sourceContent, session.targetRange, replacement);
       if (nextContent === sourceContent) throw createUiMessageError({ key: "chapterEditor:noContentChange" });
-      await createNovelSnapshot(input.novelId, {
+      const snapshot = await createNovelSnapshot(input.novelId, {
         triggerType: "manual", label: `chapter-editor:${chapter.order}:${session.scope}:${Date.now()}`,
       });
+      if (!snapshot.success || !snapshot.data?.id) {
+        throw createUiMessageError({ key: "chapterEditor:reviewSnapshotUnconfirmed" });
+      }
       const response = await updateNovelChapter(input.novelId, chapter.id, {
         content: nextContent, expectedUpdatedAt: input.savedUpdatedAt, expectedContent: input.savedContent,
       });
+      const saved = response.data;
+      if (!response.success || saved?.id !== chapter.id || !saved.updatedAt || saved.content !== nextContent) {
+        throw createUiMessageError({ key: "chapterEditor:reviewSaveUnconfirmed" });
+      }
       const fullyAccepted = groupChapterEditorDiffChanges(candidate.diffChunks).every((change) => selectedChangeIds.has(change.id));
-      return { sourceContent, nextContent, saved: response.data, fullyAccepted };
+      return { sourceContent, nextContent, saved, fullyAccepted };
     },
     onSuccess: async ({ sourceContent, nextContent, saved, fullyAccepted }) => {
-      const savedUpdatedAt = String(saved?.updatedAt ?? Date.now());
-      input.acknowledgeSave(sourceContent, { content: saved?.content ?? nextContent, updatedAt: savedUpdatedAt });
-      await input.onAccepted({ nextContent: saved?.content ?? nextContent, savedUpdatedAt, fullyAccepted });
+      const savedUpdatedAt = String(saved.updatedAt);
+      input.acknowledgeSave(sourceContent, { content: nextContent, updatedAt: savedUpdatedAt });
+      await input.onAccepted({ nextContent, savedUpdatedAt, fullyAccepted });
       toast.success(i18n.t("changesSaved", { ns: "chapterEditor" }));
     },
     onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : i18n.t("applyCandidateFailed", { ns: "chapterEditor" })),

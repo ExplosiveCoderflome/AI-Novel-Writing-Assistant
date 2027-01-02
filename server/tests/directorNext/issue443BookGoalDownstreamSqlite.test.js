@@ -51,7 +51,7 @@ const { formatContextGroupLabel } = require("../../dist/prompting/context/contex
 const { runDirectorBookContractPhase } = require("../../dist/services/novel/director/phases/novelDirectorStoryMacroPhase");
 const { BookContractService } = require("../../dist/services/novel/BookContractService");
 const { finalInspectionPrompt } = require("../../dist/prompting/prompts/novel/finalReview/inspection.prompt");
-const { serializeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
+const { BOOK_GOAL_LIMITS, serializeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
 
 const LOCKED_SHOPKEEPER_GOAL = {
   schemaVersion: 1,
@@ -286,6 +286,87 @@ test("book_goal context block is required, non-summarizable, and coexists with w
   }
 });
 
+function macroResponse() {
+  return storyMacroDecompositionPrompt.outputSchema.parse({
+    expansion: {
+      expanded_premise: "前提",
+      protagonist_core: "主角核心",
+      conflict_engine: "冲突引擎",
+      conflict_layers: { external: "外压", internal: "内压", relational: "关系" },
+      mystery_box: "悬念",
+      emotional_line: "情绪",
+      setpiece_seeds: ["场面1", "场面2"],
+      tone_reference: "基调",
+    },
+    decomposition: {
+      selling_point: "卖点",
+      core_conflict: "核心冲突",
+      main_hook: "主钩子",
+      progression_loop: "推进回路",
+      growth_path: "成长路径",
+      major_payoffs: ["爆点1", "爆点2"],
+      ending_flavor: "烟火安稳的余味",
+    },
+    constraints: ["保持时间顺序", "保留角色动机"],
+    issues: [],
+  });
+}
+
+test("#443 persisted goals reach final planner messages across three genres, changes and an unset ending", async (t) => {
+  const requests = [];
+  runner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+    // The system instructions also mention locked goals even when no author goal exists.
+    requests.push(messages.filter((m) => m._getType() === "human").map((m) => m.content).join("\n"));
+    return { data: macroResponse(), tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+  });
+  t.after(() => runner.setPromptRunnerStructuredInvokerForTests(undefined));
+  const service = new StoryMacroPlanService();
+  const cases = [
+    { title: "渡天河", idea: "失散的引路人重新点燃界灯。", reach: "由山门递进至诸界", avoid: "不要停在山门内斗", end: "让两界凡人能够自由往来" },
+    { title: "最后一把钥匙", idea: "暴雪夜多出一名住客。", reach: "一切线索都在这间旅馆内", avoid: "不要换地图或引入外援", end: "前台用遗失的钥匙还原当晚" },
+    { title: "街角食铺", idea: "接手祖母留下的饭铺。", reach: "全程留在同一间店铺", avoid: "不要开连锁店，也不要登顶", end: "还清欠账并保住老街的饭桌" },
+  ];
+  for (const sample of cases) {
+    const { id } = await prisma.novel.create({
+      data: { title: sample.title, directorVersion: "v2", estimatedChapterCount: 120, bookGoalJson: null },
+    });
+    async function capture() {
+      const before = requests.length;
+      await service.decompose(id, sample.idea);
+      assert.equal(requests.length, before + 1);
+      return requests.at(-1);
+    }
+    const empty = await capture();
+    assert.ok(!empty.includes("作者终局原话") && !empty.includes(sample.end));
+    const statement = sample.reach.padEnd(BOOK_GOAL_LIMITS.authorStatement - sample.avoid.length, "。每一步都要有代价") + sample.avoid;
+    const goal = {
+      ...LOCKED_SHOPKEEPER_GOAL, authorStatement: statement, scaleLabel: sample.reach,
+      items: [
+        { key: "world_reach", source: "author_locked", value: sample.reach },
+        { key: "must_deliver", source: "author_locked", value: sample.end },
+        { key: "avoid", source: "author_locked", value: sample.avoid },
+        { key: "final_emotion", source: "ai_suggested", value: "留一点余韵" },
+        { key: "core_relationship_end", source: "open", value: "尚未认可的占位结局" },
+      ],
+    };
+    const persist = (value) => prisma.novel.update({ where: { id }, data: { bookGoalJson: serializeBookGoal(value) } });
+    await persist(goal);
+    const first = await capture();
+    assert.ok(first.includes("作者终局原话 [author_locked]：" + statement), sample.title);
+    assert.ok(first.includes("(must_deliver): " + sample.end));
+    assert.ok(first.includes("(avoid): " + sample.avoid));
+    assert.match(first, /【AI 建议参考[^】]*】[\s\S]*\(final_emotion\): 留一点余韵/);
+    assert.ok(!first.includes("尚未认可的占位结局"));
+    for (const other of cases.filter((x) => x !== sample)) assert.ok(!first.includes(other.end));
+    const next = "由见证者独立完成交接";
+    await persist({ ...goal, items: goal.items.map((item) => item.key === "must_deliver" ? { ...item, value: next } : item) });
+    const changed = await capture();
+    assert.ok(changed.includes("(must_deliver): " + next));
+    assert.ok(!changed.includes(sample.end));
+    assert.ok(changed.includes("(avoid): " + sample.avoid));
+  }
+});
+
 test("database-backed downstream consumers load BookGoal cleanly and omit it for legacy books without bookGoalJson", async (t) => {
   await prisma.novel.create({
     data: {
@@ -313,31 +394,7 @@ test("database-backed downstream consumers load BookGoal cleanly and omit it for
   const macroMock = t.mock.method(runner, "runStructuredPrompt", async ({ asset, contextBlocks }) => {
     if (asset.id === "novel.story_macro.decomposition") {
       capturedMacroBlocks.push(contextBlocks ?? []);
-      return {
-        output: {
-          expansion: {
-            expanded_premise: "前提",
-            protagonist_core: "主角核心",
-            conflict_engine: "冲突引擎",
-            conflict_layers: { external: "外压", internal: "内压", relational: "关系" },
-            mystery_box: "悬念",
-            emotional_line: "情绪",
-            setpiece_seeds: ["场面1", "场面2"],
-            tone_reference: "基调",
-          },
-          decomposition: {
-            selling_point: "卖点",
-            core_conflict: "核心冲突",
-            main_hook: "主钩子",
-            progression_loop: "推进回路",
-            growth_path: "成长路径",
-            major_payoffs: ["爆点1"],
-            ending_flavor: "烟火安稳的余味",
-          },
-          constraints: ["写清炼丹成本"],
-          issues: [],
-        },
-      };
+      return { output: macroResponse() };
     }
     return { output: { findings: [] } };
   });

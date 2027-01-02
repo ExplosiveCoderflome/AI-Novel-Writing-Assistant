@@ -7,13 +7,16 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.resolve(here, rel), "utf8");
 
-test("B-1: StoryBranchingSection stays read-only with merge controls hidden", () => {
+test("B-1: legacy route merging stays disabled and only saved trials offer a paragraph editor", () => {
   const src = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
   assert.match(src, /readerStudio\.branching\.readOnlyNotice/);
   assert.doesNotMatch(src, /mergeNovelStoryBranchScene/);
   assert.doesNotMatch(src, /previewNovelStoryBranchMerge/);
-  assert.doesNotMatch(src, /confirmMergeAction/);
-  assert.doesNotMatch(src, /previewMergeAction/);
+  assert.match(src, /!preview && session.savedDraft && session.novelId === novelId/);
+  const editor = read("../src/pages/directorNext/workspace/studio/BranchSceneEditor.tsx");
+  assert.doesNotMatch(editor, /mergeNovelStoryBranchScene/);
+  assert.match(editor, /applyNovelBranchScene/);
+  assert.match(editor, /offset: chosen.offset, original: chosen.text, confirmed: true/);
 });
 
 test("B-3: useManualEditPreferenceProposal consumes dispatched batch IDs and guards concurrency", () => {

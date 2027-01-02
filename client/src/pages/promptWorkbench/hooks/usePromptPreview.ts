@@ -400,6 +400,23 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.branching.model_recommendation") {
+    return {
+      pairs: [{
+        task: "dialogue", pair: "P1", outputLimit: 1024, distinct: 5, ties: 1, neither: 0, mixed: 0,
+        left: { alias: "M1", wins: 3, retained: 2, undone: 0 },
+        right: { alias: "M2", wins: 1, retained: 0, undone: 1 },
+      }],
+    };
+  }
+
+  if (prompt.id === "novel.branching.audition_scene") {
+    return {
+      excerpt: previewChapter?.content?.slice(-2500) || "掌柜把酒壶提来，熟门熟路地摆了两只杯子。",
+      question: "写兄弟决裂的一刻。两人都没有提起争执。",
+    };
+  }
+
   if (prompt.id === "novel.branching.explore_routes") {
     return {
       bookTitle: previewNovel?.title || "旧城暗号",

@@ -18,7 +18,10 @@ async function checkInterrupted(store: Store) {
   const { data } = store;
   if (data.view.state !== "running" || active.has(data.view.id)) return;
   const started = data.startedAt ?? 0;
-  if (started > Date.now() - process.uptime() * 1000 && Date.now() - started < maxDuration) return;
+  // A peer can own a trial started before this worker booted. Allow time to save the final receipt.
+  const age = Date.now() - started;
+  const mayBeRunning = process.env.AI_NOVEL_MULTI_INSTANCE === "true" || age < process.uptime() * 1000;
+  if (mayBeRunning && age < maxDuration + 30_000) return;
   data.view.state = "interrupted";
   data.view.unsuccessful = data.progress;
   await store.save();

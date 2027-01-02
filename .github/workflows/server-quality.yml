@@ -22,5 +22,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Verify locale registries and native messages
+        run: |
+          pnpm --filter @ai-novel/client check:i18n
+          pnpm --filter @ai-novel/shared build
+          pnpm --filter @ai-novel/desktop build
+          node --test desktop/tests/i18n.test.cjs
       - name: Build, check contracts and verify the running API
         run: pnpm verify:delivery

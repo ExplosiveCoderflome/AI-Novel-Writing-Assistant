@@ -37,7 +37,8 @@ test("insights separate tasks, books and invoice currencies and never infer edit
     trial("author-correction", "b", { voteChanged: true }),
     trial("with-clues", "a", { reworked: true }),
     trial("other-book", "b", {}, {}, "other"),
-    trial("missing", "b", { source: { task: "emotion" } }, {
+    // Adjacent ids keep the two same-proposal references in the same page, with different receipt owners.
+    trial("primary-missing", "b", { source: { task: "emotion" } }, {
       applied: { candidate: "b", snapshotId: "foreign", proposalId: "my-proposal" },
     }),
     trial("mismatch", "a", {

@@ -91,6 +91,12 @@ test("book insights load on demand, link to writer settings and never change ass
     assert.ok(document.body.textContent.includes(en.audition.task.dialogue));
     assert.ok(document.body.textContent.includes(en.audition.excludedRework));
     assert.doesNotMatch(document.body.textContent, /readerStudio\.audition\./);
+
+    const withdrawn = { ...view, outcome: { ...view.outcome, vote: "withdrawn" } };
+    await act(async () => root.render(h(c.AuditionRecord, { ...props, view: withdrawn })));
+    assert.ok(document.body.textContent.includes(en.audition.withdrawn));
+    await act(async () => c.setLocale("zh-CN"));
+    assert.ok(document.body.textContent.includes(labels.withdrawn));
   } finally {
     c.apiClient.defaults.adapter = original;
     await act(async () => root.unmount());

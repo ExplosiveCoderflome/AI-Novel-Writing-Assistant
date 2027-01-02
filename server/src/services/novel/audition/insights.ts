@@ -76,8 +76,8 @@ function countTrial(
     row.adopted++;
     row.undone++;
   }
+  const state = data.applied && states.get(data.applied.snapshotId)?.get(data.applied.proposalId);
   if (data.applied) {
-    const state = states.get(data.applied.proposalId);
     if (state === "adopted" || state === "undone") {
       const row = modelFor(slots[data.applied.candidate]);
       row.adopted++;
@@ -92,7 +92,7 @@ function countTrial(
     report.skipped++;
     return;
   }
-  comparisons.add(data, first.actual, second.actual, data.applied && states.get(data.applied.proposalId));
+  comparisons.add(data, first.actual, second.actual, state);
   report.valid++;
   report.firstChapter = Math.min(report.firstChapter ?? view.chapterOrder, view.chapterOrder);
   report.lastChapter = Math.max(report.lastChapter ?? view.chapterOrder, view.chapterOrder);

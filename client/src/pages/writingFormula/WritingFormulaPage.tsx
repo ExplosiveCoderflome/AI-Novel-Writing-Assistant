@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,7 +101,7 @@ export default function WritingFormulaPage() {
   const [rewritePreview, setRewritePreview] = useState("");
   const [showAllLanguages, setShowAllLanguages] = useState(false);
 
-  const currentLocale = getLocale();
+  const assetLanguage = normalizeWritingLanguage(getLocale());
 
   const activeMode = normalizeWritingFormulaMode(searchParams.get("mode"));
   const incomingProfileId = searchParams.get("profileId") ?? "";
@@ -144,25 +145,25 @@ export default function WritingFormulaPage() {
       ? allProfiles
       : allProfiles.filter((profile) =>
         profile.id === selectedProfileId
-        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), currentLocale),
+        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), assetLanguage),
       )),
-    [allProfiles, currentLocale, selectedProfileId, showAllLanguages],
+    [allProfiles, assetLanguage, selectedProfileId, showAllLanguages],
   );
   const templates = useMemo(
     () => (showAllLanguages
       ? allTemplates
       : allTemplates.filter((template) =>
-        matchesAssetLanguage(resolveBuiltInAssetLanguage("styleTemplate", template.key), currentLocale),
+        matchesAssetLanguage(resolveBuiltInAssetLanguage("styleTemplate", template.key), assetLanguage),
       )),
-    [allTemplates, currentLocale, showAllLanguages],
+    [allTemplates, assetLanguage, showAllLanguages],
   );
   const antiAiRules = useMemo(
     () => (showAllLanguages
       ? allAntiAiRules
       : allAntiAiRules.filter((rule) =>
-        matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), currentLocale),
+        matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), assetLanguage),
       )),
-    [allAntiAiRules, currentLocale, showAllLanguages],
+    [allAntiAiRules, assetLanguage, showAllLanguages],
   );
   const bindings = bindingsQuery.data?.data ?? [];
   const allBindings = allBindingsQuery.data?.data ?? [];

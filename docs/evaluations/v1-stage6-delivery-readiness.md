@@ -3,6 +3,48 @@
 - **整合分支**：`v1-dev`（统一整合 PR `#660` → `beta`，包含 Stage 1–6 全量后端与前端工作台闭环）
 - **评估性质**：离线确定性代码契约、15 样本全量离线评测、180 章 54 万字多格式导出实测、前后端全量构建与 HTTP 闭环、旧版升级兼容与中断恢复隔离演练；**真实外部模型 API 实测与多人匿名盲读尚未执行**（需单独授权真实 API 预算后运行）。
 
+## 2027-01-02 · #691 与项目评审补验
+
+**结论为离线回归通过，R1 仍待创作实测和交付验收。** 基线 `fa6d274d9`，功能提交截至 `54bb31e0a`，候选 `1b4a9f9f1`。后两次提交仅增加西语校对稿与 #443 测试，产品代码相同。以下记录补充先前的 #660 自查，后文保留当时的评估范围。
+
+| 范围 | 已验证的结果 | 未覆盖或保留的边界 |
+| --- | --- | --- |
+| #471、#417 专项审查与工作台 | 可按原句或选段预览修文，重复原句由作者选择。覆盖过期建议、原稿快照、保存失败、章节草稿、恢复进度、移动端按章读取和版本恢复 | 同设备记录。双端断线重连与手机实机交互待验。写前用量预估和整书覆盖恢复仍按原单单列 |
+| #691 二稿与试演 | [20 章两轮](../../server/tests/revisionSafety691Sqlite.test.js)覆盖并发排除、章序与锁校验、独立进程重开、按条及整批撤回、复读。[试演 HTTP 回归](../../server/tests/branchScene691HttpSqlite.test.js)选中重复段落的第二处，保留其余文字、缩进与换行，过期请求拒写，撤回恢复原稿及来源 | 限分叉之后的已选段落，旧整章合入接口仍拒写。测试使用固定模型返回和临时 SQLite，未实测 PostgreSQL 并发锁 |
+| #691 历史与评测 | 复核角色获知时间、改名、历史稿本隔离、缺章及过期阅读记忆、偏好作用域和撤销、调用链与恢复。E01–E15 五组策略离线执行，180 章四种格式逐章核对，ZIP 解包验证。历史 SQLite 迁移样例与桌面临时目录备份还原分别通过 | 实验策略维持原有开关。未测商用模型、百章连续生成、匿名盲读、真实桌面旧库副本与安装包 |
+| #443 全书目标 | [三类样稿](../../server/tests/directorNext/issue443BookGoalDownstreamSqlite.test.js)从空目标、写入到中途修改，检查玄幻、单旅馆悬疑和同店经营的最终规划消息。保留 1500 字原话末尾的否定，排除未定项、旧目标和其他作品内容。另测 V1 和旧书兼容 | 仅核对模型输入。目标与篇幅失配时的模型判断、固定舞台能否贯彻到成稿待实测 |
+| #472 界面语言 | 第三语言在隔离副本完成生成、启动、类型与构建验证。负例覆盖冲突标签、缺文件、缺键、插值及登记过期。核对[西语首批校对稿](../reports/issue-472-es-pilot.md)的 63 个键、插值和复数类别 | 合成包只用于验证。产品仍提供中英界面，西语尚缺完整译文、母语审校及实机验收 |
+| #620 厂商和调用记录 | [本机模拟服务](../../server/tests/providerResolution620Sqlite.test.js)核对请求鉴权、协议与成功记录。查看设置不发模型请求，不填充缓存。验证已保存配置与缓存差异、备用调用失败的 HTTP 429、旧记录和复制摘要脱敏 | 比较配置字段，不比较密钥值。未联系外部厂商，历史调用不回填新诊断 |
+
+**复核环境**  Windows、Node 24.22.3、pnpm 10.6.0。共享包、服务端、客户端生产构建，桌面端构建和类型检查，客户端 `check:i18n` 通过。服务端 84 个相关测试文件 613 项、升级及数据库脚本 23 项、客户端 `test:quality` 496 项、桌面备份与语言 17 项通过。补齐备用成功路径和三类全书目标后，再跑以下 17 个服务端文件，76 项通过。各批次有重叠，未合计。Windows 偶发临时 SQLite 文件清理 `EPERM` 警告。未执行全量 `verify:delivery`、真实数据库部署、浏览器或人工交互验收。
+
+从已构建的 `server/` 目录用 PowerShell 复跑最后一批。测试使用隔离的 SQLite 预加载器。
+
+```powershell
+$files = @(
+  'tests/revisionSafety691Sqlite.test.js'
+  'tests/branchScene691HttpSqlite.test.js'
+  'tests/focusedReviewFailure.test.js'
+  'tests/focusedReviewPrompt.test.js'
+  'tests/directorNext/issue443BookGoalDownstreamSqlite.test.js'
+  'tests/directorNext/issue443BookGoalSqlite.test.js'
+  'tests/directorNext/issue443BookOverviewSqlite.test.js'
+  'tests/directorNext/issue443BookPeakMapSqlite.test.js'
+  'tests/directorNext/issue443P1BookEditGoalOperationSqlite.test.js'
+  'tests/directorNext/issue443P1PlanningCheckAndRedLinesSqlite.test.js'
+  'tests/providerResolution620Sqlite.test.js'
+  'tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js'
+  'tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js'
+  'tests/i18nErrorContract.test.js'
+  'tests/i18nHttpSqlite.test.js'
+  'tests/worldConsistency.test.js'
+  'tests/mobileChapterOnDemandSqlite.test.js'
+)
+node --require ./scripts/testing/sqlite-preload.cjs --test --test-concurrency=3 @files
+```
+
+**并行开发备注**  与 PR #784 的 `1fff4049f` 模拟合并时，需合并两边的当日更新记录和 `client/package.json` 的 `test:quality`。保留 `promoteFeedback.test.mjs`、`branchScene691.test.js`、`i18n-third-locale.test.js` 和 `providerResolution620.test.js`。此项仅为静态合并检查。
+
 ## 1. D6 · 15 样本全量原创评测集与五组生产方式（A–E）真实分流（Batch 5）
 
 - **全量 15 个原创样本（E01–E15）** 已落地于 `server/tests/evaluations/fixtures/`：

@@ -14,7 +14,8 @@ import {
   type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
-import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
+import { diagnosticHost, readResolution } from "../platform/llm/usage";
+import type { LlmOutputBudgetTrace, LlmResolutionDiagnostics, ProviderResolutionSummary } from "@ai-novel/shared/types/llmUsage";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { ChatOpenAI } from "@langchain/openai";
 import { modelFetch } from "../services/settings/modelProxy";
@@ -104,6 +105,7 @@ export interface ProviderSecret {
 }
 
 export interface ResolvedLLMClientOptions {
+  resolutionDiagnostics?: LlmResolutionDiagnostics;
   provider: LLMProvider;
   providerName: string;
   model: string;
@@ -137,6 +139,12 @@ export interface ResolvedLLMClientOptions {
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
+const cacheTimes = new WeakMap<ProviderSecret, string>();
+function rememberProvider(provider: LLMProvider, value: ProviderSecret): void {
+  cacheTimes.set(value, new Date().toISOString());
+  providerSecrets.set(provider, value);
+}
+
 const pinnedProviderSecrets = new Set<LLMProvider>();
 registerProviderProtocolChangeListener((provider) => {
   if (!pinnedProviderSecrets.has(provider)) {
@@ -238,7 +246,7 @@ export async function loadProviderApiKeys(): Promise<void> {
     ]);
     providerSecrets.clear();
     for (const item of keys) {
-      providerSecrets.set(item.provider as LLMProvider, toProviderSecret({
+      rememberProvider(item.provider as LLMProvider, toProviderSecret({
         ...item,
         requestProtocol: protocols.get(item.provider) ?? resolveDefaultProviderProtocol(item.provider as LLMProvider, item.baseURL),
         reasoningEffort: resolvePersistedProviderReasoningEffort({
@@ -264,7 +272,7 @@ export function setProviderSecretCache(provider: LLMProvider, secret: ProviderSe
     pinnedProviderSecrets.delete(provider);
     return;
   }
-  providerSecrets.set(provider, normalizeProviderSecret(secret));
+  rememberProvider(provider, normalizeProviderSecret(secret));
   pinnedProviderSecrets.add(provider);
 }
 
@@ -292,17 +300,14 @@ export async function refreshRuntimeProviderSettings(): Promise<void> {
   await loadProviderApiKeys();
 }
 
-export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
+async function readSavedProvider(provider: LLMProvider): Promise<ProviderSecret | undefined> {
   const secret = await secretStore.getProvider(provider);
-  if (!secret || !secret.isActive) {
-    providerSecrets.delete(provider);
-    return;
-  }
+  if (!secret?.isActive) return undefined;
   const [requestProtocol, explicitReasoningEffort] = await Promise.all([
     getProviderRequestProtocol(provider, secret.baseURL),
     getProviderExplicitReasoningEffort(provider),
   ]);
-  providerSecrets.set(provider, toProviderSecret({
+  return toProviderSecret({
     ...secret,
     requestProtocol,
     reasoningEffort: resolvePersistedProviderReasoningEffort({
@@ -312,43 +317,25 @@ export async function reloadProviderSecretCache(provider: LLMProvider): Promise<
       legacyReasoningEffort: secret.reasoningEffort,
       explicitReasoningEffort,
     }),
-  }));
+  });
+}
+
+export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
+  const value = await readSavedProvider(provider);
+  if (value) rememberProvider(provider, value);
+  else providerSecrets.delete(provider);
 }
 
 async function resolveProviderSecret(provider: LLMProvider, options?: { fresh?: boolean }): Promise<ProviderSecret | undefined> {
   const cached = providerSecrets.get(provider);
-  if (cached && (!options?.fresh || pinnedProviderSecrets.has(provider))) {
-    return cached;
-  }
+  if (cached && (!options?.fresh || pinnedProviderSecrets.has(provider))) return cached;
   try {
-    const secret = await secretStore.getProvider(provider);
-    if (!secret || !secret.isActive) {
-      if (!pinnedProviderSecrets.has(provider)) {
-        providerSecrets.delete(provider);
-      }
-      return undefined;
-    }
-    const [requestProtocol, explicitReasoningEffort] = await Promise.all([
-      getProviderRequestProtocol(provider, secret.baseURL),
-      getProviderExplicitReasoningEffort(provider),
-    ]);
-    const value = toProviderSecret({
-      ...secret,
-      requestProtocol,
-      reasoningEffort: resolvePersistedProviderReasoningEffort({
-        provider,
-        baseURL: secret.baseURL,
-        model: secret.model,
-        legacyReasoningEffort: secret.reasoningEffort,
-        explicitReasoningEffort,
-      }),
-    });
-    providerSecrets.set(provider, value);
+    const value = await readSavedProvider(provider);
+    if (value) rememberProvider(provider, value);
+    else if (!pinnedProviderSecrets.has(provider)) providerSecrets.delete(provider);
     return value;
   } catch (error) {
-    if (isPrismaMissingTableError(error)) {
-      return undefined;
-    }
+    if (isPrismaMissingTableError(error)) return undefined;
     throw error;
   }
 }
@@ -368,6 +355,31 @@ function resolveDemoCapabilityProvider(baseURL: string, fallback: LLMProvider): 
 export async function resolveLLMClientOptions(
   provider?: LLMProvider,
   rawOptions: LLMOptions = {},
+): Promise<ResolvedLLMClientOptions> {
+  return resolveClient(provider, rawOptions);
+}
+
+/** Inspect the current process without populating or invalidating its provider cache. */
+export async function inspectProviderResolution(provider: LLMProvider): Promise<ProviderResolutionSummary> {
+  if (isDemoSandbox()) throw createDemoAiDisabledError();
+  const saved = await readSavedProvider(provider);
+  const active = providerSecrets.get(provider) ?? saved;
+  const resolved = await resolveClient(provider, {}, { active });
+  const fields = ["authMode", "requestProtocol", "model", "baseURL", "reasoningEnabled", "reasoningEffort"] as const;
+  const savedMatches = !saved && !active ? null : Boolean(saved && active
+    && fields.every((field) => saved[field] === active[field]));
+  if (!resolved.resolutionDiagnostics) {
+    throw new AppError("无法读取厂商生效设置。", 409, undefined, {
+      uiMessage: { key: "serviceErrors:providerResolutionUnavailable" },
+    });
+  }
+  return { provider, model: resolved.model, savedMatches, resolutionDiagnostics: resolved.resolutionDiagnostics };
+}
+
+async function resolveClient(
+  provider: LLMProvider | undefined,
+  rawOptions: LLMOptions,
+  inspect?: { active: ProviderSecret | undefined },
 ): Promise<ResolvedLLMClientOptions> {
   if (isDemoSandbox()) {
     throw createDemoAiDisabledError();
@@ -437,7 +449,8 @@ export async function resolveLLMClientOptions(
     }
   }
 
-  const dbSecret = await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
+  const cached = providerSecrets.get(resolvedProvider);
+  const dbSecret = inspect ? inspect.active : await resolveProviderSecret(resolvedProvider, { fresh: options.fresh });
   const providerName = isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
@@ -571,7 +584,23 @@ export async function resolveLLMClientOptions(
     delete modelKwargs.max_output_tokens;
   }
 
+  const source = options.apiKey || options.baseURL || options.authMode
+    ? "override" : !dbSecret ? "defaults" : cached === dbSecret ? "cache" : "saved";
+  const resolutionDiagnostics = readResolution({
+    host: diagnosticHost(baseURL),
+    authMode,
+    protocol: requestProtocol,
+    reasoningEnabled: effectiveReasoningEnabled,
+    reasoningEffort: reasoningBehavior.reasoningEffort ?? null,
+    source,
+    cachedAt: dbSecret ? cacheTimes.get(dbSecret) ?? null : null,
+    route: resolvedModelRoute ? "task" : options.model ? "explicit" : "provider",
+    routeDegraded: options.routeDegraded ?? resolvedRouteDegraded,
+    fallbackUsed: options.fallbackUsed === true,
+  });
+
   return {
+    resolutionDiagnostics,
     provider: resolvedProvider,
     providerName,
     model,
@@ -664,6 +693,7 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       },
     });
   const meta = {
+    resolutionDiagnostics: resolved.resolutionDiagnostics,
     provider: resolved.provider,
     model: resolved.model,
     temperature: resolved.temperature,

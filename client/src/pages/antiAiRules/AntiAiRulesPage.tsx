@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,7 +50,7 @@ export default function AntiAiRulesPage() {
   const [rewritePreview, setRewritePreview] = useState("");
   const [showAllLanguages, setShowAllLanguages] = useState(false);
 
-  const currentLocale = getLocale();
+  const assetLanguage = normalizeWritingLanguage(getLocale());
   const rulesQuery = useQuery({
     queryKey: queryKeys.styleEngine.antiAiRules,
     queryFn: getAntiAiRules,
@@ -58,13 +59,13 @@ export default function AntiAiRulesPage() {
     queryKey: queryKeys.styleEngine.profiles,
     queryFn: getStyleProfiles,
   });
-  const effectiveKey = `${buildEffectiveParamsKey(previewStyleProfileId)}:${currentLocale}`;
+  const effectiveKey = `${buildEffectiveParamsKey(previewStyleProfileId)}:${assetLanguage}`;
   const effectiveQuery = useQuery({
     queryKey: queryKeys.styleEngine.effectiveAntiAiRules(effectiveKey),
     queryFn: () => getEffectiveAntiAiRules(
       previewStyleProfileId
-        ? { styleProfileId: previewStyleProfileId, writingLanguage: currentLocale }
-        : { writingLanguage: currentLocale },
+        ? { styleProfileId: previewStyleProfileId, writingLanguage: assetLanguage }
+        : { writingLanguage: assetLanguage },
     ),
   });
 
@@ -73,17 +74,17 @@ export default function AntiAiRulesPage() {
   const rules = useMemo(
     () => (showAllLanguages
       ? allRules
-      : allRules.filter((rule) => matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), currentLocale))),
-    [allRules, currentLocale, showAllLanguages],
+      : allRules.filter((rule) => matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), assetLanguage))),
+    [allRules, assetLanguage, showAllLanguages],
   );
   const profiles = useMemo(
     () => (showAllLanguages
       ? allProfiles
       : allProfiles.filter((profile) =>
         profile.id === previewStyleProfileId
-        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), currentLocale),
+        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), assetLanguage),
       )),
-    [allProfiles, currentLocale, previewStyleProfileId, showAllLanguages],
+    [allProfiles, assetLanguage, previewStyleProfileId, showAllLanguages],
   );
   const effective = effectiveQuery.data?.data;
 

@@ -1,4 +1,39 @@
 export default {
+  "resolution": {
+    "title": "Effective provider settings",
+    "scope": "These are the defaults for the current service process. Check call history for the model used by a specific task.",
+    "loading": "Reading settings…",
+    "unavailable": "Could not read the active settings. Check that the provider and default model are saved.",
+    "same": "Connection and model settings match the saved values.",
+    "different": "This process differs from the saved settings. Check your changes, save again or restart the service, then refresh.",
+    "noSaved": "No active saved provider settings were found.",
+    "refresh": "Refresh summary",
+    "copy": "Copy redacted summary",
+    "copied": "Redacted summary copied.",
+    "copyFailed": "Could not copy. Allow clipboard access and try again.",
+    "connection": "{{host}} · Protocol {{protocol}} · Auth {{auth}} · Reasoning {{effort}}",
+    "defaultEffort": "default",
+    "off": "off",
+    "fallback": "Fallback model used",
+    "degraded": "Degraded route",
+    "source": {
+      "cache": "Process cache",
+      "saved": "Saved settings",
+      "defaults": "Environment or built-in defaults",
+      "override": "Request-specific connection"
+    },
+    "route": {
+      "task": "Task route",
+      "explicit": "Selected model",
+      "provider": "Provider default model"
+    },
+    "failure": {
+      "cancelled": "Request cancelled",
+      "partial": "Partial response",
+      "request": "Request failed",
+      "structure": "Response failed format validation"
+    }
+  },
   "balanceDataMissing": "{{provider}} did not return usable balance data.",
   "balanceHttpError": "Request failed (HTTP {{status}}).",
   "saved": "Provider settings saved.",

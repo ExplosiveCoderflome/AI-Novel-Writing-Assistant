@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import {
+  parsePersistedUndoSnapshot,
+  reconstructChapterContent,
+  type PersistedSecondDraftUndoEntry,
+  type StoredSecondDraftSnapshotPayload,
+} from "./secondDraftUndoReplay";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -29,10 +35,10 @@ import {
 import { loadPersistedReaderMemories, verifyExactQuoteInProse } from "../reader";
 import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
-  markSecondDraftChapterProposalsModifiedUnverified,
+  markSecondDraftChapterProposalsModifiedUnverifiedInTx,
   persistSecondDraftPendingSession,
   readSecondDraftPendingSession,
-  recordSecondDraftApplyOnSession,
+  recordSecondDraftApplyInTx,
 } from "./SecondDraftSessionService";
 import {
   reconcileSecondDraftUndoInvalidation,
@@ -54,24 +60,6 @@ export function setSecondDraftImpactAnalyzerForTests(fn: ImpactAnalyzerFn | unde
 /** Shared by apply path and AI/manual rewrite preview so tests can inject one analyzer. */
 export function resolveSecondDraftImpactAnalyzer(): ImpactAnalyzerFn {
   return impactAnalyzerForTests ?? analyzeThreeLayerChapterImpact;
-}
-
-interface PersistedSecondDraftUndoEntry extends SecondDraftUndoEntry {
-  beforeAuthorProvenance?: string | null;
-  beforeHumanEditedAt?: string | null;
-  isWholeChapterRewrite?: boolean;
-  targetQuote?: string;
-  replacementText?: string;
-}
-
-interface StoredSecondDraftSnapshotPayload {
-  secondDraftUndoEntries?: PersistedSecondDraftUndoEntry[];
-  secondDraftUndoneProposalIds?: string[];
-  secondDraftUndoReceiptMeta?: {
-    receiptId: string;
-    appliedAt: string;
-  };
-  [key: string]: unknown;
 }
 
 class SecondDraftConcurrentConflictError extends Error {
@@ -98,56 +86,6 @@ class SecondDraftUndoConcurrentConflictError extends Error {
     );
     this.name = "SecondDraftUndoConcurrentConflictError";
   }
-}
-
-function parsePersistedUndoSnapshot(snapshotData: string): {
-  payload: StoredSecondDraftSnapshotPayload;
-  entries: PersistedSecondDraftUndoEntry[];
-  undoneProposalIds: string[];
-} | null {
-  try {
-    const parsed = JSON.parse(snapshotData) as StoredSecondDraftSnapshotPayload;
-    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.secondDraftUndoEntries)) {
-      return null;
-    }
-    const undoneProposalIds = Array.isArray(parsed.secondDraftUndoneProposalIds)
-      ? parsed.secondDraftUndoneProposalIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-      : [];
-    return {
-      payload: parsed,
-      entries: parsed.secondDraftUndoEntries,
-      undoneProposalIds,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function reconstructChapterContent(
-  baselineContent: string,
-  chapterEntries: readonly PersistedSecondDraftUndoEntry[],
-  undoneIds: ReadonlySet<string>,
-): { ok: true; content: string } | { ok: false } {
-  let text = baselineContent;
-  for (const entry of chapterEntries) {
-    if (undoneIds.has(entry.proposalId)) {
-      continue;
-    }
-    if (entry.isWholeChapterRewrite) {
-      text = entry.replacementText ?? "";
-      continue;
-    }
-    const targetQuote = entry.targetQuote ?? "";
-    if (!targetQuote) {
-      return { ok: false };
-    }
-    const idx = text.indexOf(targetQuote);
-    if (idx < 0 || text.indexOf(targetQuote, idx + 1) >= 0) {
-      return { ok: false };
-    }
-    text = `${text.slice(0, idx)}${entry.replacementText ?? ""}${text.slice(idx + targetQuote.length)}`;
-  }
-  return { ok: true, content: text };
 }
 
 /**
@@ -500,6 +438,10 @@ export async function applySecondDraftProposals(input: {
   expectedSessionId?: string;
   expectedPlanId?: string;
   expectedUpdatedAt?: string;
+}, passage?: {
+  offset: number;
+  targetUpdatedAt: string;
+  consumeInTx: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<SecondDraftBatchApplyResult> {
   const excluded = new Set(input.excludeProposalIds ?? []);
   const skippedIds: string[] = Array.from(excluded);
@@ -523,7 +465,6 @@ export async function applySecondDraftProposals(input: {
     failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string; uiMessage?: UiMessage }>;
     undoEntries: SecondDraftUndoEntry[];
     changedChapterOrders: Map<number, { chapterId: string; prev: string; next: string }>;
-    wholeChapterRewriteChapterIds: Set<string>;
     receiptId: string;
     appliedAtIso: string;
   };
@@ -567,7 +508,7 @@ export async function applySecondDraftProposals(input: {
         const readyToApply: Array<{ proposal: SecondDraftProposalItem; before: string; after: string }> = [];
         for (const proposal of selected) {
           const ch = chapterMap.get(proposal.chapterId);
-          if (!ch) {
+          if (!ch || ch.order !== proposal.chapterOrder) {
             failedItems.push({
               proposalId: proposal.proposalId,
               chapterOrder: proposal.chapterOrder,
@@ -597,7 +538,8 @@ export async function applySecondDraftProposals(input: {
             && proposal.targetQuote.length > 0
             && (ch.content ?? "") !== proposal.targetQuote,
           );
-          if (initialHash !== proposal.sourceContentHash || exactHashMismatch || wholeChapterExactMismatch) {
+          if (initialHash !== proposal.sourceContentHash || exactHashMismatch || wholeChapterExactMismatch
+            || (passage && ch.updatedAt.toISOString() !== passage.targetUpdatedAt)) {
             const expectedDisplay = exactHashMismatch
               ? proposal.sourceExactContentHash!
               : proposal.sourceContentHash;
@@ -621,8 +563,8 @@ export async function applySecondDraftProposals(input: {
           if (proposal.isWholeChapterRewrite) {
             nextText = proposal.replacementText;
           } else {
-            const idx = currentText.indexOf(proposal.targetQuote);
-            if (idx < 0) {
+            const idx = passage?.offset ?? currentText.indexOf(proposal.targetQuote);
+            if (idx < 0 || !currentText.startsWith(proposal.targetQuote, idx)) {
               failedItems.push({
                 proposalId: proposal.proposalId,
                 chapterOrder: proposal.chapterOrder,
@@ -631,7 +573,7 @@ export async function applySecondDraftProposals(input: {
               });
               continue;
             }
-            if (currentText.indexOf(proposal.targetQuote, idx + 1) >= 0) {
+            if (!passage && currentText.indexOf(proposal.targetQuote, idx + 1) >= 0) {
               failedItems.push({
                 proposalId: proposal.proposalId,
                 chapterOrder: proposal.chapterOrder,
@@ -653,7 +595,6 @@ export async function applySecondDraftProposals(input: {
             failedItems,
             undoEntries,
             changedChapterOrders,
-            wholeChapterRewriteChapterIds: new Set<string>(),
             receiptId,
             appliedAtIso,
           };
@@ -686,6 +627,7 @@ export async function applySecondDraftProposals(input: {
               : appliedAtIso,
             isWholeChapterRewrite: item.proposal.isWholeChapterRewrite,
             targetQuote: item.proposal.targetQuote,
+            targetOffset: passage?.offset,
             replacementText: item.proposal.replacementText,
           });
           changedChapterOrders.set(orig.order, {
@@ -694,6 +636,18 @@ export async function applySecondDraftProposals(input: {
             next: item.after,
           });
         }
+
+        if (passage) await passage.consumeInTx(tx);
+        await recordSecondDraftApplyInTx(tx, {
+          novelId: input.novelId,
+          plan: null,
+          selected,
+          appliedIds,
+          skippedIds,
+          expectedSessionId: input.expectedSessionId,
+          expectedPlanId: input.expectedPlanId,
+          expectedUpdatedAt: input.expectedUpdatedAt,
+        });
 
         const snapshotChapters = Array.from(new Set(readyToApply.map((item) => item.proposal.chapterId)))
           .map((id) => chapterMap.get(id)!)
@@ -726,6 +680,8 @@ export async function applySecondDraftProposals(input: {
             where: {
               id: chapterId,
               novelId: input.novelId,
+              order: orig.order,
+              content: orig.content,
               updatedAt: orig.updatedAt,
               authorProvenance: { not: "human_locked" },
             },
@@ -761,13 +717,22 @@ export async function applySecondDraftProposals(input: {
             .map((item) => item.proposal.chapterId),
         );
 
+        for (const meta of changedChapterOrders.values()) {
+          await markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, {
+            novelId: input.novelId,
+            chapterId: meta.chapterId,
+            newContent: meta.next,
+            excludeProposalIds: appliedIds,
+            externalOnly: !passage && !wholeChapterRewriteChapterIds.has(meta.chapterId),
+          });
+        }
+
         return {
           snapshotId: createdSnapshot.id,
           appliedIds,
           failedItems,
           undoEntries,
           changedChapterOrders,
-          wholeChapterRewriteChapterIds,
           receiptId,
           appliedAtIso,
         };
@@ -847,32 +812,6 @@ export async function applySecondDraftProposals(input: {
       message: "修改已保存且撤回凭据已生成，但后续章节影响分析暂时不可用，请稍后手动复核后续影响。",
       uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
     });
-  }
-
-  try {
-    await recordSecondDraftApplyOnSession({
-      novelId: input.novelId,
-      plan: null,
-      appliedIds: txResult.appliedIds,
-      skippedIds,
-      expectedSessionId: input.expectedSessionId,
-      expectedPlanId: input.expectedPlanId,
-      expectedUpdatedAt: input.expectedUpdatedAt,
-    });
-    for (const meta of txResult.changedChapterOrders.values()) {
-      const isWholeChapter = txResult.wholeChapterRewriteChapterIds.has(meta.chapterId);
-      await markSecondDraftChapterProposalsModifiedUnverified({
-        novelId: input.novelId,
-        chapterId: meta.chapterId,
-        newContent: meta.next,
-        excludeProposalIds: txResult.appliedIds,
-        externalOnly: !isWholeChapter,
-      });
-    }
-  } catch (error) {
-    console.warn(
-      `[secondDraft.session] failed to update pending session after apply novelId=${input.novelId} error=${error instanceof Error ? error.message : String(error)}`,
-    );
   }
 
   return {
@@ -1008,7 +947,8 @@ export async function undoSecondDraftReceipt(input: {
             where: { id: chapterId, novelId: expectedNovelId },
             select: { id: true, order: true, content: true, authorProvenance: true, updatedAt: true },
           });
-          if (!ch) {
+          const allChapterEntries = persistedEntries.filter((e) => e.chapterId === chapterId);
+          if (!ch || allChapterEntries.some((item) => item.chapterOrder !== ch.order)) {
             for (const entry of chapterTargets) {
               blockedItems.push({
                 proposalId: entry.proposalId,
@@ -1029,7 +969,6 @@ export async function undoSecondDraftReceipt(input: {
             continue;
           }
 
-          const allChapterEntries = persistedEntries.filter((e) => e.chapterId === chapterId);
           const supportsReplay = allChapterEntries.length > 0 && allChapterEntries.every(
             (e) =>
               typeof e.targetQuote === "string"
@@ -1083,6 +1022,8 @@ export async function undoSecondDraftReceipt(input: {
               where: {
                 id: ch.id,
                 novelId: expectedNovelId,
+                order: ch.order,
+                content: ch.content,
                 updatedAt: ch.updatedAt,
                 authorProvenance: { not: "human_locked" },
               },
@@ -1143,6 +1084,8 @@ export async function undoSecondDraftReceipt(input: {
                 where: {
                   id: latestCh.id,
                   novelId: expectedNovelId,
+                  order: latestCh.order,
+                  content: latestCh.content,
                   updatedAt: latestCh.updatedAt,
                   authorProvenance: { not: "human_locked" },
                 },

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AuditionAdoption, AuditionPassage, AuditionView } from "@ai-novel/shared/types/novel/modelAudition";
+import { resolveDatabaseRuntimeConfig } from "../../../config/database";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { computeExactProseHash, computeProseHash } from "../context";
@@ -71,6 +72,11 @@ export async function adoptScene(
     }],
     async recordApplication(tx, snapshotId) {
       // D7 verifies the target text and its lock. Check the fork, ordering and trial version atomically too.
+      // The source chapter is read-only here. Keep PostgreSQL writers out until the receipt commits.
+      if (resolveDatabaseRuntimeConfig().provider === "postgresql") {
+        await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${view.source.chapterId}
+          AND "novelId" = ${novelId} FOR UPDATE`;
+      }
       const fork = await tx.chapter.findFirst({
         where: { novelId, id: view.source.chapterId, order: view.chapterOrder }, select: { content: true },
       });

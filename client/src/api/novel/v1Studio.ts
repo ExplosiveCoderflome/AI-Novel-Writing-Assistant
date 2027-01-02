@@ -28,6 +28,9 @@ import type {
   StoryBranchMergePreview,
   StoryBranchMergeResult,
   StoryBranchSession,
+  BranchSceneRequest,
+  BranchSceneSelection,
+  BranchSceneTarget,
   ThreeLayerChapterChangeImpactReport,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
@@ -293,6 +296,7 @@ export async function exploreNovelStoryBranches(
     authorQuestion: string;
     projectionChapters?: number;
     includeTrialScene?: boolean;
+    saveDraft?: boolean;
     provider?: string;
     model?: string;
   },
@@ -300,6 +304,34 @@ export async function exploreNovelStoryBranches(
   const { data } = await apiClient.post<ApiResponse<StoryBranchSession>>(
     `/novels/${novelId}/v1/branching/explore`,
     payload,
+  );
+  return data;
+}
+
+export async function getNovelBranchDraft(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<StoryBranchSession | null>>(
+    `/novels/${novelId}/v1/branching/draft`,
+  );
+  return data;
+}
+
+export async function discardNovelBranchDraft(novelId: string, sessionId: string) {
+  const { data } = await apiClient.post<ApiResponse<{ discarded: boolean }>>(
+    `/novels/${novelId}/v1/branching/discard`, { sessionId },
+  );
+  return data;
+}
+
+export async function getNovelBranchSceneTarget(novelId: string, payload: BranchSceneRequest) {
+  const { data } = await apiClient.post<ApiResponse<BranchSceneTarget>>(
+    `/novels/${novelId}/v1/branching/scene-target`, payload,
+  );
+  return data;
+}
+
+export async function applyNovelBranchScene(novelId: string, payload: BranchSceneSelection) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(
+    `/novels/${novelId}/v1/branching/apply-scene`, payload,
   );
   return data;
 }

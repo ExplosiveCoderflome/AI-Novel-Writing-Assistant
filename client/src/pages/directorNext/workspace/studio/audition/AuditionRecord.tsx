@@ -38,7 +38,7 @@ export function AuditionRecord({ view, busy, submit }: Props) {
             <Select aria-label={t("readerStudio.audition.yourChoice")} value={vote} disabled={busy}
               options={[
                 ...auditionBallots.map((item) => ({ value: item, label: t(`readerStudio.audition.ballot.${item}`) })),
-                { value: "withdrawn", label: t("readerStudio.audition.withdraw") },
+                { value: "withdrawn", label: t(outcome.vote === "withdrawn" ? "readerStudio.audition.withdrawn" : "readerStudio.audition.withdraw") },
               ]}
               onValueChange={(value) => setVote(value === "withdrawn" ? value : auditionBallots.find((v) => v === value))}
             />

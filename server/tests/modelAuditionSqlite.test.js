@@ -196,6 +196,19 @@ test("personal model audition uses sealed text, bounded independent requests and
   const where = { id: interrupted.id };
   const data = JSON.parse((await prisma.novelSnapshot.findUnique({ where })).snapshotData);
   data.view.state = "running";
+  const previousMode = process.env.AI_NOVEL_MULTI_INSTANCE;
+  try {
+    process.env.AI_NOVEL_MULTI_INSTANCE = "true";
+    data.startedAt = Date.now() - Math.ceil(process.uptime() * 1000) - 1000;
+    await prisma.novelSnapshot.update({ where, data: { snapshotData: JSON.stringify(data) } });
+    assert.equal((await getTrial(book, interrupted.id)).state, "running");
+    data.startedAt = Date.now() - 451_000;
+    await prisma.novelSnapshot.update({ where, data: { snapshotData: JSON.stringify(data) } });
+    assert.equal((await getTrial(book, interrupted.id)).state, "interrupted");
+  } finally {
+    if (previousMode === undefined) delete process.env.AI_NOVEL_MULTI_INSTANCE;
+    else process.env.AI_NOVEL_MULTI_INSTANCE = previousMode;
+  }
   data.startedAt = 1;
   data.progress = [result.outcome.writers[0]];
   await prisma.novelSnapshot.update({ where, data: { snapshotData: JSON.stringify(data) } });
