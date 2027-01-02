@@ -163,6 +163,8 @@ const tests = [
   "tests/novelProduction/deferredCharacterEnrichment.test.js",
   "tests/novelProduction/deferredCharacterEnrichmentSqlite.test.js",
   "tests/novelProduction/styleAcceptance.test.js",
+  "tests/styleEngine/manualRewrite.test.js",
+  "tests/styleEngine/httpContract.test.js",
   "tests/novelProduction/initialCharacterScheduleSqlite.test.js",
   "tests/novelProduction/unavailableAcceptanceClosure.test.js",
   "tests/focusedReviewFailure.test.js",
