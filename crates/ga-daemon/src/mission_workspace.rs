@@ -499,6 +499,36 @@ pub fn validate_artifact_for_telegram(workdir: &Path, rel_path: &str) -> Result<
     }))
 }
 
+/// Resolve and fail-closed validate up to 8 read-only reference workspace aliases.
+pub fn resolve_reference_workspaces(
+    data_dir: &Path,
+    repo_root: &Path,
+    aliases: &[String],
+) -> Result<Vec<(String, PathBuf)>, String> {
+    if aliases.len() > 8 {
+        return Err("at most 8 reference_workspaces are allowed".into());
+    }
+    let catalog = load_workspace_aliases(data_dir, repo_root);
+    let mut seen = std::collections::HashSet::new();
+    let mut resolved = Vec::new();
+    for raw in aliases {
+        let clean = raw.trim().trim_start_matches('@').to_ascii_lowercase();
+        if clean.is_empty() || !seen.insert(clean.clone()) {
+            continue;
+        }
+        if clean.contains("..") || clean.contains('/') || clean.contains('\\') {
+            return Err(format!("invalid reference workspace alias '{clean}'"));
+        }
+        let entry = catalog
+            .iter()
+            .find(|a| a.alias == clean)
+            .ok_or_else(|| format!("unknown reference workspace alias '@{clean}'"))?;
+        let canon = strip_verbatim_prefix(&validate_alias_path(&entry.path, data_dir)?);
+        resolved.push((clean, canon));
+    }
+    Ok(resolved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,6 +603,29 @@ mod tests {
         let _ = Command::new("git").arg("init").arg("-b").arg("main").arg(&repo).output();
         let err = ensure_project_branch_worktree(&data, &repo, "empty", "feat/init").unwrap_err();
         assert!(err.contains("unborn HEAD"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_reference_workspaces_dedups_caps_and_rejects_unknown() {
+        let dir = std::env::temp_dir().join(format!("ga-refws-{}", uuid::Uuid::new_v4()));
+        let data = dir.join(".ga-data");
+        let a = dir.join("ws_a");
+        let b = dir.join("ws_b");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        upsert_workspace_alias(&data, &dir, "alpha", &a.display().to_string(), "ro", "a").unwrap();
+        upsert_workspace_alias(&data, &dir, "beta", &b.display().to_string(), "ro", "b").unwrap();
+
+        let ok = resolve_reference_workspaces(&data, &dir, &["@Alpha".into(), "alpha".into(), "beta".into()]).unwrap();
+        assert_eq!(ok.len(), 2);
+        assert_eq!(ok[0].0, "alpha");
+        assert_eq!(ok[1].0, "beta");
+
+        assert!(resolve_reference_workspaces(&data, &dir, &["missing".into()]).is_err());
+        let too_many: Vec<String> = (0..9).map(|i| format!("ws{i}")).collect();
+        assert!(resolve_reference_workspaces(&data, &dir, &too_many).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }
