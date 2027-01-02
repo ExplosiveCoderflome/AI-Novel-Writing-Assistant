@@ -1,4 +1,5 @@
 export default {
+  "agentReplyInterruptedOnRestart": "The server restarted and interrupted this reply. Resend your message or try again.",
   "modelConfigVersionConflict": "The provider settings changed. Refresh and try again.",
   "modelEndpointHtml": "The server returned HTML instead of JSON. Check whether the API URL needs /v1.",
   "modelEndpointAuth": "Authentication failed (HTTP {{status}}). Check your API key and permissions.",

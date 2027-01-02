@@ -1,4 +1,5 @@
 export default {
+  "agentReplyInterruptedOnRestart": "服务已重启，本轮生成已中断，请重新发送或重试。",
   "modelConfigVersionConflict": "模型配置已被其他操作更新，请刷新后重试。",
   "modelEndpointHtml": "目标地址返回了网页内容而非 JSON 数据，请检查 API 地址是否缺少 /v1 路径。",
   "modelEndpointAuth": "鉴权失败（HTTP {{status}}），请检查 API Key 和访问权限。",

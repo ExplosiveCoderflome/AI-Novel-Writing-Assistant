@@ -424,9 +424,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
   });
-  if (!demo) void AgentConversationStore.recoverOrphanedRunningTurns(prisma).catch((error) => {
-    console.warn("[agent-conversation] failed to recover orphaned running turns.", error);
-  });
+  const stopTurnRecovery = demo ? undefined : AgentConversationStore.startRecoveryTimer(prisma);
   if (!demo) {
     ragServices.ragWorker.start();
     ragServices.ragRetrievalTraceRetention.start();
@@ -484,6 +482,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
       stopPayloadRetention();
       stopAssistantRetention?.();
       stopManuscriptWorker?.();
+      await stopTurnRecovery?.();
       directorWorker.stop();
       directorNextWorker?.stop();
       novelSideEffectWorker.stop();
@@ -557,6 +556,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     console.log("[server] imported legacy RAG env settings.", ragCompatibilityReport);
   }
   if (!isDemoSandbox() && !readOnly) {
+    await AgentConversationStore.recoverOrphanedRunningTurns(prisma);
     const anthropicProtocolMigration = await reconcileLegacyAnthropicProviderProtocols();
     if (
       anthropicProtocolMigration.migratedProviders.length > 0

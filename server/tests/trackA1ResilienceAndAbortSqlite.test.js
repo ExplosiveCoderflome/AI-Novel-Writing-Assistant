@@ -299,3 +299,33 @@ test("#584 review fix: AgentReplyLive keeps collecting preview deltas after wait
     `Expected preview text after waiting_retry -> streaming, got: ${JSON.stringify(snapshots.map((s) => s.text))}`,
   );
 });
+
+test("repeated recovery releases fresh orphans after the grace period and protects long local and peer replies", async () => {
+  const { registerActiveAgentTurn } = require("../dist/modules/agentConversation");
+  const now = new Date();
+  const later = new Date(now.getTime() + 16 * 60_000);
+  const store = new AgentConversationStore(prisma);
+  const input = id => ({ scopeKey: id, requestId: id, requestText: "test", contextVersion: "1" });
+  for (const id of ["abandoned", "local", "peer"]) await store.start(input(id));
+  const active = registerActiveAgentTurn("local");
+  try {
+    await AgentConversationStore.recoverOrphanedRunningTurns(prisma, { multiInstance: true, now });
+    assert.equal((await store.history("abandoned"))[0].status, "running");
+    await prisma.appSetting.create({ data: {
+      key: "agentConversation.activeTurns.test-peer", value: JSON.stringify(["peer"]), updatedAt: later,
+    } });
+    await AgentConversationStore.recoverOrphanedRunningTurns(prisma, { multiInstance: true, now: later });
+    assert.equal((await store.history("abandoned"))[0].status, "interrupted");
+    for (const id of ["local", "peer"]) assert.equal((await store.history(id))[0].status, "running");
+    assert.equal((await store.start({ ...input("abandoned"), requestId: "retry" })).created, true);
+    await store.stop("abandoned", "retry", "interrupted", "test");
+    await AgentConversationStore.recoverOrphanedRunningTurns(prisma, {
+      multiInstance: true, now: new Date(later.getTime() + 16 * 60_000),
+    });
+    assert.equal((await store.history("peer"))[0].status, "interrupted");
+    assert.equal((await store.history("local"))[0].status, "running");
+    assert.equal((await store.history("abandoned")).find(turn => turn.id === "retry").replyText, "test");
+  } finally {
+    active.dispose();
+  }
+});
