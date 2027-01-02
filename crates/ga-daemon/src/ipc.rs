@@ -25,6 +25,7 @@ pub struct ControlState {
     pub control_token: String,
     pub security: Arc<Mutex<crate::security_sentinel::SecurityState>>,
     pub secretless_proxy: Arc<Mutex<crate::secretless_proxy::SecretlessProxyState>>,
+    pub capabilities: Arc<Mutex<Option<crate::capability_router::CapabilityRouterEngine>>>,
     pub sandbox_runs_count: std::sync::atomic::AtomicU64,
 }
 
@@ -47,6 +48,7 @@ impl ControlState {
             control_token,
             security,
             secretless_proxy,
+            capabilities: Arc::new(Mutex::new(None)),
             sandbox_runs_count: std::sync::atomic::AtomicU64::new(0),
         }
     }
@@ -352,6 +354,8 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
         }
         _ => {
             if let Some(res) = crate::ipc_security::try_handle_security(&mut stream, state, method, path, &body) {
+                res
+            } else if let Some(res) = crate::ipc_capabilities::try_handle_capabilities(&mut stream, state, method, path, query, &body) {
                 res
             } else if let Some(res) = crate::ipc_missions::try_handle_missions(&mut stream, state, method, path, query, &body) {
                 res
